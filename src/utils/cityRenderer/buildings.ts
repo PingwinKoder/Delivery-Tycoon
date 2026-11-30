@@ -3111,84 +3111,145 @@ function drawUrbanProp3D(
   }
 
   if (prop.propKind === 'cafeUmbrellaTable') {
-    const palettes: ReadonlyArray<{ main: string; alt: string }> = [
-      { main: '#dc2626', alt: '#fefce8' },
-      { main: '#16a34a', alt: '#fefce8' },
-      { main: '#d97706', alt: '#fffbeb' },
-      { main: '#2563eb', alt: '#f8fafc' },
+    const palettes: ReadonlyArray<{ main: string; alt: string; chair: string }> = [
+      { main: '#dc2626', alt: '#fefce8', chair: '#92400e' },
+      { main: '#16a34a', alt: '#fefce8', chair: '#78350f' },
+      { main: '#d97706', alt: '#fffbeb', chair: '#854d0e' },
+      { main: '#2563eb', alt: '#f8fafc', chair: '#7c2d12' },
     ];
     const pal = palettes[prop.variant % palettes.length];
+    const hasUmbrella = prop.hasUmbrella !== false;
+    const isSquareTable = prop.variant % 2 === 1;
     const c = isoToCanvas(prop.u, prop.v);
     const h = prop.height;
 
     ctx.save();
-    // Soft patio umbrella shadow
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    // Ground shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
-    ctx.ellipse(c.x + 2.8, c.y + 1.2, 6.8, 3.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      c.x + (hasUmbrella ? 2.6 : 1.4),
+      c.y + 1.0,
+      hasUmbrella ? 7.2 : 5.4,
+      hasUmbrella ? 3.8 : 2.8,
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
 
-    // 2 small wooden chairs flanking the round bistro table
-    ctx.fillStyle = '#78350f';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 0.75 * invScale;
-    ctx.beginPath();
-    ctx.arc(c.x - 4.2, c.y - 1.2, 1.5, 0, Math.PI * 2);
-    ctx.arc(c.x + 4.2, c.y - 1.2, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Round cafe table & center umbrella pole
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y - 2.6, 3.4, 1.9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.2 * invScale;
-    ctx.beginPath();
-    ctx.moveTo(c.x, c.y - 2.6);
-    ctx.lineTo(c.x, c.y - h);
-    ctx.stroke();
-
-    // Octagonal colorful patio umbrella canopy with alternating wedges
-    const cx = c.x;
-    const cy = c.y - h;
-    const rx = 6.8;
-    const ry = 3.9;
-    const peakY = cy - 2.4;
-    const segs = 8;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      ctx.fillStyle = i % 2 === 0 ? pal.main : pal.alt;
+    // 4 clearly visible bistro chairs around the table (back-left, back-right, front-left, front-right)
+    const drawChair = (dx: number, dy: number) => {
+      ctx.fillStyle = pal.chair;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.75 * invScale;
       ctx.beginPath();
-      ctx.moveTo(cx, peakY);
-      ctx.lineTo(cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry);
-      ctx.lineTo(cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+      ctx.ellipse(c.x + dx, c.y + dy, 1.75, 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Small backrest arc
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.05 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(c.x + dx - 1.2, c.y + dy - 1.1);
+      ctx.lineTo(c.x + dx + 1.2, c.y + dy - 1.1);
+      ctx.stroke();
+    };
+
+    // Back chairs first
+    drawChair(-3.6, -3.4);
+    drawChair(3.6, -3.4);
+
+    // Table pedestal leg
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.25 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - 0.3);
+    ctx.lineTo(c.x, c.y - 3.0);
+    ctx.stroke();
+
+    // Round or square cafe tabletop
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.85 * invScale;
+    if (isSquareTable) {
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 5.2);
+      ctx.lineTo(c.x + 4.2, c.y - 3.0);
+      ctx.lineTo(c.x, c.y - 0.8);
+      ctx.lineTo(c.x - 4.2, c.y - 3.0);
       ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y - 3.0, 3.8, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Subtle tabletop detail (tiny pizza plate / coffee cups visible on open-sky tables)
+    if (!hasUmbrella) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.ellipse(c.x - 0.9, c.y - 3.1, 1.1, 0.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(c.x + 1.3, c.y - 2.9, 0.55, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Crisp outer umbrella contour & finial
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 0.95 * invScale;
-    ctx.beginPath();
-    for (let i = 0; i <= segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
-      const px = cx + Math.cos(a) * rx;
-      const py = cy + Math.sin(a) * ry;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.stroke();
+    // Front chairs in front of table
+    drawChair(-3.8, -0.4);
+    drawChair(3.8, -0.4);
 
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(cx, peakY, 1.0, 0, Math.PI * 2);
-    ctx.fill();
+    if (hasUmbrella) {
+      // Center umbrella pole
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.2 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 3.0);
+      ctx.lineTo(c.x, c.y - h);
+      ctx.stroke();
+
+      // Octagonal colorful striped patio umbrella canopy
+      const cx = c.x;
+      const cy = c.y - h;
+      const rx = 6.9;
+      const ry = 4.0;
+      const peakY = cy - 2.5;
+      const segs = 8;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2;
+        const a1 = ((i + 1) / segs) * Math.PI * 2;
+        ctx.fillStyle = i % 2 === 0 ? pal.main : pal.alt;
+        ctx.beginPath();
+        ctx.moveTo(cx, peakY);
+        ctx.lineTo(cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry);
+        ctx.lineTo(cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.95 * invScale;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const px = cx + Math.cos(a) * rx;
+        const py = cy + Math.sin(a) * ry;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(cx, peakY, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
     return;
@@ -3368,7 +3429,7 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
     case 'playgroundEquipment':
       return `play:${prop.equipmentType}`;
     case 'cafeUmbrellaTable':
-      return `umbrella:${prop.variant}`;
+      return `umbrella:${prop.variant}:${prop.hasUmbrella === false ? 0 : 1}`;
   }
 }
 

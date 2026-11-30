@@ -1058,6 +1058,8 @@ export interface CafeTerraceSpec {
   uMax: number;
   vMin: number;
   vMax: number;
+  secondaryDeck?: { uMin: number; uMax: number; vMin: number; vMax: number };
+  streetWalkway?: { uMin: number; uMax: number; vMin: number; vMax: number };
   planters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }>;
 }
 
@@ -1273,6 +1275,7 @@ export type UrbanProp3D =
       u: number;
       v: number;
       variant: number;
+      hasUmbrella?: boolean;
       height: number;
       uMin: number;
       uMax: number;
@@ -3752,7 +3755,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   const playgroundSquares: PlaygroundSquareSpec[] = [];
   const cafeTerraces: CafeTerraceSpec[] = [];
 
-  // 1) Duża Kawiarnia / Pizzeria + rozległy ogródek gastronomiczny w q_0_5
+  // 1) Duża Kawiarnia / Pizzeria na w pełni odsłoniętej pozycji wzdłuż ul. Kwiatowej (uMax) w q_0_5
+  //    + rozległy dwustrefowy ogródek gastronomiczny wypełniający wolny dziedziniec q_0_5
   const cafeQuarter = CITY_QUARTERS.find((cq) => cq.id === 'q_0_5');
   if (cafeQuarter) {
     const isCafeSpaceFree = (
@@ -3761,10 +3765,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       bldgPad: number
     ): boolean => {
       if (
-        box.uMin < cafeQuarter.uMin + 5 ||
-        box.uMax > cafeQuarter.uMax - 5 ||
-        box.vMin < cafeQuarter.vMin + 5 ||
-        box.vMax > cafeQuarter.vMax - 5
+        box.uMin < cafeQuarter.uMin + 6 ||
+        box.uMax > cafeQuarter.uMax - 6 ||
+        box.vMin < cafeQuarter.vMin + 6 ||
+        box.vMax > cafeQuarter.vMax - 6
       ) {
         return false;
       }
@@ -3774,8 +3778,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (rectOverlapsBaseYard(box.uMin, box.uMax, box.vMin, box.vMax, 10)) return false;
       if (raw.some((b) => rectsOverlap(b, box, bldgPad))) return false;
       if (overlapsAnyParking(box, 5)) return false;
-      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 6))) return false;
-      if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 6))) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 8))) return false;
+      if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 8))) return false;
       return true;
     };
 
@@ -3790,129 +3794,187 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       return undefined;
     };
 
-    type CafeCandidate = {
+    // Place the Cafe building in the unobstructed right frontage along ul. Kwiatowa (u ~ -1196..-1112, v ~ 545..655)
+    // completely clear of the tall corner block at u = -1170..-1110, v = 410..456
+    type CafePlacement = {
       score: number;
-      cafeBox: { uMin: number; uMax: number; vMin: number; vMax: number };
-      terraceBox: { uMin: number; uMax: number; vMin: number; vMax: number };
-      planters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }>;
-      streetSide: 'uMax';
+      box: { uMin: number; uMax: number; vMin: number; vMax: number };
       forcedStreetId?: string;
     };
-    let bestCafe: CafeCandidate | null = null;
-
+    let bestCafeBldg: CafePlacement | null = null;
     const cafeSizes: ReadonlyArray<readonly [number, number]> = [
-      [88, 60],
-      [82, 56],
-      [76, 52],
-      [68, 48],
-      [60, 44],
-    ];
-    const terraceSizes: ReadonlyArray<readonly [number, number]> = [
-      [110, 62],
-      [96, 54],
-      [84, 48],
-      [72, 42],
-      [60, 36],
-      [48, 30],
+      [84, 58],
+      [78, 54],
+      [72, 50],
+      [64, 46],
     ];
 
     for (const [cLong, cShort] of cafeSizes) {
-      if (bestCafe) break;
-      // Prefer long facade along V (so wide front faces uMax = ul. Kwiatowa u_1), also test rotated
-      for (const longAlongV of [true, false]) {
-        const cw = longAlongV ? cShort : cLong;
-        const ch = longAlongV ? cLong : cShort;
+      if (bestCafeBldg) break;
+      const cw = cShort; // depth perpendicular to ul. Kwiatowa
+      const ch = cLong;  // wide storefront along ul. Kwiatowa (V axis)
+      const targetUMax = Math.min(cafeQuarter.uMax - 8, -1112);
+      const uStart = Math.max(cafeQuarter.uMin + 60, targetUMax - cw - 16);
 
-        for (let u0 = cafeQuarter.uMin + 6; u0 + cw <= cafeQuarter.uMax - 6; u0 += 10) {
-          for (let v0 = cafeQuarter.vMin + 6; v0 + ch <= cafeQuarter.vMax - 6; v0 += 10) {
-            const cafeBox = { uMin: round1(u0), uMax: round1(u0 + cw), vMin: round1(v0), vMax: round1(v0 + ch) };
-            if (!isCafeSpaceFree(cafeBox, 38, 6)) continue;
-
-            const distToKwiatowa = cafeQuarter.uMax - cafeBox.uMax;
-            const forcedStreetId = matchKwiatowaStreet((cafeBox.vMin + cafeBox.vMax) * 0.5);
-            const cMidU = (cafeBox.uMin + cafeBox.uMax) * 0.5;
-            const cMidV = (cafeBox.vMin + cafeBox.vMax) * 0.5;
-
-            // Find the largest visible wooden patio terrace directly in front of or beside the cafe
-            let foundTerrace = false;
-            for (const [tLong, tShort] of terraceSizes) {
-              if (foundTerrace) break;
-              for (const tAlongV of [true, false]) {
-                const tw = tAlongV ? tShort : tLong;
-                const th = tAlongV ? tLong : tShort;
-                const adjTerraces: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [
-                  // Front patio toward uMax (ul. Kwiatowa)
-                  { uMin: round1(cafeBox.uMax + 2), uMax: round1(cafeBox.uMax + 2 + tw), vMin: round1(cMidV - th * 0.5), vMax: round1(cMidV + th * 0.5) },
-                  { uMin: round1(cafeBox.uMax + 2), uMax: round1(cafeBox.uMax + 2 + tw), vMin: round1(cafeBox.vMin), vMax: round1(cafeBox.vMin + th) },
-                  // Side patio along -v
-                  { uMin: round1(cafeBox.uMax - tw), uMax: round1(cafeBox.uMax), vMin: round1(cafeBox.vMin - 2 - th), vMax: round1(cafeBox.vMin - 2) },
-                  { uMin: round1(cMidU - tw * 0.5), uMax: round1(cMidU + tw * 0.5), vMin: round1(cafeBox.vMin - 2 - th), vMax: round1(cafeBox.vMin - 2) },
-                  // Side patio along +v
-                  { uMin: round1(cafeBox.uMax - tw), uMax: round1(cafeBox.uMax), vMin: round1(cafeBox.vMax + 2), vMax: round1(cafeBox.vMax + 2 + th) },
-                  // Courtyard patio along -u
-                  { uMin: round1(cafeBox.uMin - 2 - tw), uMax: round1(cafeBox.uMin - 2), vMin: round1(cMidV - th * 0.5), vMax: round1(cMidV + th * 0.5) },
-                ];
-
-                for (const tb of adjTerraces) {
-                  if (!isCafeSpaceFree(tb, 22, 6)) continue;
-                  foundTerrace = true;
-
-                  const planters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [
-                    { uMin: round1(tb.uMin - 11), uMax: round1(tb.uMin - 5), vMin: tb.vMin, vMax: tb.vMax },
-                    { uMin: round1(tb.uMax + 5), uMax: round1(tb.uMax + 11), vMin: tb.vMin, vMax: tb.vMax },
-                    { uMin: tb.uMin, uMax: tb.uMax, vMin: round1(tb.vMin - 11), vMax: round1(tb.vMin - 5) },
-                    { uMin: tb.uMin, uMax: tb.uMax, vMin: round1(tb.vMax + 5), vMax: round1(tb.vMax + 11) },
-                  ].filter((pl) => isCafeSpaceFree(pl, 24, 3));
-
-                  const totalArea = cw * ch + tw * th;
-                  let score = totalArea * 0.08 - distToKwiatowa * 2.4 + planters.length * 14;
-                  if (forcedStreetId) score += 95;
-                  if (longAlongV) score += 35;
-
-                  if (!bestCafe || score > bestCafe.score) {
-                    bestCafe = {
-                      score,
-                      cafeBox,
-                      terraceBox: tb,
-                      planters,
-                      streetSide: 'uMax',
-                      forcedStreetId,
-                    };
-                  }
-                }
-              }
-            }
+      for (let u0 = targetUMax - cw; u0 >= uStart; u0 -= 6) {
+        for (let v0 = 544; v0 + ch <= Math.min(cafeQuarter.vMax - 8, 675); v0 += 6) {
+          const box = { uMin: round1(u0), uMax: round1(u0 + cw), vMin: round1(v0), vMax: round1(v0 + ch) };
+          if (!isCafeSpaceFree(box, 34, 8)) continue;
+          const forcedStreetId = matchKwiatowaStreet((box.vMin + box.vMax) * 0.5);
+          const distToKwiatowa = cafeQuarter.uMax - box.uMax;
+          const vMid = (box.vMin + box.vMax) * 0.5;
+          const score =
+            (forcedStreetId ? 120 : 0) - distToKwiatowa * 3.0 - Math.abs(vMid - 598) * 0.4;
+          if (!bestCafeBldg || score > bestCafeBldg.score) {
+            bestCafeBldg = { score, box, forcedStreetId };
           }
         }
       }
     }
 
-    const winnerCafe = bestCafe as CafeCandidate | null;
-    if (winnerCafe) {
+    const winnerBldg = bestCafeBldg as CafePlacement | null;
+    if (winnerBldg) {
       const placedCafe = tryPush({
         id: 'b_kawiarnia',
         typ: 'kawiarnia',
         pietra: 1,
         mieszkania: 0,
-        uMin: winnerCafe.cafeBox.uMin,
-        uMax: winnerCafe.cafeBox.uMax,
-        vMin: winnerCafe.cafeBox.vMin,
-        vMax: winnerCafe.cafeBox.vMax,
+        uMin: winnerBldg.box.uMin,
+        uMax: winnerBldg.box.uMax,
+        vMin: winnerBldg.box.vMin,
+        vMax: winnerBldg.box.vMax,
         heightOverride: 29,
         colorVariant: 0,
         dostepnyDlaDostaw: true,
-        forcedStreetId: winnerCafe.forcedStreetId,
-        streetSide: winnerCafe.streetSide,
+        forcedStreetId: winnerBldg.forcedStreetId,
+        streetSide: 'uMax',
       });
+
       if (placedCafe) {
-        cafeTerraces.push({
-          id: 'ct_kawiarnia',
-          uMin: winnerCafe.terraceBox.uMin,
-          uMax: winnerCafe.terraceBox.uMax,
-          vMin: winnerCafe.terraceBox.vMin,
-          vMax: winnerCafe.terraceBox.vMax,
-          planters: winnerCafe.planters,
-        });
+        // Now expand the primary & secondary wooden patio decks across the open courtyard of q_0_5
+        // (u ~ -1332 .. uMax - 6, v ~ 468 .. vMax - 8) with >= 8u clearance from blocks, kiosk & QuickBox
+        const isTerraceFree = (
+          box: { uMin: number; uMax: number; vMin: number; vMax: number },
+          selfPad = 4
+        ): boolean => {
+          if (
+            box.uMin < Math.max(cafeQuarter.uMin + 10, -1338) ||
+            box.uMax > cafeQuarter.uMax - 6 ||
+            box.vMin < Math.max(cafeQuarter.vMin + 10, 466) ||
+            box.vMax > cafeQuarter.vMax - 8
+          ) {
+            return false;
+          }
+          if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 20)) return false;
+          if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
+          if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14)) return false;
+          if (
+            raw.some((b) =>
+              rectsOverlap(b, box, b.id === 'b_kawiarnia' ? selfPad : 8)
+            )
+          ) {
+            return false;
+          }
+          if (overlapsAnyParking(box, 5)) return false;
+          if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 8))) return false;
+          if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 8))) return false;
+          return true;
+        };
+
+        // 1. Large primary wooden deck in the main open courtyard beside the cafe (-u side)
+        let mainDeck: { uMin: number; uMax: number; vMin: number; vMax: number } | null = null;
+        for (const [dw, dh] of [
+          [138, 128],
+          [128, 118],
+          [118, 108],
+          [108, 98],
+          [98, 88],
+          [88, 78],
+          [78, 68],
+          [68, 58],
+        ] as const) {
+          if (mainDeck) break;
+          for (let u0 = Math.max(cafeQuarter.uMin + 14, -1332); u0 + dw <= winnerBldg.box.uMin - 4; u0 += 8) {
+            for (let v0 = 472; v0 + dh <= cafeQuarter.vMax - 12; v0 += 8) {
+              const cand = { uMin: round1(u0), uMax: round1(u0 + dw), vMin: round1(v0), vMax: round1(v0 + dh) };
+              if (!isTerraceFree(cand, 4)) continue;
+              mainDeck = cand;
+              break;
+            }
+            if (mainDeck) break;
+          }
+        }
+
+        // 2. Secondary sunny wooden deck along the cafe's unobstructed vMin side (facing toward ul. Kwiatowa & courtyard)
+        let secondaryDeck: { uMin: number; uMax: number; vMin: number; vMax: number } | undefined = undefined;
+        for (const [sw, sh] of [
+          [76, 56],
+          [68, 50],
+          [60, 44],
+          [52, 38],
+          [44, 34],
+        ] as const) {
+          if (secondaryDeck) break;
+          for (let u0 = winnerBldg.box.uMax - sw; u0 >= winnerBldg.box.uMin - 16; u0 -= 6) {
+            for (let v0 = winnerBldg.box.vMin - 5 - sh; v0 >= 468; v0 -= 6) {
+              const cand = { uMin: round1(u0), uMax: round1(u0 + sw), vMin: round1(v0), vMax: round1(v0 + sh) };
+              if (!isTerraceFree(cand, 4)) continue;
+              if (mainDeck && rectsOverlap(mainDeck, cand, 5)) continue;
+              secondaryDeck = cand;
+              break;
+            }
+            if (secondaryDeck) break;
+          }
+        }
+
+        if (!mainDeck && secondaryDeck) {
+          mainDeck = secondaryDeck;
+          secondaryDeck = undefined;
+        }
+
+        if (mainDeck) {
+          // Wide stone entrance walkway linking the terrace directly to ul. Kwiatowa (uMax)
+          const walkV0 = round1(Math.max(474, (secondaryDeck ? secondaryDeck.vMin : winnerBldg.box.vMin - 16) + 4));
+          const walkV1 = round1(Math.min(winnerBldg.box.vMin - 4, walkV0 + 22));
+          const streetWalkway =
+            walkV1 - walkV0 >= 10
+              ? {
+                  uMin: round1(mainDeck.uMax),
+                  uMax: round1(cafeQuarter.uMax),
+                  vMin: walkV0,
+                  vMax: walkV1,
+                }
+              : undefined;
+
+          // Green lawn & flowerbed planter strips framing the patio perimeter
+          const rawPlanters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [
+            { uMin: round1(mainDeck.uMin - 13), uMax: round1(mainDeck.uMin - 6), vMin: mainDeck.vMin, vMax: mainDeck.vMax },
+            { uMin: mainDeck.uMin, uMax: mainDeck.uMax, vMin: round1(mainDeck.vMin - 13), vMax: round1(mainDeck.vMin - 6) },
+            { uMin: mainDeck.uMin, uMax: mainDeck.uMax, vMin: round1(mainDeck.vMax + 6), vMax: round1(mainDeck.vMax + 13) },
+            ...(secondaryDeck
+              ? [
+                  {
+                    uMin: secondaryDeck.uMin,
+                    uMax: secondaryDeck.uMax,
+                    vMin: round1(secondaryDeck.vMin - 12),
+                    vMax: round1(secondaryDeck.vMin - 6),
+                  },
+                ]
+              : []),
+          ];
+          const validPlanters = rawPlanters.filter((pl) => isTerraceFree(pl, 3));
+
+          cafeTerraces.push({
+            id: 'ct_kawiarnia',
+            uMin: mainDeck.uMin,
+            uMax: mainDeck.uMax,
+            vMin: mainDeck.vMin,
+            vMax: mainDeck.vMax,
+            secondaryDeck,
+            streetWalkway,
+            planters: validPlanters,
+          });
+        }
       }
     }
   }
@@ -5476,73 +5538,136 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   }
 
   for (const ct of cafeTerraces) {
-    const tW = ct.uMax - ct.uMin;
-    const tH = ct.vMax - ct.vMin;
-    const cols = Math.max(2, Math.min(5, Math.round(tW / 16)));
-    const rows = Math.max(2, Math.min(4, Math.round(tH / 16)));
-    let uIdx = 0;
-    for (let r = 0; r < rows && uIdx < 14; r++) {
-      for (let c = 0; c < cols && uIdx < 14; c++) {
-        const uu = round1(ct.uMin + ((c + 0.5) / cols) * tW);
-        const vv = round1(ct.vMin + ((r + 0.5) / rows) * tH);
-        if (!isBuildingVisibleInMap(uu - 4, uu + 4, vv - 4, vv + 4, 16)) continue;
-        const pt = isoToCanvas(uu, vv);
-        urbanProps.push({
-          propKind: 'cafeUmbrellaTable',
-          id: `prop_umbrella_${++propSeq}`,
-          u: uu,
-          v: vv,
-          variant: (uIdx + r) % 4,
-          height: 11.5,
-          uMin: round1(uu - 3.2),
-          uMax: round1(uu + 3.2),
-          vMin: round1(vv - 3.2),
-          vMax: round1(vv + 3.2),
-          minX: pt.x - 14,
-          maxX: pt.x + 14,
-          minY: pt.y - 16,
-          maxY: pt.y + 8,
-        });
-        uIdx++;
+    // 18–24 patio seating sets (with 4 chairs; ~65% striped umbrellas + ~35% open-sky tables)
+    // distributed cleanly across both the main wooden deck and optional secondary sunny deck
+    const decks = ct.secondaryDeck ? [ct, ct.secondaryDeck] : [ct];
+    let totalTables = 0;
+    const maxTables = 24;
+
+    for (let dIdx = 0; dIdx < decks.length && totalTables < maxTables; dIdx++) {
+      const dk = decks[dIdx];
+      const dW = dk.uMax - dk.uMin;
+      const dH = dk.vMax - dk.vMin;
+      const cols = Math.max(2, Math.min(6, Math.round(dW / 18)));
+      const rows = Math.max(2, Math.min(6, Math.round(dH / 18)));
+
+      for (let r = 0; r < rows && totalTables < maxTables; r++) {
+        for (let c = 0; c < cols && totalTables < maxTables; c++) {
+          const uu = round1(dk.uMin + ((c + 0.5) / cols) * dW);
+          const vv = round1(dk.vMin + ((r + 0.5) / rows) * dH);
+          if (!isBuildingVisibleInMap(uu - 4, uu + 4, vv - 4, vv + 4, 16)) continue;
+          const pt = isoToCanvas(uu, vv);
+          // Natural mix: ~65% striped patio umbrellas, ~35% open-sky tables with visible tabletops
+          const hasUmbrella = (r * 3 + c * 2 + dIdx) % 3 !== 1;
+          urbanProps.push({
+            propKind: 'cafeUmbrellaTable',
+            id: `prop_umbrella_${++propSeq}`,
+            u: uu,
+            v: vv,
+            variant: (totalTables + r + dIdx) % 4,
+            hasUmbrella,
+            height: 11.5,
+            uMin: round1(uu - 3.4),
+            uMax: round1(uu + 3.4),
+            vMin: round1(vv - 3.4),
+            vMax: round1(vv + 3.4),
+            minX: pt.x - 14,
+            maxX: pt.x + 16,
+            minY: pt.y - 16,
+            maxY: pt.y + 8,
+          });
+          totalTables++;
+        }
       }
     }
 
-    // Trees, lamps & benches along the flanking green planter beds surrounding the expansive cafe patio
-    for (let pi = 0; pi < ct.planters.length; pi++) {
+    // 4–6 street lamps, 6–8 park benches & 8–12 decorative trees along the walkways & planters
+    const cafeLampSpots: Array<{ u: number; v: number }> = [
+      { u: round1(ct.uMin - 3.5), v: round1(ct.vMin - 3.5) },
+      { u: round1(ct.uMax + 3.5), v: round1(ct.vMin - 3.5) },
+      { u: round1(ct.uMin - 3.5), v: round1(ct.vMax + 3.5) },
+      { u: round1(ct.uMax + 3.5), v: round1(ct.vMax + 3.5) },
+      ...(ct.secondaryDeck
+        ? [
+            { u: round1(ct.secondaryDeck.uMax + 3.5), v: round1(ct.secondaryDeck.vMin - 3.5) },
+            { u: round1(ct.secondaryDeck.uMin - 3.5), v: round1(ct.secondaryDeck.vMin - 3.5) },
+          ]
+        : []),
+    ];
+    let cafeLamps = 0;
+    for (const lp of cafeLampSpots) {
+      if (cafeLamps >= 6) break;
+      const lpBox = { uMin: lp.u - 2, uMax: lp.u + 2, vMin: lp.v - 2, vMax: lp.v + 2 };
+      if (!isBuildingVisibleInMap(lpBox.uMin, lpBox.uMax, lpBox.vMin, lpBox.vMax, 24)) continue;
+      if (raw.some((b) => rectsOverlap(b, lpBox, 3))) continue;
+      urbanProps.push(makeLampProp(lp.u, lp.v, 22));
+      cafeLamps++;
+    }
+
+    const ctMidU = (ct.uMin + ct.uMax) * 0.5;
+    const ctMidV = (ct.vMin + ct.vMax) * 0.5;
+    const cafeBenchSpots: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
+      { u: round1(ctMidU - 22), v: round1(ct.vMin - 3.2), axis: 'u', facing: 1 },
+      { u: round1(ctMidU + 22), v: round1(ct.vMin - 3.2), axis: 'u', facing: 1 },
+      { u: round1(ctMidU - 22), v: round1(ct.vMax + 3.2), axis: 'u', facing: -1 },
+      { u: round1(ctMidU + 22), v: round1(ct.vMax + 3.2), axis: 'u', facing: -1 },
+      { u: round1(ct.uMin - 3.2), v: round1(ctMidV - 20), axis: 'v', facing: 1 },
+      { u: round1(ct.uMin - 3.2), v: round1(ctMidV + 20), axis: 'v', facing: 1 },
+      ...(ct.secondaryDeck
+        ? [
+            {
+              u: round1((ct.secondaryDeck.uMin + ct.secondaryDeck.uMax) * 0.5),
+              v: round1(ct.secondaryDeck.vMin - 3.2),
+              axis: 'u' as const,
+              facing: 1 as const,
+            },
+            {
+              u: round1(ct.secondaryDeck.uMax + 3.2),
+              v: round1((ct.secondaryDeck.vMin + ct.secondaryDeck.vMax) * 0.5),
+              axis: 'v' as const,
+              facing: -1 as const,
+            },
+          ]
+        : []),
+    ];
+    let cafeBenches = 0;
+    for (const bc of cafeBenchSpots) {
+      if (cafeBenches >= 8) break;
+      const bcBox = { uMin: bc.u - 3.5, uMax: bc.u + 3.5, vMin: bc.v - 3.5, vMax: bc.v + 3.5 };
+      if (!isBuildingVisibleInMap(bcBox.uMin, bcBox.uMax, bcBox.vMin, bcBox.vMax, 12)) continue;
+      if (raw.some((b) => rectsOverlap(b, bcBox, 3.5))) continue;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, bcBox, 4))) continue;
+      urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+      cafeBenches++;
+    }
+
+    // 8–12 decorative trees along the green planters framing the cafe terrace
+    let cafeTrees = 0;
+    for (let pi = 0; pi < ct.planters.length && cafeTrees < 12; pi++) {
       const pl = ct.planters[pi];
       const plW = pl.uMax - pl.uMin;
       const plH = pl.vMax - pl.vMin;
       const plAlongU = plW >= plH;
-      const pMidU = round1((pl.uMin + pl.uMax) * 0.5);
-      const pMidV = round1((pl.vMin + pl.vMax) * 0.5);
+      const span = Math.max(plW, plH);
+      const count = Math.max(2, Math.min(4, Math.round(span / 24)));
+      const pMidU = (pl.uMin + pl.uMax) * 0.5;
+      const pMidV = (pl.vMin + pl.vMax) * 0.5;
 
-      // 2 decorative trees spaced along longer planters (or 1 on shorter planters)
-      const treeFracs = Math.max(plW, plH) >= 44 ? [0.24, 0.76] : [0.5];
-      for (let ti = 0; ti < treeFracs.length; ti++) {
-        const tu = plAlongU ? round1(pl.uMin + plW * treeFracs[ti]) : pMidU;
-        const tv = plAlongU ? pMidV : round1(pl.vMin + plH * treeFracs[ti]);
-        if (
-          isBuildingVisibleInMap(tu - 4, tu + 4, tv - 4, tv + 4, 32) &&
-          !hasNearbySpatialProp(tu, tv, 12)
-        ) {
-          recordSpatialProp(tu, tv);
-          urbanProps.push(makeTreeProp(tu, tv, 'deciduous', 7, 27, (pi + ti) % 4));
-        }
-      }
-
-      // Park lamp & bench beside the patio planter
-      const lampU = plAlongU ? round1(pl.uMin + plW * 0.12) : pMidU;
-      const lampV = plAlongU ? pMidV : round1(pl.vMin + plH * 0.12);
-      if (isBuildingVisibleInMap(lampU - 2, lampU + 2, lampV - 2, lampV + 2, 24)) {
-        urbanProps.push(makeLampProp(lampU, lampV, 22));
-      }
-      const benchU = plAlongU ? pMidU : round1(pl.uMin + plW * 0.5);
-      const benchV = plAlongU ? pMidV : round1(pl.vMin + plH * 0.5);
-      if (
-        Math.max(plW, plH) >= 34 &&
-        isBuildingVisibleInMap(benchU - 3, benchU + 3, benchV - 3, benchV + 3, 12)
-      ) {
-        urbanProps.push(makeBenchProp(benchU, benchV, plAlongU ? 'u' : 'v', pi % 2 === 0 ? 1 : -1));
+      for (let ti = 0; ti < count && cafeTrees < 12; ti++) {
+        const f = (ti + 0.5) / count;
+        const tu = plAlongU ? round1(pl.uMin + plW * f) : round1(pMidU);
+        const tv = plAlongU ? round1(pMidV) : round1(pl.vMin + plH * f);
+        const tBox = { uMin: tu - 3.5, uMax: tu + 3.5, vMin: tv - 3.5, vMax: tv + 3.5 };
+        if (!isBuildingVisibleInMap(tu - 5, tu + 5, tv - 5, tv + 5, 32)) continue;
+        if (raw.some((b) => rectsOverlap(b, tBox, 4))) continue;
+        if (parcelLockerSlots.some((s) => rectsOverlap(s, tBox, 5))) continue;
+        if (hasNearbySpatialProp(tu, tv, 13)) continue;
+        recordSpatialProp(tu, tv);
+        const isConifer = cafeTrees % 4 === 2;
+        urbanProps.push(
+          makeTreeProp(tu, tv, isConifer ? 'conifer' : 'deciduous', isConifer ? 7 : 8, isConifer ? 30 : 27, cafeTrees % 4)
+        );
+        cafeTrees++;
       }
     }
   }

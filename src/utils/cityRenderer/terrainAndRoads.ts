@@ -1394,8 +1394,9 @@ export function drawPlaygroundSquareGround(
 }
 
 /**
- * Draws the Cafe / Pizzeria expansive outdoor wooden patio terrace framed by a light stone
- * walkway apron and green flowerbed planters (baked once into buildStaticGroundBuffer).
+ * Draws the Cafe / Pizzeria expansive two-zone outdoor wooden patio terrace framed by light
+ * cobblestone walkways (with direct entrance promenade to ul. Kwiatowa) and green lawn planters
+ * (baked once into buildStaticGroundBuffer).
  */
 export function drawCafeTerraceGround(
   ctx: CanvasRenderingContext2D,
@@ -1405,21 +1406,73 @@ export function drawCafeTerraceGround(
   const h = ct.vMax - ct.vMin;
   if (w < 6 || h < 6) return;
 
+  const drawWoodenDeck = (
+    deck: { uMin: number; uMax: number; vMin: number; vMax: number },
+    fillColor: string
+  ) => {
+    const dw = deck.uMax - deck.uMin;
+    const dh = deck.vMax - deck.vMin;
+    if (dw < 6 || dh < 6) return;
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(deck.uMin - 1.3, deck.vMin - 1.3, dw + 2.6, dh + 2.6);
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(deck.uMin, deck.vMin, dw, dh);
+
+    // Crisp wooden plank seams
+    ctx.strokeStyle = 'rgba(92, 56, 28, 0.34)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    if (dw >= dh) {
+      for (let v = deck.vMin + 3.4; v < deck.vMax - 1; v += 3.4) {
+        ctx.moveTo(deck.uMin, v);
+        ctx.lineTo(deck.uMax, v);
+      }
+    } else {
+      for (let u = deck.uMin + 3.4; u < deck.uMax - 1; u += 3.4) {
+        ctx.moveTo(u, deck.vMin);
+        ctx.lineTo(u, deck.vMax);
+      }
+    }
+    ctx.stroke();
+  };
+
   ctx.save();
 
-  // 1. Light cobblestone walkway apron around the wooden cafe patio
-  const apron = 4.5;
-  ctx.fillStyle = GROUND_PALETTE.inkOutline;
-  ctx.fillRect(
-    ct.uMin - apron - 1.2,
-    ct.vMin - apron - 1.2,
-    w + (apron + 1.2) * 2,
-    h + (apron + 1.2) * 2
-  );
-  ctx.fillStyle = '#ddd6c7';
-  ctx.fillRect(ct.uMin - apron, ct.vMin - apron, w + apron * 2, h + apron * 2);
+  // 1. Light cobblestone walkway apron around both decks + wide street entrance walkway
+  const apron = 5.5;
+  const traceStoneBase = (extra: number) => {
+    ctx.fillRect(
+      ct.uMin - apron - extra,
+      ct.vMin - apron - extra,
+      w + (apron + extra) * 2,
+      h + (apron + extra) * 2
+    );
+    if (ct.secondaryDeck) {
+      const sd = ct.secondaryDeck;
+      ctx.fillRect(
+        sd.uMin - apron - extra,
+        sd.vMin - apron - extra,
+        sd.uMax - sd.uMin + (apron + extra) * 2,
+        sd.vMax - sd.vMin + (apron + extra) * 2
+      );
+    }
+    if (ct.streetWalkway) {
+      const sw = ct.streetWalkway;
+      ctx.fillRect(
+        sw.uMin - extra,
+        sw.vMin - extra,
+        sw.uMax - sw.uMin + extra * 2,
+        sw.vMax - sw.vMin + extra * 2
+      );
+    }
+  };
 
-  // 2. Flanking green planter beds around the patio
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  traceStoneBase(1.3);
+  ctx.fillStyle = '#ddd6c7';
+  traceStoneBase(0);
+
+  // 2. Flanking green lawn & flowerbed planters around the patio
   for (const pl of ct.planters) {
     const pw = pl.uMax - pl.uMin;
     const ph = pl.vMax - pl.vMin;
@@ -1430,28 +1483,11 @@ export function drawCafeTerraceGround(
     ctx.fillRect(pl.uMin, pl.vMin, pw, ph);
   }
 
-  // 3. Warm wooden plank patio deck with crisp #1e293b border
-  ctx.fillStyle = GROUND_PALETTE.inkOutline;
-  ctx.fillRect(ct.uMin - 1.3, ct.vMin - 1.3, w + 2.6, h + 2.6);
-  ctx.fillStyle = '#c89666';
-  ctx.fillRect(ct.uMin, ct.vMin, w, h);
-
-  // Subtle wooden deck plank lines
-  ctx.strokeStyle = 'rgba(92, 56, 28, 0.34)';
-  ctx.lineWidth = 0.85;
-  ctx.beginPath();
-  if (w >= h) {
-    for (let v = ct.vMin + 3.4; v < ct.vMax - 1; v += 3.4) {
-      ctx.moveTo(ct.uMin, v);
-      ctx.lineTo(ct.uMax, v);
-    }
-  } else {
-    for (let u = ct.uMin + 3.4; u < ct.uMax - 1; u += 3.4) {
-      ctx.moveTo(u, ct.vMin);
-      ctx.lineTo(u, ct.vMax);
-    }
+  // 3. Two-zone warm wooden plank patio decks
+  drawWoodenDeck(ct, '#c89666');
+  if (ct.secondaryDeck) {
+    drawWoodenDeck(ct.secondaryDeck, '#d2a374');
   }
-  ctx.stroke();
 
   ctx.restore();
 }
