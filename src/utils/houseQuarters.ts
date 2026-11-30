@@ -296,19 +296,19 @@ export function pickVariedRowCounts(
   }
   if (maxFit === 3) {
     const startHigh = quarterSeed % 2 === 0;
-    return Array.from({ length: rowCount }, (_, i) => ((i % 2 === 0) === startHigh ? 3 : 2));
+    return Array.from({ length: rowCount }, (_, i) => ((i % 2 === 0) === startHigh ? 2 : 1));
   }
   if (maxFit === 4) {
     const patterns = [
-      [3, 2, 4, 2],
-      [2, 4, 3, 2],
-      [4, 2, 3, 2],
-      [3, 2, 3, 4],
+      [2, 2, 1, 2],
+      [1, 2, 2, 2],
+      [2, 1, 2, 2],
+      [2, 2, 2, 1],
     ];
     const pat = patterns[Math.abs(quarterSeed) % patterns.length];
     return Array.from({ length: rowCount }, (_, i) => pat[i % pat.length]);
   }
-  // maxFit >= 5: drop 1..3 houses per row with adjacent differences strictly in {1, 2}
+  // maxFit >= 5: keep at most 2 houses per row along each side of an access road
   const dropPatterns = [
     [1, 2, 1, 3],
     [2, 1, 3, 1],
@@ -316,7 +316,9 @@ export function pickVariedRowCounts(
     [2, 1, 2, 3],
   ];
   const drops = dropPatterns[Math.abs(quarterSeed) % dropPatterns.length];
-  return Array.from({ length: rowCount }, (_, i) => Math.max(2, maxFit - drops[i % drops.length]));
+  return Array.from({ length: rowCount }, (_, i) =>
+    Math.max(1, Math.min(2, maxFit - drops[i % drops.length]))
+  );
 }
 
 function findActiveStreetForEdge(

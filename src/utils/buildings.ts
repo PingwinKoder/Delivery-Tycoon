@@ -3405,17 +3405,21 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     height: number,
     variant: number
   ): UrbanProp3D => {
+    // Quantize crownRadius (step 1.0) and height (step 3.0) so hundreds of trees share
+    // a compact set of deduplicated sprite archetypes in SceneSpriteAtlas (low VRAM, 144 FPS).
+    const qCrown = Math.max(5, Math.round(crownRadius));
+    const qHeight = Math.max(18, Math.round(height / 3) * 3);
     const c = isoToCanvas(u, v);
-    const padX = crownRadius * 1.65 + 8;
-    const footR = Math.min(4.2, crownRadius * 0.42);
+    const padX = qCrown * 1.65 + 8;
+    const footR = Math.min(4.2, qCrown * 0.42);
     return {
       propKind: 'tree',
       id: `prop_tree_${++propSeq}`,
       u: round1(u),
       v: round1(v),
       species,
-      crownRadius: round1(crownRadius),
-      height: round1(height),
+      crownRadius: qCrown,
+      height: qHeight,
       variant,
       uMin: round1(u - footR),
       uMax: round1(u + footR),
@@ -3423,8 +3427,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       vMax: round1(v + footR),
       minX: c.x - padX,
       maxX: c.x + padX + 10,
-      minY: c.y - height - crownRadius * 0.95 - 6,
-      maxY: c.y + crownRadius * 0.75 + 4,
+      minY: c.y - qHeight - qCrown * 0.95 - 6,
+      maxY: c.y + qCrown * 0.75 + 4,
     };
   };
 
@@ -3706,7 +3710,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
-  // 6. Trees & occasional pocket benches on open unfenced green patches inside INNER residential house quarters
+  // 6. Trees & occasional pocket benches on open unfenced green patches inside residential house quarters
   let resSeed = 918273;
   const nextResRand = () => {
     resSeed = (resSeed * 1664525 + 1013904223) >>> 0;
@@ -3714,34 +3718,72 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   };
   const placedResProps: Array<{ u: number; v: number }> = [];
 
+  // Lightweight spatial hash (18u cells) for O(1) tree spacing checks across residential + outer forests
+  const PROP_GRID_CELL = 18;
+  const propSpatialHash = new Map<string, Array<{ u: number; v: number }>>();
+  const recordSpatialProp = (u: number, v: number) => {
+    placedResProps.push({ u, v });
+    const gx = Math.floor(u / PROP_GRID_CELL);
+    const gy = Math.floor(v / PROP_GRID_CELL);
+    const key = `${gx},${gy}`;
+    let bucket = propSpatialHash.get(key);
+    if (!bucket) {
+      bucket = [];
+      propSpatialHash.set(key, bucket);
+    }
+    bucket.push({ u, v });
+  };
+  const hasNearbySpatialProp = (u: number, v: number, minDist: number): boolean => {
+    const gx = Math.floor(u / PROP_GRID_CELL);
+    const gy = Math.floor(v / PROP_GRID_CELL);
+    const minDistSq = minDist * minDist;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = propSpatialHash.get(`${gx + dx},${gy + dy}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const du = bucket[i].u - u;
+          const dv = bucket[i].v - v;
+          if (du * du + dv * dv < minDistSq) return true;
+        }
+      }
+    }
+    return false;
+  };
+
   for (const q of CITY_QUARTERS) {
     if (q.kind !== 'houses') continue;
 
     let benchesInQuarter = 0;
-    for (let u = q.uMin + 10; u <= q.uMax - 10; u += 15) {
-      for (let v = q.vMin + 10; v <= q.vMax - 10; v += 15) {
-        const ju = u + (nextResRand() - 0.5) * 7;
-        const jv = v + (nextResRand() - 0.5) * 7;
-        const probeBox = { uMin: ju - 7, uMax: ju + 7, vMin: jv - 7, vMax: jv + 7 };
+    for (let u = q.uMin + 6; u <= q.uMax - 6; u += 14) {
+      for (let v = q.vMin + 6; v <= q.vMax - 6; v += 14) {
+        const ju = u + (nextResRand() - 0.5) * 6;
+        const jv = v + (nextResRand() - 0.5) * 6;
+        const probeBox = { uMin: ju - 3.5, uMax: ju + 3.5, vMin: jv - 3.5, vMax: jv + 3.5 };
         if (!isBuildingVisibleInMap(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 24)) continue;
         if (rectOverlapsActiveStreet(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax)) continue;
-        if (rectOverlapsRoundabout(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 16)) continue;
-        if (overlapsAccessRoad(probeBox, 5.5)) continue;
-        if (raw.some((b) => rectsOverlap(b, probeBox, 5.5))) continue;
-        if (houseYards.some((hy) => rectsOverlap(hy, probeBox, 4.5))) continue;
-        if (overlapsAnyParking(probeBox, 5)) continue;
-        if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 5))) continue;
-        if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 3.5))) continue;
-        if (placedResProps.some((p) => Math.hypot(p.u - ju, p.v - jv) < 13)) continue;
+        if (rectOverlapsRoundabout(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 14)) continue;
+        if (overlapsAccessRoad(probeBox, 2.0)) continue;
+        if (raw.some((b) => rectsOverlap(b, probeBox, 3.0))) continue;
+        if (houseYards.some((hy) => rectsOverlap(hy, probeBox, 1.5))) continue;
+        if (overlapsAnyParking(probeBox, 2.5)) continue;
+        if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 2.5))) continue;
+        if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 1.5))) continue;
+        if (hasNearbySpatialProp(ju, jv, 12)) continue;
 
         const roll = nextResRand();
-        if (roll < 0.2) continue;
+        if (roll < 0.14) continue;
 
-        // Place an occasional pocket bench on roomy green clearings (max 2 per house quarter)
-        if (benchesInQuarter < 2 && roll > 0.9) {
+        // Place an occasional pocket bench only on roomier green clearings (pad = 4 from buildings & fences)
+        if (
+          benchesInQuarter < 2 &&
+          roll > 0.9 &&
+          !raw.some((b) => rectsOverlap(b, probeBox, 4)) &&
+          !houseYards.some((hy) => rectsOverlap(hy, probeBox, 4))
+        ) {
           const axis = nextResRand() < 0.5 ? 'u' : 'v';
           const facing: 1 | -1 = nextResRand() < 0.5 ? 1 : -1;
-          placedResProps.push({ u: ju, v: jv });
+          recordSpatialProp(ju, jv);
           urbanProps.push(makeBenchProp(ju, jv, axis, facing));
           benchesInQuarter += 1;
           continue;
@@ -3751,7 +3793,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const crownRadius = isConifer ? 7.5 + nextResRand() * 2.2 : 8.2 + nextResRand() * 2.8;
         const height = isConifer ? 30 + nextResRand() * 8 : 27 + nextResRand() * 9;
         const variant = Math.floor(nextResRand() * 4);
-        placedResProps.push({ u: ju, v: jv });
+        recordSpatialProp(ju, jv);
         urbanProps.push(makeTreeProp(ju, jv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant));
       }
     }
@@ -3759,7 +3801,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
   // 7. Garden trees (1–2 per house yard) in back or side corners of fenced single-family yards
   for (const yard of houseYards) {
-    const pad = 3.5;
+    const pad = 2.2;
     if (yard.uMax - yard.uMin < pad * 2 + 4 || yard.vMax - yard.vMin < pad * 2 + 4) continue;
 
     // Prioritize back corners (opposite streetSide), then side-front corners
@@ -3798,27 +3840,99 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     for (const corner of corners) {
       if (placedInYard >= maxYardTrees) break;
       const tu = Math.max(
-        yard.uMin + 3,
-        Math.min(yard.uMax - 3, corner.u + (nextResRand() - 0.5) * 2.5)
+        yard.uMin + 2.0,
+        Math.min(yard.uMax - 2.0, corner.u + (nextResRand() - 0.5) * 2.2)
       );
       const tv = Math.max(
-        yard.vMin + 3,
-        Math.min(yard.vMax - 3, corner.v + (nextResRand() - 0.5) * 2.5)
+        yard.vMin + 2.0,
+        Math.min(yard.vMax - 2.0, corner.v + (nextResRand() - 0.5) * 2.2)
       );
 
-      if (!isBuildingVisibleInMap(tu - 5, tu + 5, tv - 5, tv + 5, 34)) continue;
+      if (!isBuildingVisibleInMap(tu - 4, tu + 4, tv - 4, tv + 4, 34)) continue;
       if (Math.hypot(tu - yard.gateCenter.u, tv - yard.gateCenter.v) < 6) continue;
       const ptBox = { uMin: tu, uMax: tu, vMin: tv, vMax: tv };
-      if (raw.some((b) => rectsOverlap(b, ptBox, 6))) continue;
-      if (placedResProps.some((p) => Math.hypot(p.u - tu, p.v - tv) < 10)) continue;
+      if (raw.some((b) => rectsOverlap(b, ptBox, 3.2))) continue;
+      if (hasNearbySpatialProp(tu, tv, 8.5)) continue;
 
       const isConifer = nextResRand() < 0.3;
       const crownRadius = isConifer ? 6.5 + nextResRand() * 1.8 : 7.0 + nextResRand() * 2.2;
       const height = isConifer ? 26 + nextResRand() * 7 : 24 + nextResRand() * 7;
       const variant = Math.floor(nextResRand() * 4);
-      placedResProps.push({ u: tu, v: tv });
+      recordSpatialProp(tu, tv);
       urbanProps.push(makeTreeProp(tu, tv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant));
       placedInYard += 1;
+    }
+  }
+
+  // 8. Dense outer forest belt & natural groves around the city perimeter (q.isOuterBand + open grass outside quarters)
+  let forestSeed = 514289;
+  const nextForestRand = () => {
+    forestSeed = (forestSeed * 1664525 + 1013904223) >>> 0;
+    return forestSeed / 4294967296;
+  };
+  const innerCityQuarters = CITY_QUARTERS.filter((q) => !q.isOuterBand);
+  const mapIsoCorners = [
+    canvasToIso(0, 0),
+    canvasToIso(MAP_WIDTH, 0),
+    canvasToIso(MAP_WIDTH, MAP_HEIGHT),
+    canvasToIso(0, MAP_HEIGHT),
+  ];
+  const forestUMin = Math.floor(Math.min(...mapIsoCorners.map((p) => p.u)));
+  const forestUMax = Math.ceil(Math.max(...mapIsoCorners.map((p) => p.u)));
+  const forestVMin = Math.floor(Math.min(...mapIsoCorners.map((p) => p.v)));
+  const forestVMax = Math.ceil(Math.max(...mapIsoCorners.map((p) => p.v)));
+
+  for (let u = forestUMin; u <= forestUMax; u += 18) {
+    for (let v = forestVMin; v <= forestVMax; v += 18) {
+      const ju = u + (nextForestRand() - 0.5) * 14;
+      const jv = v + (nextForestRand() - 0.5) * 14;
+
+      // Natural glades / clearings (~17% skipped so groves feel organic rather than a rigid grid)
+      if (nextForestRand() < 0.17) continue;
+
+      // Fast canvas-edge rejection before obstacle checks
+      const screenPt = isoToCanvas(ju, jv);
+      if (!isPointInsideMap(screenPt, 14)) continue;
+
+      // Stay strictly outside the built-up inner city quarters (allow outer bands + open map grass)
+      let inInnerQuarter = false;
+      for (let qi = 0; qi < innerCityQuarters.length; qi++) {
+        const iq = innerCityQuarters[qi];
+        if (ju >= iq.uMin - 2 && ju <= iq.uMax + 2 && jv >= iq.vMin - 2 && jv <= iq.vMax + 2) {
+          inInnerQuarter = true;
+          break;
+        }
+      }
+      if (inInnerQuarter) continue;
+
+      if (hasNearbySpatialProp(ju, jv, 14.5)) continue;
+
+      const probeBox = { uMin: ju - 4, uMax: ju + 4, vMin: jv - 4, vMax: jv + 4 };
+      if (!isBuildingVisibleInMap(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 44)) continue;
+      if (rectOverlapsActiveStreet(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax)) continue;
+      if (rectOverlapsRoundabout(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 14)) continue;
+      if (rectOverlapsBaseYard(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 8)) continue;
+      if (overlapsAccessRoad(probeBox, 3)) continue;
+      if (raw.some((b) => rectsOverlap(b, probeBox, 4))) continue;
+      if (houseYards.some((hy) => rectsOverlap(hy, probeBox, 2.5))) continue;
+      if (overlapsAnyParking(probeBox, 3)) continue;
+      if (
+        deliveryZones.some(
+          (dz) => rectsOverlap(dz.bay, probeBox, 3) || rectsOverlap(dz.driveway, probeBox, 3)
+        )
+      ) {
+        continue;
+      }
+      if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, probeBox, 3.5))) continue;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 3))) continue;
+      if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 2.5))) continue;
+
+      const isConifer = nextForestRand() < 0.4;
+      const crownRadius = isConifer ? 7.8 + nextForestRand() * 2.8 : 8.4 + nextForestRand() * 3.1;
+      const height = isConifer ? 32 + nextForestRand() * 12 : 29 + nextForestRand() * 12;
+      const variant = Math.floor(nextForestRand() * 4);
+      recordSpatialProp(ju, jv);
+      urbanProps.push(makeTreeProp(ju, jv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant));
     }
   }
 
