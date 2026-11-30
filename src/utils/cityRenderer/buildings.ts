@@ -130,10 +130,10 @@ export function renderBuildingFootprints(
     ) {
       continue;
     }
-    const pBack = isoToCanvas(prop.uMin, prop.vMin);
-    const pRight = isoToCanvas(prop.uMax, prop.vMin);
-    const pFront = isoToCanvas(prop.uMax, prop.vMax);
-    const pLeft = isoToCanvas(prop.uMin, prop.vMax);
+    const pBack = isoToCanvas(prop.uMin, prop.vMax);
+    const pRight = isoToCanvas(prop.uMax, prop.vMax);
+    const pFront = isoToCanvas(prop.uMax, prop.vMin);
+    const pLeft = isoToCanvas(prop.uMin, prop.vMin);
 
     ctx.beginPath();
     ctx.moveTo(pBack.x, pBack.y);
@@ -1646,104 +1646,217 @@ function drawUrbanProp3D(
   }
 
   if (prop.propKind === 'marketStall') {
-    const awningPalettes: ReadonlyArray<{ main: string; stripe: string; crate1: string; crate2: string }> = [
-      { main: '#dc2626', stripe: '#f8fafc', crate1: '#ef4444', crate2: '#22c55e' },
-      { main: '#ea580c', stripe: '#fef3c7', crate1: '#f97316', crate2: '#eab308' },
-      { main: '#16a34a', stripe: '#f8fafc', crate1: '#4ade80', crate2: '#facc15' },
-      { main: '#2563eb', stripe: '#f8fafc', crate1: '#ec4899', crate2: '#a855f7' },
+    const awningPalettes: ReadonlyArray<{
+      main: string;
+      stripe: string;
+      goods: readonly [string, string, string];
+    }> = [
+      { main: '#dc2626', stripe: '#f8fafc', goods: ['#ef4444', '#22c55e', '#facc15'] },
+      { main: '#ea580c', stripe: '#fef3c7', goods: ['#f97316', '#eab308', '#4ade80'] },
+      { main: '#16a34a', stripe: '#f8fafc', goods: ['#4ade80', '#facc15', '#fb7185'] },
+      { main: '#2563eb', stripe: '#f8fafc', goods: ['#ec4899', '#a855f7', '#fef08a'] },
     ];
     const pal = awningPalettes[prop.variant % awningPalettes.length];
     const u0 = prop.uMin;
     const u1 = prop.uMax;
     const v0 = prop.vMin;
     const v1 = prop.vMax;
-    const counterH = 5.5;
+    const counterH = 5.6;
     const roofH = prop.height;
+    const lerp2 = (a: { x: number; y: number }, b: { x: number; y: number }, t: number) => ({
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+    });
 
+    // Isometric corners matching getBuildingPrismPoints:
+    // Back (top)=(u0,v1), Left=(u0,v0), Right=(u1,v1), Front (bottom)=(u1,v0)
     ctx.save();
-    // Soft ground shadow
-    const sBack = isoToCanvas(u0, v0);
-    const sRight = isoToCanvas(u1, v0);
-    const sFront = isoToCanvas(u1, v1);
-    const sLeft = isoToCanvas(u0, v1);
+    // 1. Soft grounded cast shadow
+    const sBack = isoToCanvas(u0, v1);
+    const sRight = isoToCanvas(u1, v1);
+    const sFront = isoToCanvas(u1, v0);
+    const sLeft = isoToCanvas(u0, v0);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
-    ctx.moveTo(sBack.x + 2.5, sBack.y + 1.5);
-    ctx.lineTo(sRight.x + 2.5, sRight.y + 1.5);
-    ctx.lineTo(sFront.x + 2.5, sFront.y + 1.5);
-    ctx.lineTo(sLeft.x + 2.5, sLeft.y + 1.5);
+    ctx.moveTo(sBack.x + 3.0, sBack.y - 1.2);
+    ctx.lineTo(sRight.x + 3.0, sRight.y - 1.2);
+    ctx.lineTo(sFront.x + 3.0, sFront.y - 1.2);
+    ctx.lineTo(sLeft.x + 3.0, sLeft.y - 1.2);
     ctx.closePath();
     ctx.fill();
 
-    // Wooden counter base (left + right visible faces + top)
-    const cL0 = isoPtZ(u0, v1, 0);
-    const cF0 = isoPtZ(u1, v1, 0);
-    const cR0 = isoPtZ(u1, v0, 0);
-    const cB1 = isoPtZ(u0, v0, counterH);
-    const cL1 = isoPtZ(u0, v1, counterH);
-    const cF1 = isoPtZ(u1, v1, counterH);
-    const cR1 = isoPtZ(u1, v0, counterH);
+    // 2. Solid wooden counter prism (Left->Front along v0, Front->Right along u1, light wood top)
+    const cL0 = isoPtZ(u0, v0, 0);
+    const cF0 = isoPtZ(u1, v0, 0);
+    const cR0 = isoPtZ(u1, v1, 0);
+    const cB1 = isoPtZ(u0, v1, counterH);
+    const cL1 = isoPtZ(u0, v0, counterH);
+    const cF1 = isoPtZ(u1, v0, counterH);
+    const cR1 = isoPtZ(u1, v1, counterH);
 
-    drawIsoQuad(ctx, [cL0, cF0, cF1, cL1], '#9a6b43', '#1e293b', 0.9 * invScale);
-    drawIsoQuad(ctx, [cF0, cR0, cR1, cF1], '#7c5333', '#1e293b', 0.9 * invScale);
-    drawIsoQuad(ctx, [cB1, cR1, cF1, cL1], '#c79663', '#1e293b', 0.85 * invScale);
+    drawIsoQuad(ctx, [cL0, cF0, cF1, cL1], '#a67247', '#1e293b', 0.9 * invScale);
+    drawIsoQuad(ctx, [cF0, cR0, cR1, cF1], '#7d5231', '#1e293b', 0.9 * invScale);
 
-    // Colorful produce / flower crates on the wooden counter
-    const midU = (u0 + u1) * 0.5;
-    const midV = (v0 + v1) * 0.5;
-    const crateA = isoPtZ(u0 + (midU - u0) * 0.55, midV, counterH + 1.8);
-    const crateB = isoPtZ(midU + (u1 - midU) * 0.45, midV, counterH + 1.8);
-    ctx.fillStyle = pal.crate1;
+    // Subtle vertical wood plank seams on both visible counter walls
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.35)';
+    ctx.lineWidth = 0.65 * invScale;
     ctx.beginPath();
-    ctx.arc(crateA.x, crateA.y, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = pal.crate2;
-    ctx.beginPath();
-    ctx.arc(crateB.x, crateB.y, 2.2, 0, Math.PI * 2);
-    ctx.fill();
+    for (let k = 1; k <= 3; k++) {
+      const f = k / 4;
+      const lb = lerp2(cL0, cF0, f);
+      const lt = lerp2(cL1, cF1, f);
+      ctx.moveTo(lb.x, lb.y);
+      ctx.lineTo(lt.x, lt.y);
+    }
+    for (let k = 1; k <= 2; k++) {
+      const f = k / 3;
+      const rb = lerp2(cF0, cR0, f);
+      const rt = lerp2(cF1, cR1, f);
+      ctx.moveTo(rb.x, rb.y);
+      ctx.lineTo(rt.x, rt.y);
+    }
+    ctx.stroke();
 
-    // 4 slim wooden support poles
-    const corners: Array<[number, number]> = [
-      [u0 + 0.6, v0 + 0.6],
-      [u1 - 0.6, v0 + 0.6],
-      [u0 + 0.6, v1 - 0.6],
-      [u1 - 0.6, v1 - 0.6],
+    // Light wooden tabletop
+    drawIsoQuad(ctx, [cB1, cR1, cF1, cL1], '#d4a373', '#1e293b', 0.85 * invScale);
+
+    // 3. 3 rectangular isometric produce/flower crates resting neatly on the tabletop
+    const crateCount = 3;
+    const crateH = 1.9;
+    const alongU = prop.axis === 'u';
+    for (let ci = 0; ci < crateCount; ci++) {
+      const f0 = 0.08 + (ci / crateCount) * 0.84;
+      const f1 = f0 + 0.24;
+      const cu0 = alongU ? u0 + (u1 - u0) * f0 : u0 + (u1 - u0) * 0.16;
+      const cu1 = alongU ? u0 + (u1 - u0) * f1 : u0 + (u1 - u0) * 0.84;
+      const cv0 = alongU ? v0 + (v1 - v0) * 0.16 : v0 + (v1 - v0) * f0;
+      const cv1 = alongU ? v0 + (v1 - v0) * 0.84 : v0 + (v1 - v0) * f1;
+
+      const kL0 = isoPtZ(cu0, cv0, counterH);
+      const kF0 = isoPtZ(cu1, cv0, counterH);
+      const kR0 = isoPtZ(cu1, cv1, counterH);
+      const kB1 = isoPtZ(cu0, cv1, counterH + crateH);
+      const kL1 = isoPtZ(cu0, cv0, counterH + crateH);
+      const kF1 = isoPtZ(cu1, cv0, counterH + crateH);
+      const kR1 = isoPtZ(cu1, cv1, counterH + crateH);
+
+      drawIsoQuad(ctx, [kL0, kF0, kF1, kL1], '#8b5a2b', '#1e293b', 0.65 * invScale);
+      drawIsoQuad(ctx, [kF0, kR0, kR1, kF1], '#6f4518', '#1e293b', 0.65 * invScale);
+      drawIsoQuad(ctx, [kB1, kR1, kF1, kL1], pal.goods[ci % pal.goods.length], '#1e293b', 0.65 * invScale);
+
+      // Tiny highlight cluster on top of goods
+      const gMid = isoPtZ((cu0 + cu1) * 0.5, (cv0 + cv1) * 0.5, counterH + crateH + 0.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.beginPath();
+      ctx.arc(gMid.x - 0.6, gMid.y - 0.3, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. 4 vertical wooden support posts rising from counter corners to pitched awning
+    const roofHigh = roofH + 1.8;
+    const roofLow = roofH - 1.2;
+    const postSpecs: Array<{ u: number; v: number; zTop: number }> = [
+      { u: u0 + 0.6, v: v1 - 0.6, zTop: roofHigh }, // Back
+      { u: u1 - 0.6, v: v1 - 0.6, zTop: alongU ? roofHigh : roofLow }, // Right
+      { u: u0 + 0.6, v: v0 + 0.6, zTop: alongU ? roofLow : roofHigh }, // Left
+      { u: u1 - 0.6, v: v0 + 0.6, zTop: roofLow }, // Front
     ];
     ctx.strokeStyle = '#3f2a1d';
     ctx.lineWidth = 1.25 * invScale;
-    for (const [cu, cv] of corners) {
-      const bot = isoPtZ(cu, cv, counterH);
-      const top = isoPtZ(cu, cv, roofH - 1.5);
+    for (const ps of postSpecs) {
+      const bot = isoPtZ(ps.u, ps.v, counterH);
+      const top = isoPtZ(ps.u, ps.v, ps.zTop - 0.6);
       ctx.beginPath();
       ctx.moveTo(bot.x, bot.y);
       ctx.lineTo(top.x, top.y);
       ctx.stroke();
     }
 
-    // Striped pitched awning canopy
-    const aBack = isoPtZ(u0 - 0.8, v0 - 0.8, roofH + 1.5);
-    const aRight = isoPtZ(u1 + 0.8, v0 - 0.8, roofH + 1.5);
-    const aFront = isoPtZ(u1 + 0.8, v1 + 0.8, roofH - 1.5);
-    const aLeft = isoPtZ(u0 - 0.8, v1 + 0.8, roofH - 1.5);
-    drawIsoQuad(ctx, [aBack, aRight, aFront, aLeft], pal.main, '#1e293b', 1.0 * invScale);
+    // 5. Pitched striped awning canopy with hanging front valance (2.2 px drop)
+    const ov = 0.95;
+    const aBack = isoPtZ(u0 - ov, v1 + ov, roofHigh);
+    const aRight = isoPtZ(u1 + ov, v1 + ov, alongU ? roofHigh : roofLow);
+    const aLeft = isoPtZ(u0 - ov, v0 - ov, alongU ? roofLow : roofHigh);
+    const aFront = isoPtZ(u1 + ov, v0 - ov, roofLow);
 
-    // 3 alternating awning stripes across the canopy
-    const stripes = 5;
-    for (let s = 0; s < stripes; s += 2) {
-      const t0 = s / stripes;
-      const t1 = (s + 1) / stripes;
-      const lerp = (p1: { x: number; y: number }, p2: { x: number; y: number }, t: number) => ({
-        x: p1.x + (p2.x - p1.x) * t,
-        y: p1.y + (p2.y - p1.y) * t,
-      });
+    drawIsoQuad(ctx, [aBack, aRight, aFront, aLeft], pal.main);
+
+    const stripes = 6;
+    const valanceDrop = 2.2;
+    if (alongU) {
+      // Slope runs from Back->Right down to Left->Front
+      for (let s = 0; s < stripes; s++) {
+        const f0 = s / stripes;
+        const f1 = (s + 1) / stripes;
+        const col = s % 2 === 0 ? pal.main : pal.stripe;
+        const t0 = lerp2(aBack, aRight, f0);
+        const t1 = lerp2(aBack, aRight, f1);
+        const b0 = lerp2(aLeft, aFront, f0);
+        const b1 = lerp2(aLeft, aFront, f1);
+        if (s % 2 === 1) {
+          drawIsoQuad(ctx, [t0, t1, b1, b0], col);
+        }
+        // Hanging front valance flap along Left->Front
+        drawIsoQuad(
+          ctx,
+          [b0, b1, { x: b1.x, y: b1.y + valanceDrop }, { x: b0.x, y: b0.y + valanceDrop }],
+          col
+        );
+      }
+      // Subtle side trim along Front->Right
       drawIsoQuad(
         ctx,
-        [lerp(aBack, aRight, t0), lerp(aBack, aRight, t1), lerp(aLeft, aFront, t1), lerp(aLeft, aFront, t0)],
-        pal.stripe
+        [aFront, aRight, { x: aRight.x, y: aRight.y + 1.4 }, { x: aFront.x, y: aFront.y + valanceDrop }],
+        pal.main,
+        '#1e293b',
+        0.75 * invScale
+      );
+      // Crisp valance bottom edge outline
+      drawIsoQuad(
+        ctx,
+        [aLeft, aFront, { x: aFront.x, y: aFront.y + valanceDrop }, { x: aLeft.x, y: aLeft.y + valanceDrop }],
+        undefined,
+        '#1e293b',
+        0.85 * invScale
+      );
+    } else {
+      // Slope runs from Back->Left down to Right->Front
+      for (let s = 0; s < stripes; s++) {
+        const f0 = s / stripes;
+        const f1 = (s + 1) / stripes;
+        const col = s % 2 === 0 ? pal.main : pal.stripe;
+        const t0 = lerp2(aBack, aLeft, f0);
+        const t1 = lerp2(aBack, aLeft, f1);
+        const b0 = lerp2(aRight, aFront, f0);
+        const b1 = lerp2(aRight, aFront, f1);
+        if (s % 2 === 1) {
+          drawIsoQuad(ctx, [t0, t1, b1, b0], col);
+        }
+        // Hanging front valance flap along Right->Front
+        drawIsoQuad(
+          ctx,
+          [b0, b1, { x: b1.x, y: b1.y + valanceDrop }, { x: b0.x, y: b0.y + valanceDrop }],
+          col
+        );
+      }
+      // Subtle side trim along Left->Front
+      drawIsoQuad(
+        ctx,
+        [aLeft, aFront, { x: aFront.x, y: aFront.y + valanceDrop }, { x: aLeft.x, y: aLeft.y + 1.4 }],
+        pal.main,
+        '#1e293b',
+        0.75 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [aFront, aRight, { x: aRight.x, y: aRight.y + valanceDrop }, { x: aFront.x, y: aFront.y + valanceDrop }],
+        undefined,
+        '#1e293b',
+        0.85 * invScale
       );
     }
 
-    // Re-stroke crisp awning outline
+    // Final crisp dark awning outline
     drawIsoQuad(ctx, [aBack, aRight, aFront, aLeft], undefined, '#1e293b', 1.0 * invScale);
     ctx.restore();
     return;
@@ -1756,81 +1869,161 @@ function drawUrbanProp3D(
     const v0 = prop.vMin;
     const v1 = prop.vMax;
     const h = prop.height;
+    const lerp2 = (a: { x: number; y: number }, b: { x: number; y: number }, t: number) => ({
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+    });
 
     const wallLeft = isIceCream ? '#fce7f3' : '#fef08a';
-    const wallRight = isIceCream ? '#fbcfe8' : '#fde047';
-    const roofCol = isIceCream ? '#f472b6' : '#ef4444';
-    const trimCol = isIceCream ? '#db2777' : '#b91c1c';
+    const wallRight = isIceCream ? '#f9a8d4' : '#facc15';
+    const wainscotLeft = isIceCream ? '#f472b6' : '#ef4444';
+    const wainscotRight = isIceCream ? '#db2777' : '#dc2626';
+    const roofCol = isIceCream ? '#ec4899' : '#dc2626';
+    const corniceCol = isIceCream ? '#be185d' : '#991b1b';
 
+    // Exact isometric corners: Back=(u0,v1), Left=(u0,v0), Right=(u1,v1), Front=(u1,v0)
     ctx.save();
-    // Ground shadow
-    const sBack = isoToCanvas(u0, v0);
-    const sRight = isoToCanvas(u1, v0);
-    const sFront = isoToCanvas(u1, v1);
-    const sLeft = isoToCanvas(u0, v1);
+    // 1. Ground shadow
+    const sBack = isoToCanvas(u0, v1);
+    const sRight = isoToCanvas(u1, v1);
+    const sFront = isoToCanvas(u1, v0);
+    const sLeft = isoToCanvas(u0, v0);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
     ctx.beginPath();
-    ctx.moveTo(sBack.x + 3, sBack.y + 1.8);
-    ctx.lineTo(sRight.x + 3, sRight.y + 1.8);
-    ctx.lineTo(sFront.x + 3, sFront.y + 1.8);
-    ctx.lineTo(sLeft.x + 3, sLeft.y + 1.8);
+    ctx.moveTo(sBack.x + 3.5, sBack.y - 1.5);
+    ctx.lineTo(sRight.x + 3.5, sRight.y - 1.5);
+    ctx.lineTo(sFront.x + 3.5, sFront.y - 1.5);
+    ctx.lineTo(sLeft.x + 3.5, sLeft.y - 1.5);
     ctx.closePath();
     ctx.fill();
 
-    // Kiosk prism walls & roof
-    const bL = isoPtZ(u0, v1, 0);
-    const bF = isoPtZ(u1, v1, 0);
-    const bR = isoPtZ(u1, v0, 0);
-    const tB = isoPtZ(u0, v0, h);
-    const tL = isoPtZ(u0, v1, h);
-    const tF = isoPtZ(u1, v1, h);
-    const tR = isoPtZ(u1, v0, h);
+    // 2. Kiosk body prism (Left->Front along v0, Front->Right along u1)
+    const bL = isoPtZ(u0, v0, 0);
+    const bF = isoPtZ(u1, v0, 0);
+    const bR = isoPtZ(u1, v1, 0);
+    const tL = isoPtZ(u0, v0, h);
+    const tF = isoPtZ(u1, v0, h);
+    const tR = isoPtZ(u1, v1, h);
 
     drawIsoQuad(ctx, [bL, bF, tF, tL], wallLeft, '#1e293b', 1.0 * invScale);
     drawIsoQuad(ctx, [bF, bR, tR, tF], wallRight, '#1e293b', 1.0 * invScale);
-    drawIsoQuad(ctx, [tB, tR, tF, tL], roofCol, '#1e293b', 1.05 * invScale);
 
-    // Serving window & counter ledge on left front wall
-    const w0 = isoPtZ(u0 + 2.2, v1, 6.2);
-    const w1 = isoPtZ(u1 - 2.2, v1, 6.2);
-    const w2 = isoPtZ(u1 - 2.2, v1, h - 4.2);
-    const w3 = isoPtZ(u0 + 2.2, v1, h - 4.2);
-    drawIsoQuad(ctx, [w0, w1, w2, w3], '#1e293b', trimCol, 0.9 * invScale);
+    // Lower painted wainscot band for crisp kiosk character
+    const wH = h * 0.34;
+    const wlL = isoPtZ(u0, v0, wH);
+    const wlF = isoPtZ(u1, v0, wH);
+    const wlR = isoPtZ(u1, v1, wH);
+    drawIsoQuad(ctx, [bL, bF, wlF, wlL], wainscotLeft, '#1e293b', 0.8 * invScale);
+    drawIsoQuad(ctx, [bF, bR, wlR, wlF], wainscotRight, '#1e293b', 0.8 * invScale);
 
-    // Roof icon sign (ice-cream cone or hot-dog)
-    const signCenter = isoPtZ((u0 + u1) * 0.5, (v0 + v1) * 0.5, h + 1.2);
+    // 3. Dark serving window + protruding counter ledge + mini striped awning on front wall (v = v0)
+    const winU0 = u0 + 2.0;
+    const winU1 = u1 - 2.0;
+    const winZ0 = wH + 0.5;
+    const winZ1 = h - 4.4;
+    const w0 = isoPtZ(winU0, v0, winZ0);
+    const w1 = isoPtZ(winU1, v0, winZ0);
+    const w2 = isoPtZ(winU1, v0, winZ1);
+    const w3 = isoPtZ(winU0, v0, winZ1);
+    drawIsoQuad(ctx, [w0, w1, w2, w3], '#0f172a', '#1e293b', 0.9 * invScale);
+
+    // Protruding serving counter ledge jutting forward toward v0 - 1.5
+    const sh0 = isoPtZ(winU0 - 0.5, v0, winZ0);
+    const sh1 = isoPtZ(winU1 + 0.5, v0, winZ0);
+    const sh2 = isoPtZ(winU1 + 0.5, v0 - 1.6, winZ0);
+    const sh3 = isoPtZ(winU0 - 0.5, v0 - 1.6, winZ0);
+    drawIsoQuad(ctx, [sh0, sh1, sh2, sh3], '#f8fafc', '#1e293b', 0.8 * invScale);
+    drawIsoQuad(
+      ctx,
+      [sh3, sh2, { x: sh2.x, y: sh2.y + 1.4 }, { x: sh3.x, y: sh3.y + 1.4 }],
+      '#cbd5e1',
+      '#1e293b',
+      0.75 * invScale
+    );
+
+    // Mini striped window awning above the serving counter
+    const awT0 = isoPtZ(winU0 - 0.6, v0, winZ1 + 0.6);
+    const awT1 = isoPtZ(winU1 + 0.6, v0, winZ1 + 0.6);
+    const awB0 = isoPtZ(winU0 - 0.6, v0 - 2.0, winZ1 - 1.4);
+    const awB1 = isoPtZ(winU1 + 0.6, v0 - 2.0, winZ1 - 1.4);
+    drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], roofCol);
+    for (let s = 1; s < 5; s += 2) {
+      const f0 = s / 5;
+      const f1 = (s + 1) / 5;
+      drawIsoQuad(
+        ctx,
+        [lerp2(awT0, awT1, f0), lerp2(awT0, awT1, f1), lerp2(awB0, awB1, f1), lerp2(awB0, awB1, f0)],
+        '#ffffff'
+      );
+    }
+    drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, '#1e293b', 0.8 * invScale);
+
+    // 4. Overhanging roof with cornice trim
+    const ov = 0.85;
+    const cornH = 2.0;
+    const rB = isoPtZ(u0 - ov, v1 + ov, h + cornH);
+    const rR = isoPtZ(u1 + ov, v1 + ov, h + cornH);
+    const rF = isoPtZ(u1 + ov, v0 - ov, h + cornH);
+    const rL = isoPtZ(u0 - ov, v0 - ov, h + cornH);
+    const rcL = isoPtZ(u0 - ov, v0 - ov, h);
+    const rcF = isoPtZ(u1 + ov, v0 - ov, h);
+    const rcR = isoPtZ(u1 + ov, v1 + ov, h);
+
+    drawIsoQuad(ctx, [rcL, rcF, rF, rL], corniceCol, '#1e293b', 0.85 * invScale);
+    drawIsoQuad(ctx, [rcF, rcR, rR, rF], corniceCol, '#1e293b', 0.85 * invScale);
+    drawIsoQuad(ctx, [rB, rR, rF, rL], roofCol, '#1e293b', 1.05 * invScale);
+
+    // 5. Roof sign mounted firmly on a small dark plinth
+    const signCenter = isoPtZ((u0 + u1) * 0.5, (v0 + v1) * 0.5, h + cornH + 0.8);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(signCenter.x - 3.2, signCenter.y - 1.2, 6.4, 2.0);
+
     if (isIceCream) {
-      // Waffle cone + pink scoop
+      // Waffle cone + double pastel scoop
       ctx.fillStyle = '#d97706';
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 0.9 * invScale;
       ctx.beginPath();
-      ctx.moveTo(signCenter.x - 2.6, signCenter.y - 4.5);
-      ctx.lineTo(signCenter.x + 2.6, signCenter.y - 4.5);
-      ctx.lineTo(signCenter.x, signCenter.y);
+      ctx.moveTo(signCenter.x - 2.8, signCenter.y - 5.2);
+      ctx.lineTo(signCenter.x + 2.8, signCenter.y - 5.2);
+      ctx.lineTo(signCenter.x, signCenter.y - 0.2);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#f9a8d4';
+      ctx.fillStyle = '#f472b6';
       ctx.beginPath();
-      ctx.arc(signCenter.x, signCenter.y - 6.0, 3.2, 0, Math.PI * 2);
+      ctx.arc(signCenter.x - 1.1, signCenter.y - 6.6, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(signCenter.x + 1.1, signCenter.y - 7.4, 2.3, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else {
-      // Hot-dog bun + sausage + mustard zig-zag
+      // Hot-dog bun + sausage + yellow mustard stripe
       ctx.fillStyle = '#f59e0b';
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 0.9 * invScale;
       ctx.beginPath();
-      ctx.ellipse(signCenter.x, signCenter.y - 3.6, 5.2, 2.5, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(signCenter.x, signCenter.y - 3.8, 5.6, 2.6, -0.15, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#b91c1c';
       ctx.beginPath();
-      ctx.ellipse(signCenter.x, signCenter.y - 4.1, 4.4, 1.35, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(signCenter.x, signCenter.y - 4.3, 4.7, 1.4, -0.15, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(signCenter.x - 3.2, signCenter.y - 3.8);
+      ctx.quadraticCurveTo(signCenter.x - 1.0, signCenter.y - 5.2, signCenter.x + 0.5, signCenter.y - 4.2);
+      ctx.quadraticCurveTo(signCenter.x + 2.0, signCenter.y - 3.4, signCenter.x + 3.4, signCenter.y - 4.8);
       ctx.stroke();
     }
 
@@ -2033,10 +2226,10 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     minY = Math.min(minY, p1.y, p2.y) - prop.height - 6;
     maxY = Math.max(maxY, p1.y, p2.y) + 6;
   } else if (prop.propKind === 'marketStall' || prop.propKind === 'foodBooth') {
-    minX = Math.min(minX, anchor.x - 20);
-    maxX = Math.max(maxX, anchor.x + 22);
-    minY = Math.min(minY, anchor.y - prop.height - 16);
-    maxY = Math.max(maxY, anchor.y + 14);
+    minX = Math.min(minX, anchor.x - 24);
+    maxX = Math.max(maxX, anchor.x + 24);
+    minY = Math.min(minY, anchor.y - prop.height - 20);
+    maxY = Math.max(maxY, anchor.y + 16);
   }
 
   minX = Math.floor(minX);

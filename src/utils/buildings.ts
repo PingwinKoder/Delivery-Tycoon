@@ -991,6 +991,10 @@ export interface MarketSquareLayoutSpec {
   centerU: number;
   centerV: number;
   pathWidth: number;
+  pathUMin: boolean;
+  pathUMax: boolean;
+  pathVMin: boolean;
+  pathVMax: boolean;
 }
 
 export type UrbanProp3D =
@@ -4059,7 +4063,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
-  // 9. Rozbudowany ryneczek miejski w kwartale q_1_6 (plac targowy, ~25–32 stragany, 4 budki z lodami/hot-dogami, ławki, latarnie, zieleń)
+  // 9. Rozbudowany ryneczek miejski w kwartale q_1_6 (bezpiecznie odsunięty od QuickBoxa i kiosku, równomiernie rozłożone stragany i budki)
   const marketQuarter = CITY_QUARTERS.find((q) => q.id === 'q_1_6');
   if (marketQuarter) {
     const mqU0 = marketQuarter.uMin;
@@ -4068,15 +4072,108 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const mqV1 = marketQuarter.vMax;
     const mqW = mqU1 - mqU0;
     const mqH = mqV1 - mqV0;
-    const centerU = (mqU0 + mqU1) * 0.5;
-    const centerV = (mqV0 + mqV1) * 0.5;
-    const plazaInsetU = Math.min(18, mqW * 0.14);
-    const plazaInsetV = Math.min(18, mqH * 0.14);
-    const plazaUMin = round1(mqU0 + plazaInsetU);
-    const plazaUMax = round1(mqU1 - plazaInsetU);
-    const plazaVMin = round1(mqV0 + plazaInsetV);
-    const plazaVMax = round1(mqV1 - plazaInsetV);
+
+    // Start with a comfortable 28u green margin around the plaza perimeter
+    const plazaInsetU = Math.min(28, mqW * 0.2);
+    const plazaInsetV = Math.min(28, mqH * 0.2);
+    let plazaUMin = round1(mqU0 + plazaInsetU);
+    let plazaUMax = round1(mqU1 - plazaInsetU);
+    let plazaVMin = round1(mqV0 + plazaInsetV);
+    let plazaVMax = round1(mqV1 - plazaInsetV);
     const pathWidth = 14;
+
+    // Collect all obstacles inside q_1_6 (QuickBox plot + bay + driveway, and existing buildings/kiosks) + 10u buffer
+    const OBSTACLE_BUFFER = 10;
+    const marketObstacles: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [];
+
+    for (const s of parcelLockerSlots) {
+      if (s.quarterId !== 'q_1_6' && !rectsOverlap(s, marketQuarter, 6)) continue;
+      let oU0 = Math.min(s.uMin, s.lockerRect.uMin, s.parkingBay.uMin);
+      let oU1 = Math.max(s.uMax, s.lockerRect.uMax, s.parkingBay.uMax);
+      let oV0 = Math.min(s.vMin, s.lockerRect.vMin, s.parkingBay.vMin);
+      let oV1 = Math.max(s.vMax, s.lockerRect.vMax, s.parkingBay.vMax);
+      if (s.driveway) {
+        oU0 = Math.min(oU0, s.driveway.uMin);
+        oU1 = Math.max(oU1, s.driveway.uMax);
+        oV0 = Math.min(oV0, s.driveway.vMin);
+        oV1 = Math.max(oV1, s.driveway.vMax);
+      }
+      marketObstacles.push({
+        uMin: oU0 - OBSTACLE_BUFFER,
+        uMax: oU1 + OBSTACLE_BUFFER,
+        vMin: oV0 - OBSTACLE_BUFFER,
+        vMax: oV1 + OBSTACLE_BUFFER,
+      });
+    }
+
+    for (const b of raw) {
+      if (!rectsOverlap(b, marketQuarter, 2)) continue;
+      marketObstacles.push({
+        uMin: b.uMin - OBSTACLE_BUFFER,
+        uMax: b.uMax + OBSTACLE_BUFFER,
+        vMin: b.vMin - OBSTACLE_BUFFER,
+        vMax: b.vMax + OBSTACLE_BUFFER,
+      });
+    }
+
+    // Trim the nearest plaza edge (minimal indentation) so cobblestones never touch QuickBox or kiosk
+    const MIN_PLAZA_SPAN = 48;
+    for (const obs of marketObstacles) {
+      const plazaBox = { uMin: plazaUMin, uMax: plazaUMax, vMin: plazaVMin, vMax: plazaVMax };
+      if (!rectsOverlap(plazaBox, obs, 0)) continue;
+
+      const trimOptions: Array<{ cost: number; apply: () => void }> = [];
+      if (obs.uMax > plazaUMin && plazaUMax - obs.uMax >= MIN_PLAZA_SPAN) {
+        trimOptions.push({ cost: obs.uMax - plazaUMin, apply: () => { plazaUMin = round1(obs.uMax); } });
+      }
+      if (obs.uMin < plazaUMax && obs.uMin - plazaUMin >= MIN_PLAZA_SPAN) {
+        trimOptions.push({ cost: plazaUMax - obs.uMin, apply: () => { plazaUMax = round1(obs.uMin); } });
+      }
+      if (obs.vMax > plazaVMin && plazaVMax - obs.vMax >= MIN_PLAZA_SPAN) {
+        trimOptions.push({ cost: obs.vMax - plazaVMin, apply: () => { plazaVMin = round1(obs.vMax); } });
+      }
+      if (obs.vMin < plazaVMax && obs.vMin - plazaVMin >= MIN_PLAZA_SPAN) {
+        trimOptions.push({ cost: plazaVMax - obs.vMin, apply: () => { plazaVMax = round1(obs.vMin); } });
+      }
+      trimOptions.sort((a, b) => a.cost - b.cost);
+      if (trimOptions.length > 0) {
+        trimOptions[0].apply();
+      }
+    }
+
+    const centerU = round1((plazaUMin + plazaUMax) * 0.5);
+    const centerV = round1((plazaVMin + plazaVMax) * 0.5);
+    const hwPath = pathWidth * 0.5;
+
+    // Only enable entrance walkways on sides where the walkway does not cross QuickBox or kiosk
+    const pathVMin = !marketObstacles.some((obs) =>
+      rectsOverlap(
+        { uMin: centerU - hwPath, uMax: centerU + hwPath, vMin: mqV0, vMax: plazaVMin },
+        obs,
+        -2
+      )
+    );
+    const pathVMax = !marketObstacles.some((obs) =>
+      rectsOverlap(
+        { uMin: centerU - hwPath, uMax: centerU + hwPath, vMin: plazaVMax, vMax: mqV1 },
+        obs,
+        -2
+      )
+    );
+    const pathUMin = !marketObstacles.some((obs) =>
+      rectsOverlap(
+        { uMin: mqU0, uMax: plazaUMin, vMin: centerV - hwPath, vMax: centerV + hwPath },
+        obs,
+        -2
+      )
+    );
+    const pathUMax = !marketObstacles.some((obs) =>
+      rectsOverlap(
+        { uMin: plazaUMax, uMax: mqU1, vMin: centerV - hwPath, vMax: centerV + hwPath },
+        obs,
+        -2
+      )
+    );
 
     marketSquareLayout = {
       uMin: mqU0,
@@ -4090,6 +4187,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       centerU,
       centerV,
       pathWidth,
+      pathUMin,
+      pathUMax,
+      pathVMin,
+      pathVMax,
     };
 
     let marketSeed = 407319;
@@ -4101,7 +4202,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const placedMarketBoxes: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [];
     const isMarketSpotClear = (
       box: { uMin: number; uMax: number; vMin: number; vMax: number },
-      obstaclePad = 5,
+      obstaclePad = 8,
       selfPad = 3.5
     ): boolean => {
       if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 24)) return false;
@@ -4134,10 +4235,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         uMax: round1(u + halfU),
         vMin: round1(v - halfV),
         vMax: round1(v + halfV),
-        minX: c.x - 16,
-        maxX: c.x + 18,
-        minY: c.y - height - 10,
-        maxY: c.y + 12,
+        minX: c.x - 22,
+        maxX: c.x + 22,
+        minY: c.y - height - 12,
+        maxY: c.y + 14,
       };
     };
 
@@ -4161,28 +4262,27 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         uMax: round1(u + halfU),
         vMin: round1(v - halfV),
         vMax: round1(v + halfV),
-        minX: c.x - 18,
-        maxX: c.x + 20,
-        minY: c.y - height - 16,
-        maxY: c.y + 14,
+        minX: c.x - 24,
+        maxX: c.x + 24,
+        minY: c.y - height - 18,
+        maxY: c.y + 16,
       };
     };
 
-    // 9a. 4 food booths (2 ice cream + 2 hot-dog) placed FIRST in the fully visible lower/central zones of q_1_6
-    //     (along al. Północna uMax, al. Przemysłowa vMin, and around the central walkway junction)
+    // 9a. 4 food booths (2 ice cream + 2 hot-dog) at visible entrances & central junction of the trimmed plaza
     const boothCandidates: Array<{ u: number; v: number; type: 'ice_cream' | 'hot_dog' }> = [
-      { u: centerU + 22, v: plazaVMin + 14, type: 'ice_cream' },
-      { u: plazaUMax - 16, v: centerV - 22, type: 'hot_dog' },
-      { u: centerU - 22, v: plazaVMin + 14, type: 'hot_dog' },
-      { u: plazaUMax - 16, v: centerV + 22, type: 'ice_cream' },
+      { u: centerU + 20, v: plazaVMin + 13, type: 'ice_cream' },
+      { u: plazaUMax - 15, v: centerV - 20, type: 'hot_dog' },
+      { u: centerU - 20, v: plazaVMin + 13, type: 'hot_dog' },
+      { u: plazaUMax - 15, v: centerV + 20, type: 'ice_cream' },
       { u: centerU + 18, v: centerV - 18, type: 'ice_cream' },
       { u: centerU + 18, v: centerV + 18, type: 'hot_dog' },
       { u: centerU - 18, v: centerV - 18, type: 'hot_dog' },
-      { u: plazaUMax - 22, v: plazaVMin + 18, type: 'ice_cream' },
-      { u: plazaUMax - 16, v: plazaVMin + 42, type: 'hot_dog' },
-      { u: centerU + 46, v: plazaVMin + 16, type: 'ice_cream' },
-      { u: centerU - 42, v: plazaVMin + 16, type: 'hot_dog' },
-      { u: plazaUMax - 16, v: plazaVMax - 24, type: 'ice_cream' },
+      { u: centerU - 18, v: centerV + 18, type: 'ice_cream' },
+      { u: plazaUMax - 20, v: plazaVMin + 16, type: 'ice_cream' },
+      { u: plazaUMin + 16, v: plazaVMin + 14, type: 'hot_dog' },
+      { u: centerU + 38, v: plazaVMin + 14, type: 'ice_cream' },
+      { u: plazaUMax - 15, v: plazaVMax - 18, type: 'hot_dog' },
     ];
     const placedBoothCenters: Array<{ u: number; v: number }> = [];
     let iceCreamPlaced = 0;
@@ -4191,12 +4291,12 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (iceCreamPlaced >= 2 && hotDogPlaced >= 2) break;
       if (bc.type === 'ice_cream' && iceCreamPlaced >= 2) continue;
       if (bc.type === 'hot_dog' && hotDogPlaced >= 2) continue;
-      if (bc.u - 7.5 < plazaUMin + 2 || bc.u + 7.5 > plazaUMax - 2) continue;
-      if (bc.v - 5.5 < plazaVMin + 2 || bc.v + 5.5 > plazaVMax - 2) continue;
-      if (placedBoothCenters.some((p) => Math.hypot(p.u - bc.u, p.v - bc.v) < 26)) continue;
+      if (bc.u - 7.5 < plazaUMin + 3 || bc.u + 7.5 > plazaUMax - 3) continue;
+      if (bc.v - 5.5 < plazaVMin + 3 || bc.v + 5.5 > plazaVMax - 3) continue;
+      if (placedBoothCenters.some((p) => Math.hypot(p.u - bc.u, p.v - bc.v) < 24)) continue;
 
       const box = { uMin: bc.u - 7.5, uMax: bc.u + 7.5, vMin: bc.v - 5.5, vMax: bc.v + 5.5 };
-      if (!isMarketSpotClear(box, 5, 4)) continue;
+      if (!isMarketSpotClear(box, 8, 4)) continue;
       placedMarketBoxes.push(box);
       placedBoothCenters.push({ u: bc.u, v: bc.v });
       urbanProps.push(makeFoodBoothProp(bc.u, bc.v, bc.type));
@@ -4204,38 +4304,76 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       else hotDogPlaced++;
     }
 
-    // 9b. 25–32 loosely arranged market stalls across 4 distinct plaza quadrants with mixed 'u'/'v' orientations
-    const stallStepU = 20;
-    const stallStepV = 20;
-    let stallCount = 0;
-    const maxStalls = 30;
-    for (let suBase = plazaUMin + 12; suBase <= plazaUMax - 12 && stallCount < maxStalls; suBase += stallStepU) {
-      for (let svBase = plazaVMin + 12; svBase <= plazaVMax - 12 && stallCount < maxStalls; svBase += stallStepV) {
-        // Keep central cross-walkways and central meeting junction wide and unobstructed
+    // 9b. Collect ALL valid visible stall candidates across the ENTIRE trimmed plaza (4 quadrants),
+    //     then select evenly across all 4 quadrants (24–30 stalls total) so stalls never clump in one corner
+    type StallCand = {
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      box: { uMin: number; uMax: number; vMin: number; vMax: number };
+    };
+    const quadrantCands: [StallCand[], StallCand[], StallCand[], StallCand[]] = [[], [], [], []];
+    const stallStep = 22;
+
+    for (let suBase = plazaUMin + 12; suBase <= plazaUMax - 12; suBase += stallStep) {
+      for (let svBase = plazaVMin + 12; svBase <= plazaVMax - 12; svBase += stallStep) {
+        // Keep central cross-walkway wide and unobstructed
         if (Math.abs(suBase - centerU) < 11 || Math.abs(svBase - centerV) < 11) continue;
 
         const su = suBase + (nextMarketRand() - 0.5) * 3.0;
         const sv = svBase + (nextMarketRand() - 0.5) * 3.0;
-        // Alternate stall orientation across opposite plaza quadrants for lively bazaar lanes
-        const inUpperRightOrLowerLeft = (su > centerU) !== (sv > centerV);
-        const axis: 'u' | 'v' = inUpperRightOrLowerLeft ? 'v' : 'u';
+        const qIdx = (su > centerU ? 1 : 0) + (sv > centerV ? 2 : 0);
+        const axis: 'u' | 'v' = qIdx === 1 || qIdx === 2 ? 'v' : 'u';
         const halfU = (axis === 'u' ? 13 : 8) * 0.5;
         const halfV = (axis === 'u' ? 8 : 13) * 0.5;
 
-        if (su - halfU < plazaUMin + 2 || su + halfU > plazaUMax - 2) continue;
-        if (sv - halfV < plazaVMin + 2 || sv + halfV > plazaVMax - 2) continue;
-        // Occasional natural breathing pocket (~10%)
-        if (nextMarketRand() < 0.1) continue;
+        if (su - halfU < plazaUMin + 3 || su + halfU > plazaUMax - 3) continue;
+        if (sv - halfV < plazaVMin + 3 || sv + halfV > plazaVMax - 3) continue;
 
         const box = { uMin: su - halfU, uMax: su + halfU, vMin: sv - halfV, vMax: sv + halfV };
-        if (!isMarketSpotClear(box, 5, 4.5)) continue;
-        placedMarketBoxes.push(box);
-        urbanProps.push(makeMarketStallProp(su, sv, axis, (stallCount + Math.floor(nextMarketRand() * 4)) % 4));
-        stallCount++;
+        if (!isMarketSpotClear(box, 8, 4.5)) continue;
+        quadrantCands[qIdx].push({ u: su, v: sv, axis, box });
       }
     }
 
-    // 9c. Up to 6 street lamps at plaza corners and along the main visible promenade
+    // Deterministically shuffle each quadrant's candidates so placement spreads evenly across all 4 quadrants
+    for (const qc of quadrantCands) {
+      for (let i = qc.length - 1; i > 0; i--) {
+        const j = Math.floor(nextMarketRand() * (i + 1));
+        const tmp = qc[i];
+        qc[i] = qc[j];
+        qc[j] = tmp;
+      }
+    }
+
+    const maxStalls = 28;
+    const maxPerQuadrant = 8;
+    const quadrantPlaced = [0, 0, 0, 0];
+    const quadrantCursor = [0, 0, 0, 0];
+    let stallCount = 0;
+    let madeProgress = true;
+
+    while (stallCount < maxStalls && madeProgress) {
+      madeProgress = false;
+      for (let qIdx = 0; qIdx < 4 && stallCount < maxStalls; qIdx++) {
+        if (quadrantPlaced[qIdx] >= maxPerQuadrant) continue;
+        const list = quadrantCands[qIdx];
+        while (quadrantCursor[qIdx] < list.length) {
+          const cand = list[quadrantCursor[qIdx]++];
+          if (!isMarketSpotClear(cand.box, 8, 4.5)) continue;
+          placedMarketBoxes.push(cand.box);
+          urbanProps.push(
+            makeMarketStallProp(cand.u, cand.v, cand.axis, (stallCount + qIdx) % 4)
+          );
+          stallCount++;
+          quadrantPlaced[qIdx]++;
+          madeProgress = true;
+          break;
+        }
+      }
+    }
+
+    // 9c. Up to 6 street lamps framing the trimmed plaza corners and central junction
     const lampCandidates = [
       { u: plazaUMin + 3, v: plazaVMin + 3 },
       { u: plazaUMax - 3, v: plazaVMin + 3 },
@@ -4250,58 +4388,59 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     for (const lc of lampCandidates) {
       if (lampsPlaced >= 6) break;
       const box = { uMin: lc.u - 2, uMax: lc.u + 2, vMin: lc.v - 2, vMax: lc.v + 2 };
-      if (!isMarketSpotClear(box, 5, 2.5)) continue;
+      if (!isMarketSpotClear(box, 8, 2.5)) continue;
       placedMarketBoxes.push(box);
       urbanProps.push(makeLampProp(lc.u, lc.v, 23));
       lampsPlaced++;
     }
 
-    // 9d. 6–8 benches along the plaza perimeter and walkway edges
+    // 9d. 6–8 benches facing the walkways along the trimmed plaza perimeter
     const benchCandidates: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
       { u: centerU - 14, v: plazaVMin + 4, axis: 'u', facing: 1 },
       { u: centerU + 14, v: plazaVMin + 4, axis: 'u', facing: 1 },
-      { u: centerU - 34, v: plazaVMin + 4, axis: 'u', facing: 1 },
-      { u: centerU + 34, v: plazaVMin + 4, axis: 'u', facing: 1 },
       { u: plazaUMax - 4, v: centerV - 14, axis: 'v', facing: -1 },
       { u: plazaUMax - 4, v: centerV + 14, axis: 'v', facing: -1 },
-      { u: plazaUMax - 4, v: centerV - 34, axis: 'v', facing: -1 },
-      { u: plazaUMax - 4, v: centerV + 34, axis: 'v', facing: -1 },
       { u: centerU - 14, v: plazaVMax - 4, axis: 'u', facing: -1 },
       { u: centerU + 14, v: plazaVMax - 4, axis: 'u', facing: -1 },
       { u: plazaUMin + 4, v: centerV - 14, axis: 'v', facing: 1 },
       { u: plazaUMin + 4, v: centerV + 14, axis: 'v', facing: 1 },
+      { u: centerU - 32, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU + 32, v: plazaVMin + 4, axis: 'u', facing: 1 },
     ];
     let marketBenchesPlaced = 0;
     for (const bc of benchCandidates) {
       if (marketBenchesPlaced >= 8) break;
       const box = { uMin: bc.u - 3.8, uMax: bc.u + 3.8, vMin: bc.v - 3.8, vMax: bc.v + 3.8 };
-      if (!isMarketSpotClear(box, 5, 2.5)) continue;
+      if (!isMarketSpotClear(box, 8, 2.5)) continue;
       placedMarketBoxes.push(box);
       urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
       marketBenchesPlaced++;
     }
 
-    // 9e. 12–16 decorative trees framing the green outer border strips around the market plaza
+    // 9e. Decorative trees on the free green strips surrounding the trimmed market plaza
     const borderTreeCandidates: Array<{ u: number; v: number }> = [];
     for (let tu = mqU0 + 14; tu <= mqU1 - 14; tu += 22) {
-      if (Math.abs(tu - centerU) < pathWidth * 0.5 + 5) continue;
-      borderTreeCandidates.push(
-        { u: tu, v: mqV0 + plazaInsetV * 0.5 },
-        { u: tu, v: mqV1 - plazaInsetV * 0.5 }
-      );
+      if (pathVMin && Math.abs(tu - centerU) < hwPath + 5) continue;
+      if (plazaVMin - mqV0 >= 14) {
+        borderTreeCandidates.push({ u: tu, v: (mqV0 + plazaVMin) * 0.5 });
+      }
+      if (mqV1 - plazaVMax >= 14 && !(pathVMax && Math.abs(tu - centerU) < hwPath + 5)) {
+        borderTreeCandidates.push({ u: tu, v: (plazaVMax + mqV1) * 0.5 });
+      }
     }
     for (let tv = mqV0 + 14; tv <= mqV1 - 14; tv += 22) {
-      if (Math.abs(tv - centerV) < pathWidth * 0.5 + 5) continue;
-      borderTreeCandidates.push(
-        { u: mqU0 + plazaInsetU * 0.5, v: tv },
-        { u: mqU1 - plazaInsetU * 0.5, v: tv }
-      );
+      if (plazaUMin - mqU0 >= 14 && !(pathUMin && Math.abs(tv - centerV) < hwPath + 5)) {
+        borderTreeCandidates.push({ u: (mqU0 + plazaUMin) * 0.5, v: tv });
+      }
+      if (mqU1 - plazaUMax >= 14 && !(pathUMax && Math.abs(tv - centerV) < hwPath + 5)) {
+        borderTreeCandidates.push({ u: (plazaUMax + mqU1) * 0.5, v: tv });
+      }
     }
     let marketTreesPlaced = 0;
     for (let ti = 0; ti < borderTreeCandidates.length && marketTreesPlaced < 16; ti++) {
       const pt = borderTreeCandidates[ti];
       const box = { uMin: pt.u - 3.5, uMax: pt.u + 3.5, vMin: pt.v - 3.5, vMax: pt.v + 3.5 };
-      if (!isMarketSpotClear(box, 5, 3)) continue;
+      if (!isMarketSpotClear(box, 8, 3)) continue;
       if (hasNearbySpatialProp(pt.u, pt.v, 14)) continue;
       placedMarketBoxes.push(box);
       recordSpatialProp(pt.u, pt.v);

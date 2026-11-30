@@ -1016,15 +1016,29 @@ export function drawMarketSquareGround(
     centerU,
     centerV,
     pathWidth,
+    pathUMin,
+    pathUMax,
+    pathVMin,
+    pathVMax,
   } = ms;
   const hw = pathWidth * 0.5;
   const pw = plazaUMax - plazaUMin;
   const ph = plazaVMax - plazaVMin;
 
   const traceSquareAndPaths = (extra: number) => {
-    // 4 connecting stone walkways to surrounding streets
-    ctx.fillRect(centerU - hw - extra, vMin - 2, (hw + extra) * 2, vMax - vMin + 4);
-    ctx.fillRect(uMin - 2, centerV - hw - extra, uMax - uMin + 4, (hw + extra) * 2);
+    // Only draw entrance walkways on edges that do not cross QuickBox or existing kiosk
+    if (pathVMin) {
+      ctx.fillRect(centerU - hw - extra, vMin - 2, (hw + extra) * 2, plazaVMin - vMin + 4);
+    }
+    if (pathVMax) {
+      ctx.fillRect(centerU - hw - extra, plazaVMax - 2, (hw + extra) * 2, vMax - plazaVMax + 4);
+    }
+    if (pathUMin) {
+      ctx.fillRect(uMin - 2, centerV - hw - extra, plazaUMin - uMin + 4, (hw + extra) * 2);
+    }
+    if (pathUMax) {
+      ctx.fillRect(plazaUMax - 2, centerV - hw - extra, uMax - plazaUMax + 4, (hw + extra) * 2);
+    }
     // Central rectangular market plaza
     ctx.fillRect(plazaUMin - extra, plazaVMin - extra, pw + extra * 2, ph + extra * 2);
   };
@@ -1035,7 +1049,7 @@ export function drawMarketSquareGround(
   ctx.fillStyle = 'rgba(74, 155, 68, 0.24)';
   ctx.fillRect(uMin + 2, vMin + 2, uMax - uMin - 4, vMax - vMin - 4);
 
-  // Thin dark ink outline (#1e293b) around plaza & walkways
+  // Thin dark ink outline (#1e293b) around plaza & active entrance walkways
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
   traceSquareAndPaths(1.4);
 
@@ -1043,11 +1057,21 @@ export function drawMarketSquareGround(
   ctx.fillStyle = '#c4b8a3';
   traceSquareAndPaths(0);
 
-  // Warm light stone/cobblestone inner plaza surface
+  // Warm light stone/cobblestone inner plaza surface & active entrance walkways
   ctx.fillStyle = '#e5ddce';
   ctx.fillRect(plazaUMin + 3.5, plazaVMin + 3.5, Math.max(2, pw - 7), Math.max(2, ph - 7));
-  ctx.fillRect(centerU - hw + 1.2, vMin - 1, (hw - 1.2) * 2, vMax - vMin + 2);
-  ctx.fillRect(uMin - 1, centerV - hw + 1.2, uMax - uMin + 2, (hw - 1.2) * 2);
+  if (pathVMin) {
+    ctx.fillRect(centerU - hw + 1.2, vMin - 1, (hw - 1.2) * 2, plazaVMin - vMin + 6);
+  }
+  if (pathVMax) {
+    ctx.fillRect(centerU - hw + 1.2, plazaVMax - 5, (hw - 1.2) * 2, vMax - plazaVMax + 6);
+  }
+  if (pathUMin) {
+    ctx.fillRect(uMin - 1, centerV - hw + 1.2, plazaUMin - uMin + 6, (hw - 1.2) * 2);
+  }
+  if (pathUMax) {
+    ctx.fillRect(plazaUMax - 5, centerV - hw + 1.2, uMax - plazaUMax + 6, (hw - 1.2) * 2);
+  }
 
   // Subtle decorative inner cobblestone frame line
   ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
