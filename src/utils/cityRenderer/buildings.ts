@@ -1048,60 +1048,56 @@ function drawResidentialGarage3DVector(
   ctx.closePath();
   ctx.fill();
 
-  // Sectional garage door on the street-facing visible front wall (+v = left lower wall, +u = right lower wall)
-  const leftW = Math.hypot(p.bFront.x - p.bLeft.x, p.bFront.y - p.bLeft.y);
-  const rightW = Math.hypot(p.bRight.x - p.bFront.x, p.bRight.y - p.bFront.y);
-  const doorOnLeft =
-    b.streetSide === 'vMax'
-      ? true
-      : b.streetSide === 'uMax'
-        ? false
-        : leftW <= rightW;
-  const d0 = doorOnLeft ? p.bLeft : p.bFront;
-  const d1 = doorOnLeft ? p.bFront : p.bRight;
-  const t0 = doorOnLeft ? p.tLeft : p.tFront;
-  const t1 = doorOnLeft ? p.tFront : p.tRight;
+  // Sectional garage door ONLY when facing a visible front wall (+v = left lower wall, +u = right lower wall).
+  // Garages facing upper streets (uMin / vMin) show clean back/side walls with no door on the rear face.
+  if (b.streetSide === 'vMax' || b.streetSide === 'uMax') {
+    const doorOnLeft = b.streetSide === 'vMax';
+    const d0 = doorOnLeft ? p.bLeft : p.bFront;
+    const d1 = doorOnLeft ? p.bFront : p.bRight;
+    const t0 = doorOnLeft ? p.tLeft : p.tFront;
+    const t1 = doorOnLeft ? p.tFront : p.tRight;
 
-  const lerpPt = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
-    x: a.x + (c.x - a.x) * t,
-    y: a.y + (c.y - a.y) * t,
-  });
-  const bl = lerpPt(d0, d1, 0.16);
-  const br = lerpPt(d0, d1, 0.84);
-  const tl = lerpPt(bl, lerpPt(t0, t1, 0.16), 0.72);
-  const tr = lerpPt(br, lerpPt(t0, t1, 0.84), 0.72);
+    const lerpPt = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+      x: a.x + (c.x - a.x) * t,
+      y: a.y + (c.y - a.y) * t,
+    });
+    const bl = lerpPt(d0, d1, 0.16);
+    const br = lerpPt(d0, d1, 0.84);
+    const tl = lerpPt(bl, lerpPt(t0, t1, 0.16), 0.72);
+    const tr = lerpPt(br, lerpPt(t0, t1, 0.84), 0.72);
 
-  ctx.fillStyle = doorOnLeft ? '#e2e8f0' : '#cbd5e1';
-  ctx.beginPath();
-  ctx.moveTo(bl.x, bl.y);
-  ctx.lineTo(br.x, br.y);
-  ctx.lineTo(tr.x, tr.y);
-  ctx.lineTo(tl.x, tl.y);
-  ctx.closePath();
-  ctx.fill();
+    ctx.fillStyle = doorOnLeft ? '#e2e8f0' : '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(bl.x, bl.y);
+    ctx.lineTo(br.x, br.y);
+    ctx.lineTo(tr.x, tr.y);
+    ctx.lineTo(tl.x, tl.y);
+    ctx.closePath();
+    ctx.fill();
 
-  // Horizontal garage door slats
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
-  ctx.lineWidth = 0.8 * invScale;
-  ctx.beginPath();
-  for (let row = 1; row <= 3; row++) {
-    const f = row / 4;
-    const sl = lerpPt(bl, tl, f);
-    const sr = lerpPt(br, tr, f);
-    ctx.moveTo(sl.x, sl.y);
-    ctx.lineTo(sr.x, sr.y);
+    // Horizontal garage door slats
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+    ctx.lineWidth = 0.8 * invScale;
+    ctx.beginPath();
+    for (let row = 1; row <= 3; row++) {
+      const f = row / 4;
+      const sl = lerpPt(bl, tl, f);
+      const sr = lerpPt(br, tr, f);
+      ctx.moveTo(sl.x, sl.y);
+      ctx.lineTo(sr.x, sr.y);
+    }
+    ctx.stroke();
+
+    // Door frame
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.05 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(bl.x, bl.y);
+    ctx.lineTo(tl.x, tl.y);
+    ctx.lineTo(tr.x, tr.y);
+    ctx.lineTo(br.x, br.y);
+    ctx.stroke();
   }
-  ctx.stroke();
-
-  // Door frame
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1.05 * invScale;
-  ctx.beginPath();
-  ctx.moveTo(bl.x, bl.y);
-  ctx.lineTo(tl.x, tl.y);
-  ctx.lineTo(tr.x, tr.y);
-  ctx.lineTo(br.x, br.y);
-  ctx.stroke();
 
   // Crisp building outline
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';

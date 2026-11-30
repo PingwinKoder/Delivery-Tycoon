@@ -3158,9 +3158,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // ---------------------------------------------------------------------------
   // 2I. SZEREGI GARAŻY I POJEDYNCZE GARAŻE MIĘDZY POSESJAMI (typ: 'garaz', dostepnyDlaDostaw: false)
   //     Placed strictly in free roadside gaps between house yards (never inside houseYards)
-  //     along visible front-facing street & access-road edges (vMax / uMax) in inner 'houses'
-  //     quarters so garage doors and cobblestone driveways always face directly onto the road:
-  //     - 2..5 wall-to-wall garages in wider gaps (shared roof/facade palette per row)
+  //     along all 4 edges ONLY where an active street or residential access road actually exists:
+  //     - 2..6 wall-to-wall garages in wider gaps (shared roof/facade palette per row)
   //     - 1 standalone garage in narrower gaps
   // ---------------------------------------------------------------------------
   const garageDriveways: GarageDrivewaySpec[] = [];
@@ -3174,23 +3173,39 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   let garageRowSeq = 0;
 
   type GarageStrip = {
-    streetSide: 'uMax' | 'vMax';
+    streetSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
     frontCoord: number;
     spanMin: number;
     spanMax: number;
-    streetId?: string;
+    streetId: string;
   };
 
   const makeGarageBayBox = (
     strip: GarageStrip,
     pos: number
   ): { uMin: number; uMax: number; vMin: number; vMax: number } => {
+    if (strip.streetSide === 'vMin') {
+      return {
+        uMin: round1(pos),
+        uMax: round1(pos + GARAGE_BAY_WIDTH),
+        vMin: round1(strip.frontCoord),
+        vMax: round1(strip.frontCoord + GARAGE_DEPTH),
+      };
+    }
     if (strip.streetSide === 'vMax') {
       return {
         uMin: round1(pos),
         uMax: round1(pos + GARAGE_BAY_WIDTH),
         vMin: round1(strip.frontCoord - GARAGE_DEPTH),
         vMax: round1(strip.frontCoord),
+      };
+    }
+    if (strip.streetSide === 'uMin') {
+      return {
+        uMin: round1(strip.frontCoord),
+        uMax: round1(strip.frontCoord + GARAGE_DEPTH),
+        vMin: round1(pos),
+        vMax: round1(pos + GARAGE_BAY_WIDTH),
       };
     }
     return {
@@ -3207,10 +3222,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     vMin: number;
     vMax: number;
   }): boolean => {
-    const cu = (box.uMin + box.uMax) * 0.5;
-    const cv = (box.vMin + box.vMax) * 0.5;
-    if (cu < -1060 || cu > 980 || cv < -1060 || cv > 1080) return false;
-    if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, GARAGE_HEIGHT + 6)) {
+    if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 28)) {
       return false;
     }
     if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
@@ -3225,18 +3237,51 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     return true;
   };
 
+  const pushActiveStreetEdgeStrips = (
+    strips: GarageStrip[],
+    side: 'uMin' | 'uMax' | 'vMin' | 'vMax',
+    edgeCoord: number,
+    alongMin: number,
+    alongMax: number
+  ) => {
+    const list = side === 'uMin' || side === 'uMax' ? U_STREETS : V_STREETS;
+    const frontCoord =
+      side === 'uMin' || side === 'vMin'
+        ? edgeCoord + GARAGE_FRONT_SETBACK
+        : edgeCoord - GARAGE_FRONT_SETBACK;
+
+    for (const s of list) {
+      const half = s.asphaltWidth / 2 + s.sidewalkWidth;
+      const expected = side === 'uMin' || side === 'vMin' ? s.coord + half : s.coord - half;
+      if (Math.abs(expected - edgeCoord) > 6) continue;
+
+      for (const [sp0, sp1] of s.spans) {
+        const sMin = Math.max(alongMin, sp0 + 10);
+        const sMax = Math.min(alongMax, sp1 - 10);
+        if (sMax - sMin < GARAGE_BAY_WIDTH) continue;
+        if (!streetCoversValue(s, (sMin + sMax) * 0.5, -4)) continue;
+        strips.push({
+          streetSide: side,
+          frontCoord,
+          spanMin: sMin,
+          spanMax: sMax,
+          streetId: s.id,
+        });
+      }
+    }
+  };
+
   for (const q of CITY_QUARTERS) {
-    if (q.kind !== 'houses') continue;
-    const qMidU = (q.uMin + q.uMax) * 0.5;
-    const qMidV = (q.vMin + q.vMax) * 0.5;
-    if (qMidU < -1060 || qMidU > 980 || qMidV < -1060 || qMidV > 1080) continue;
+    if (q.kind !== 'houses' || q.isOuterBand) continue;
 
-    // Only front-facing edges where the adjacent road lies along visible +v (vMax) or +u (uMax)
-    const strips: GarageStrip[] = [
-      { streetSide: 'vMax', frontCoord: q.vMax - GARAGE_FRONT_SETBACK, spanMin: q.uMin + 14, spanMax: q.uMax - 14 },
-      { streetSide: 'uMax', frontCoord: q.uMax - GARAGE_FRONT_SETBACK, spanMin: q.vMin + 14, spanMax: q.vMax - 14 },
-    ];
+    const strips: GarageStrip[] = [];
+    // Check all 4 quarter edges, adding strips strictly where an active street runs along the edge
+    pushActiveStreetEdgeStrips(strips, 'vMin', q.vMin, q.uMin + 14, q.uMax - 14);
+    pushActiveStreetEdgeStrips(strips, 'vMax', q.vMax, q.uMin + 14, q.uMax - 14);
+    pushActiveStreetEdgeStrips(strips, 'uMin', q.uMin, q.vMin + 14, q.vMax - 14);
+    pushActiveStreetEdgeStrips(strips, 'uMax', q.uMax, q.vMin + 14, q.vMax - 14);
 
+    // Also include both sides of any internal residential access road
     const ar = accessRoadByQuarter.get(q.id);
     if (ar) {
       const arHalf = ar.asphaltWidth / 2 + ar.sidewalkWidth;
@@ -3246,25 +3291,43 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const sMin = Math.max(q.vMin + 14, arMin);
         const sMax = Math.min(q.vMax - 14, arMax);
         if (sMax - sMin >= GARAGE_BAY_WIDTH) {
-          strips.push({
-            streetSide: 'uMax',
-            frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
-            spanMin: sMin,
-            spanMax: sMax,
-            streetId: ar.id,
-          });
+          strips.push(
+            {
+              streetSide: 'uMin',
+              frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK,
+              spanMin: sMin,
+              spanMax: sMax,
+              streetId: ar.id,
+            },
+            {
+              streetSide: 'uMax',
+              frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+              spanMin: sMin,
+              spanMax: sMax,
+              streetId: ar.id,
+            }
+          );
         }
       } else {
         const sMin = Math.max(q.uMin + 14, arMin);
         const sMax = Math.min(q.uMax - 14, arMax);
         if (sMax - sMin >= GARAGE_BAY_WIDTH) {
-          strips.push({
-            streetSide: 'vMax',
-            frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
-            spanMin: sMin,
-            spanMax: sMax,
-            streetId: ar.id,
-          });
+          strips.push(
+            {
+              streetSide: 'vMin',
+              frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK,
+              spanMin: sMin,
+              spanMax: sMax,
+              streetId: ar.id,
+            },
+            {
+              streetSide: 'vMax',
+              frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+              spanMin: sMin,
+              spanMax: sMax,
+              streetId: ar.id,
+            }
+          );
         }
       }
     }
@@ -3279,9 +3342,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           continue;
         }
 
-        // Extend into a contiguous wall-to-wall garage row (up to 5 bays) if the gap is wide enough
+        // Extend into a contiguous wall-to-wall garage row (up to 6 bays) if the gap is wide enough
         const rowBoxes = [firstBox];
-        while (rowBoxes.length < 5) {
+        while (rowBoxes.length < 6) {
           const nextPos = pos + rowBoxes.length * GARAGE_BAY_WIDTH;
           if (nextPos + GARAGE_BAY_WIDTH > strip.spanMax) break;
           const nextBox = makeGarageBayBox(strip, nextPos);
@@ -3311,9 +3374,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           placedCount++;
 
           const dw: GarageDrivewaySpec =
-            strip.streetSide === 'vMax'
-              ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMax, vMax: box.vMax + GARAGE_DRIVEWAY_DEPTH }
-              : { id: `gdw_${garageSeq}`, uMin: box.uMax, uMax: box.uMax + GARAGE_DRIVEWAY_DEPTH, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 };
+            strip.streetSide === 'vMin'
+              ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMin - GARAGE_DRIVEWAY_DEPTH, vMax: box.vMin }
+              : strip.streetSide === 'vMax'
+                ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMax, vMax: box.vMax + GARAGE_DRIVEWAY_DEPTH }
+                : strip.streetSide === 'uMin'
+                  ? { id: `gdw_${garageSeq}`, uMin: box.uMin - GARAGE_DRIVEWAY_DEPTH, uMax: box.uMin, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 }
+                  : { id: `gdw_${garageSeq}`, uMin: box.uMax, uMax: box.uMax + GARAGE_DRIVEWAY_DEPTH, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 };
           garageDriveways.push(dw);
         }
 
@@ -3649,16 +3716,12 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
   for (const q of CITY_QUARTERS) {
     if (q.kind !== 'houses') continue;
-    const qMidU = (q.uMin + q.uMax) * 0.5;
-    const qMidV = (q.vMin + q.vMax) * 0.5;
-    // Skip outer map exit fringe quarters
-    if (qMidU < -1060 || qMidU > 980 || qMidV < -1060 || qMidV > 1080) continue;
 
     let benchesInQuarter = 0;
-    for (let u = q.uMin + 10; u <= q.uMax - 10; u += 18) {
-      for (let v = q.vMin + 10; v <= q.vMax - 10; v += 18) {
-        const ju = u + (nextResRand() - 0.5) * 8;
-        const jv = v + (nextResRand() - 0.5) * 8;
+    for (let u = q.uMin + 10; u <= q.uMax - 10; u += 15) {
+      for (let v = q.vMin + 10; v <= q.vMax - 10; v += 15) {
+        const ju = u + (nextResRand() - 0.5) * 7;
+        const jv = v + (nextResRand() - 0.5) * 7;
         const probeBox = { uMin: ju - 7, uMax: ju + 7, vMin: jv - 7, vMax: jv + 7 };
         if (!isBuildingVisibleInMap(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 24)) continue;
         if (rectOverlapsActiveStreet(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax)) continue;
@@ -3669,13 +3732,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         if (overlapsAnyParking(probeBox, 5)) continue;
         if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 5))) continue;
         if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 3.5))) continue;
-        if (placedResProps.some((p) => Math.hypot(p.u - ju, p.v - jv) < 16)) continue;
+        if (placedResProps.some((p) => Math.hypot(p.u - ju, p.v - jv) < 13)) continue;
 
         const roll = nextResRand();
-        if (roll < 0.28) continue;
+        if (roll < 0.2) continue;
 
         // Place an occasional pocket bench on roomy green clearings (max 2 per house quarter)
-        if (benchesInQuarter < 2 && roll > 0.86) {
+        if (benchesInQuarter < 2 && roll > 0.9) {
           const axis = nextResRand() < 0.5 ? 'u' : 'v';
           const facing: 1 | -1 = nextResRand() < 0.5 ? 1 : -1;
           placedResProps.push({ u: ju, v: jv });
@@ -3691,6 +3754,71 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         placedResProps.push({ u: ju, v: jv });
         urbanProps.push(makeTreeProp(ju, jv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant));
       }
+    }
+  }
+
+  // 7. Garden trees (1–2 per house yard) in back or side corners of fenced single-family yards
+  for (const yard of houseYards) {
+    const pad = 3.5;
+    if (yard.uMax - yard.uMin < pad * 2 + 4 || yard.vMax - yard.vMin < pad * 2 + 4) continue;
+
+    // Prioritize back corners (opposite streetSide), then side-front corners
+    const corners: Array<{ u: number; v: number }> =
+      yard.streetSide === 'vMin'
+        ? [
+            { u: yard.uMin + pad, v: yard.vMax - pad },
+            { u: yard.uMax - pad, v: yard.vMax - pad },
+            { u: yard.uMin + pad, v: yard.vMin + pad },
+            { u: yard.uMax - pad, v: yard.vMin + pad },
+          ]
+        : yard.streetSide === 'vMax'
+          ? [
+              { u: yard.uMin + pad, v: yard.vMin + pad },
+              { u: yard.uMax - pad, v: yard.vMin + pad },
+              { u: yard.uMin + pad, v: yard.vMax - pad },
+              { u: yard.uMax - pad, v: yard.vMax - pad },
+            ]
+          : yard.streetSide === 'uMin'
+            ? [
+                { u: yard.uMax - pad, v: yard.vMin + pad },
+                { u: yard.uMax - pad, v: yard.vMax - pad },
+                { u: yard.uMin + pad, v: yard.vMin + pad },
+                { u: yard.uMin + pad, v: yard.vMax - pad },
+              ]
+            : [
+                { u: yard.uMin + pad, v: yard.vMin + pad },
+                { u: yard.uMin + pad, v: yard.vMax - pad },
+                { u: yard.uMax - pad, v: yard.vMin + pad },
+                { u: yard.uMax - pad, v: yard.vMax - pad },
+              ];
+
+    const maxYardTrees = nextResRand() < 0.55 ? 2 : 1;
+    let placedInYard = 0;
+
+    for (const corner of corners) {
+      if (placedInYard >= maxYardTrees) break;
+      const tu = Math.max(
+        yard.uMin + 3,
+        Math.min(yard.uMax - 3, corner.u + (nextResRand() - 0.5) * 2.5)
+      );
+      const tv = Math.max(
+        yard.vMin + 3,
+        Math.min(yard.vMax - 3, corner.v + (nextResRand() - 0.5) * 2.5)
+      );
+
+      if (!isBuildingVisibleInMap(tu - 5, tu + 5, tv - 5, tv + 5, 34)) continue;
+      if (Math.hypot(tu - yard.gateCenter.u, tv - yard.gateCenter.v) < 6) continue;
+      const ptBox = { uMin: tu, uMax: tu, vMin: tv, vMax: tv };
+      if (raw.some((b) => rectsOverlap(b, ptBox, 6))) continue;
+      if (placedResProps.some((p) => Math.hypot(p.u - tu, p.v - tv) < 10)) continue;
+
+      const isConifer = nextResRand() < 0.3;
+      const crownRadius = isConifer ? 6.5 + nextResRand() * 1.8 : 7.0 + nextResRand() * 2.2;
+      const height = isConifer ? 26 + nextResRand() * 7 : 24 + nextResRand() * 7;
+      const variant = Math.floor(nextResRand() * 4);
+      placedResProps.push({ u: tu, v: tv });
+      urbanProps.push(makeTreeProp(tu, tv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant));
+      placedInYard += 1;
     }
   }
 

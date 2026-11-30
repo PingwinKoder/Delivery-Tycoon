@@ -349,8 +349,8 @@ function buildRowYards(
   if (rowHouses.length === 0) return;
   const alongV = streetSide === 'uMin' || streetSide === 'uMax';
   const sorted = [...rowHouses].sort((a, b) => (alongV ? a.vMin - b.vMin : a.uMin - b.uMin));
-  const sharedNeighborMaxGap = 68;
-  const outerSideMargin = 12;
+  const sharedNeighborMaxGap = 36;
+  const outerSideMargin = 8;
 
   // Precompute exact shared split coordinates between adjacent houses in the row
   const splits: number[] = [];
