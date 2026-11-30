@@ -589,6 +589,7 @@ interface RawBuildingCandidate {
   forcedStreetId?: string;
   dostepnyDlaDostaw?: boolean;
   stanowiskaAutobusowe?: number;
+  streetSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax';
 }
 
 function isApartmentBlock(typ: BuildingType): boolean {
@@ -823,12 +824,12 @@ export function computeCenteredBuildingSpriteBounds(
  * Identical buildings share one packed Texture Atlas rect while keeping per-building Z-sorting.
  */
 export function getBuildingSpriteArchetypeKey(
-  b: Pick<Building, 'typ' | 'colorVariant' | 'uMin' | 'uMax' | 'vMin' | 'vMax' | 'height'>
+  b: Pick<Building, 'typ' | 'colorVariant' | 'uMin' | 'uMax' | 'vMin' | 'vMax' | 'height' | 'streetSide'>
 ): string {
   const du = Math.round((b.uMax - b.uMin) * 100);
   const dv = Math.round((b.vMax - b.vMin) * 100);
   const h = Math.round(b.height * 100);
-  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}`;
+  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}|${b.streetSide ?? ''}`;
 }
 
 export const SPRITE_ATLAS_MAX_SIZE = 2048;
@@ -1774,6 +1775,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       forcedStreetId: candidate.forcedStreetId,
       dostepnyDlaDostaw: candidate.dostepnyDlaDostaw,
       stanowiskaAutobusowe: candidate.stanowiskaAutobusowe,
+      streetSide: candidate.streetSide,
     };
     raw.push(placed);
     return placed;
@@ -3156,22 +3158,23 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // ---------------------------------------------------------------------------
   // 2I. SZEREGI GARAŻY I POJEDYNCZE GARAŻE MIĘDZY POSESJAMI (typ: 'garaz', dostepnyDlaDostaw: false)
   //     Placed strictly in free roadside gaps between house yards (never inside houseYards)
-  //     along streets and residential access roads in inner 'houses' quarters:
+  //     along visible front-facing street & access-road edges (vMax / uMax) in inner 'houses'
+  //     quarters so garage doors and cobblestone driveways always face directly onto the road:
   //     - 2..5 wall-to-wall garages in wider gaps (shared roof/facade palette per row)
   //     - 1 standalone garage in narrower gaps
   // ---------------------------------------------------------------------------
   const garageDriveways: GarageDrivewaySpec[] = [];
   const GARAGE_BAY_WIDTH = 17;
-  const GARAGE_DEPTH = 25;
+  const GARAGE_DEPTH = 24;
   const GARAGE_HEIGHT = 21;
   const GARAGE_FRONT_SETBACK = 6;
-  const GARAGE_YARD_MARGIN = 3.5;
+  const GARAGE_YARD_MARGIN = 3.0;
   const GARAGE_DRIVEWAY_DEPTH = 6.5;
   let garageSeq = 0;
   let garageRowSeq = 0;
 
   type GarageStrip = {
-    streetSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+    streetSide: 'uMax' | 'vMax';
     frontCoord: number;
     spanMin: number;
     spanMax: number;
@@ -3182,28 +3185,12 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     strip: GarageStrip,
     pos: number
   ): { uMin: number; uMax: number; vMin: number; vMax: number } => {
-    if (strip.streetSide === 'vMin') {
-      return {
-        uMin: round1(pos),
-        uMax: round1(pos + GARAGE_BAY_WIDTH),
-        vMin: round1(strip.frontCoord),
-        vMax: round1(strip.frontCoord + GARAGE_DEPTH),
-      };
-    }
     if (strip.streetSide === 'vMax') {
       return {
         uMin: round1(pos),
         uMax: round1(pos + GARAGE_BAY_WIDTH),
         vMin: round1(strip.frontCoord - GARAGE_DEPTH),
         vMax: round1(strip.frontCoord),
-      };
-    }
-    if (strip.streetSide === 'uMin') {
-      return {
-        uMin: round1(strip.frontCoord),
-        uMax: round1(strip.frontCoord + GARAGE_DEPTH),
-        vMin: round1(pos),
-        vMax: round1(pos + GARAGE_BAY_WIDTH),
       };
     }
     return {
@@ -3244,10 +3231,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const qMidV = (q.vMin + q.vMax) * 0.5;
     if (qMidU < -1060 || qMidU > 980 || qMidV < -1060 || qMidV > 1080) continue;
 
+    // Only front-facing edges where the adjacent road lies along visible +v (vMax) or +u (uMax)
     const strips: GarageStrip[] = [
-      { streetSide: 'vMin', frontCoord: q.vMin + GARAGE_FRONT_SETBACK, spanMin: q.uMin + 14, spanMax: q.uMax - 14 },
       { streetSide: 'vMax', frontCoord: q.vMax - GARAGE_FRONT_SETBACK, spanMin: q.uMin + 14, spanMax: q.uMax - 14 },
-      { streetSide: 'uMin', frontCoord: q.uMin + GARAGE_FRONT_SETBACK, spanMin: q.vMin + 14, spanMax: q.vMax - 14 },
       { streetSide: 'uMax', frontCoord: q.uMax - GARAGE_FRONT_SETBACK, spanMin: q.vMin + 14, spanMax: q.vMax - 14 },
     ];
 
@@ -3260,19 +3246,25 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const sMin = Math.max(q.vMin + 14, arMin);
         const sMax = Math.min(q.vMax - 14, arMax);
         if (sMax - sMin >= GARAGE_BAY_WIDTH) {
-          strips.push(
-            { streetSide: 'uMin', frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK, spanMin: sMin, spanMax: sMax, streetId: ar.id },
-            { streetSide: 'uMax', frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK, spanMin: sMin, spanMax: sMax, streetId: ar.id }
-          );
+          strips.push({
+            streetSide: 'uMax',
+            frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+            spanMin: sMin,
+            spanMax: sMax,
+            streetId: ar.id,
+          });
         }
       } else {
         const sMin = Math.max(q.uMin + 14, arMin);
         const sMax = Math.min(q.uMax - 14, arMax);
         if (sMax - sMin >= GARAGE_BAY_WIDTH) {
-          strips.push(
-            { streetSide: 'vMin', frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK, spanMin: sMin, spanMax: sMax, streetId: ar.id },
-            { streetSide: 'vMax', frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK, spanMin: sMin, spanMax: sMax, streetId: ar.id }
-          );
+          strips.push({
+            streetSide: 'vMax',
+            frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+            spanMin: sMin,
+            spanMax: sMax,
+            streetId: ar.id,
+          });
         }
       }
     }
@@ -3313,18 +3305,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             colorVariant: rowColorVariant,
             dostepnyDlaDostaw: false,
             forcedStreetId: strip.streetId,
+            streetSide: strip.streetSide,
           });
           if (!placedGarage) break;
           placedCount++;
 
           const dw: GarageDrivewaySpec =
-            strip.streetSide === 'vMin'
-              ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMin - GARAGE_DRIVEWAY_DEPTH, vMax: box.vMin }
-              : strip.streetSide === 'vMax'
-                ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMax, vMax: box.vMax + GARAGE_DRIVEWAY_DEPTH }
-                : strip.streetSide === 'uMin'
-                  ? { id: `gdw_${garageSeq}`, uMin: box.uMin - GARAGE_DRIVEWAY_DEPTH, uMax: box.uMin, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 }
-                  : { id: `gdw_${garageSeq}`, uMin: box.uMax, uMax: box.uMax + GARAGE_DRIVEWAY_DEPTH, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 };
+            strip.streetSide === 'vMax'
+              ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMax, vMax: box.vMax + GARAGE_DRIVEWAY_DEPTH }
+              : { id: `gdw_${garageSeq}`, uMin: box.uMax, uMax: box.uMax + GARAGE_DRIVEWAY_DEPTH, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 };
           garageDriveways.push(dw);
         }
 
@@ -3666,10 +3655,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     if (qMidU < -1060 || qMidU > 980 || qMidV < -1060 || qMidV > 1080) continue;
 
     let benchesInQuarter = 0;
-    for (let u = q.uMin + 12; u <= q.uMax - 12; u += 26) {
-      for (let v = q.vMin + 12; v <= q.vMax - 12; v += 26) {
-        const ju = u + (nextResRand() - 0.5) * 10;
-        const jv = v + (nextResRand() - 0.5) * 10;
+    for (let u = q.uMin + 10; u <= q.uMax - 10; u += 18) {
+      for (let v = q.vMin + 10; v <= q.vMax - 10; v += 18) {
+        const ju = u + (nextResRand() - 0.5) * 8;
+        const jv = v + (nextResRand() - 0.5) * 8;
         const probeBox = { uMin: ju - 7, uMax: ju + 7, vMin: jv - 7, vMax: jv + 7 };
         if (!isBuildingVisibleInMap(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 24)) continue;
         if (rectOverlapsActiveStreet(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax)) continue;
@@ -3680,7 +3669,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         if (overlapsAnyParking(probeBox, 5)) continue;
         if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 5))) continue;
         if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 3.5))) continue;
-        if (placedResProps.some((p) => Math.hypot(p.u - ju, p.v - jv) < 24)) continue;
+        if (placedResProps.some((p) => Math.hypot(p.u - ju, p.v - jv) < 16)) continue;
 
         const roll = nextResRand();
         if (roll < 0.28) continue;
@@ -3773,6 +3762,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       ...(b.stanowiskaAutobusowe !== undefined
         ? { stanowiskaAutobusowe: b.stanowiskaAutobusowe }
         : {}),
+      ...(b.streetSide !== undefined ? { streetSide: b.streetSide } : {}),
     });
 
     negSide.forEach((b, i) => addressed.push(buildAddressedBuilding(b, i * 2 + 1)));

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  Bike,
   Clock,
   FolderOpen,
   LogOut,
@@ -10,11 +9,8 @@ import {
   Plus,
   Settings,
   Trash2,
-  Truck,
-  Users,
-  Warehouse,
 } from 'lucide-react';
-import { t } from '../i18n/translations';
+import { getMonthName, t } from '../i18n/translations';
 import { formatBalanceUsd, getGameClockDisplay } from '../utils/gameClock';
 import {
   SAVE_SLOT_IDS,
@@ -385,11 +381,13 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                 }
 
                 const clock = getGameClockDisplay(entry.state.gameMinutes);
-                const hiredCount = Math.max(
-                  1,
-                  entry.state.couriers.filter((c) => c.hired).length
-                );
                 const savedAtLabel = formatSavedTimestamp(entry.updatedAt, language);
+                const gameDateLabel = t(language, 'save.calendarTime', {
+                  day: clock.dayOfMonth,
+                  month: getMonthName(language, clock.monthIndex, false),
+                  yearFull: t(language, 'hud.yearFull', { year: clock.year }),
+                  time: clock.timeText,
+                });
 
                 return (
                   <article
@@ -413,12 +411,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="inline-flex items-center gap-1 text-slate-200 font-semibold tabular-nums truncate">
                           <Clock className="w-3 h-3 text-orange-400 shrink-0" aria-hidden="true" />
-                          <span>
-                            {t(language, 'save.dayTime', {
-                              day: clock.gameDay,
-                              time: clock.timeText,
-                            })}
-                          </span>
+                          <span className="truncate">{gameDateLabel}</span>
                         </span>
                       </div>
 
@@ -433,38 +426,6 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                         >
                           {formatBalanceUsd(entry.state.cash)}
                         </span>
-                      </div>
-
-                      <div className="rounded-md bg-slate-900/95 border border-slate-800 px-2 py-1.5 [@media(max-height:540px)]:px-1.5 [@media(max-height:540px)]:py-1 text-[11px] [@media(max-height:540px)]:text-[10px] text-slate-300 tabular-nums leading-snug">
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                            <Warehouse className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span>
-                              {t(language, 'save.warehouse', {
-                                level: entry.state.warehouseLevel,
-                              })}
-                            </span>
-                          </span>
-                          <span className="text-slate-600" aria-hidden="true">•</span>
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                            <Bike className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span>
-                              {t(language, 'save.bikes', { count: entry.state.bikesCount })}
-                            </span>
-                          </span>
-                          <span className="text-slate-600" aria-hidden="true">•</span>
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                            <Truck className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span>
-                              {t(language, 'save.vans', { count: entry.state.vansCount })}
-                            </span>
-                          </span>
-                          <span className="text-slate-600" aria-hidden="true">•</span>
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                            <Users className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                            <span>{t(language, 'save.team', { count: hiredCount })}</span>
-                          </span>
-                        </div>
                       </div>
                     </div>
 

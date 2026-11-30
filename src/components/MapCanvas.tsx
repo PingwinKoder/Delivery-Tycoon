@@ -1591,6 +1591,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedIdleParkedBikes: number[] = [];
     let cachedIdleParkedScooters: ParkedScooterRenderEntry[] = [];
     let cachedIdleDepthEntities: DepthSortedEntity[] = [];
+    let cachedQuickBoxesRef: OrderEconomyState['quickBoxes'] | undefined = undefined;
+    let cachedOwnedQuickBoxSlotIds = new Set<string>();
+    let cachedActiveQuickBoxSlots: ParcelLockerSlot[] = [];
+    let cachedQuickBoxDepthEntities: DepthSortedEntity[] = [];
+    let cachedIdleCombinedDepthEntities: DepthSortedEntity[] = [];
+    let cachedIdleCombinedBaseRef: DepthSortedEntity[] | null = null;
+    let cachedIdleCombinedQbRef: DepthSortedEntity[] | null = null;
 
     const drawScene = (now: number) => {
       const currentMaxFps = propsRef.current.maxFps;
@@ -2536,39 +2543,48 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       };
 
-      const ownedQuickBoxes = currentEco?.quickBoxes ?? [];
-      const ownedQuickBoxBySlotId = new Map(ownedQuickBoxes.map((qb) => [qb.slotId, qb]));
-      const quickBoxDepthEntities: DepthSortedEntity[] = [];
-      for (const qb of ownedQuickBoxes) {
-        const slot = getQuickBoxSlotById(qb.slotId);
-        if (!slot) continue;
-        quickBoxDepthEntities.push({
-          id: `quickbox_${slot.id}`,
-          uMin: slot.lockerRect.uMin,
-          uMax: slot.lockerRect.uMax,
-          vMin: slot.lockerRect.vMin,
-          vMax: slot.lockerRect.vMax,
-          draw: (drawCtx) =>
-            qb.status === 'active'
-              ? drawQuickBoxActiveLocker(drawCtx, slot)
-              : drawQuickBoxConstructionSite(drawCtx, slot),
-        });
+      const ownedQuickBoxes = currentEco?.quickBoxes;
+      if (ownedQuickBoxes !== cachedQuickBoxesRef) {
+        cachedQuickBoxesRef = ownedQuickBoxes;
+        cachedOwnedQuickBoxSlotIds = new Set<string>();
+        cachedActiveQuickBoxSlots = [];
+        cachedQuickBoxDepthEntities = [];
+        if (ownedQuickBoxes && ownedQuickBoxes.length > 0) {
+          for (const qb of ownedQuickBoxes) {
+            cachedOwnedQuickBoxSlotIds.add(qb.slotId);
+            const slot = getQuickBoxSlotById(qb.slotId);
+            if (!slot) continue;
+            if (qb.status === 'active') {
+              cachedActiveQuickBoxSlots.push(slot);
+            }
+            const isActiveQb = qb.status === 'active';
+            cachedQuickBoxDepthEntities.push({
+              id: `quickbox_${slot.id}`,
+              uMin: slot.lockerRect.uMin,
+              uMax: slot.lockerRect.uMax,
+              vMin: slot.lockerRect.vMin,
+              vMax: slot.lockerRect.vMax,
+              draw: (drawCtx) =>
+                isActiveQb
+                  ? drawQuickBoxActiveLocker(drawCtx, slot)
+                  : drawQuickBoxConstructionSite(drawCtx, slot),
+            });
+          }
+        }
       }
 
       if (isFootprintOnly) {
         // 2D Footprints Mode: footprints & optional road grid are already baked into the static ground buffer
         drawBaseLoadingZone(ctx, curBaseDepot.loadingZone);
-        for (const qb of ownedQuickBoxes) {
-          if (qb.status !== 'active') continue;
-          const slot = getQuickBoxSlotById(qb.slotId);
-          if (slot) drawQuickBoxCourierBay(ctx, slot);
+        for (let i = 0; i < cachedActiveQuickBoxSlots.length; i++) {
+          drawQuickBoxCourierBay(ctx, cachedActiveQuickBoxSlots[i]);
         }
         drawDynamicRouteAndPin();
         if (curBaseNode) {
           drawBaseMarker(curBaseNode);
         }
-        for (const qbEntity of quickBoxDepthEntities) {
-          qbEntity.draw(ctx);
+        for (let i = 0; i < cachedQuickBoxDepthEntities.length; i++) {
+          cachedQuickBoxDepthEntities[i].draw(ctx);
         }
         drawBikeRackWithOptionalBike(ctx, rack, parkedBikeIndices, parkedScooters);
         const parkedVanSlots = getBaseParkedVanSlots(
@@ -2601,10 +2617,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         // fences, BAZA bike rack, parked fleet vans on P1–P8, and ALL active courier vehicles so tall blocks naturally occlude them
         let depthEntities: DepthSortedEntity[];
         if (!anyCourierInRoute) {
-          depthEntities =
-            quickBoxDepthEntities.length > 0
-              ? [...cachedIdleDepthEntities, ...quickBoxDepthEntities]
-              : cachedIdleDepthEntities;
+          if (
+            cachedIdleCombinedBaseRef !== cachedIdleDepthEntities ||
+            cachedIdleCombinedQbRef !== cachedQuickBoxDepthEntities
+          ) {
+            cachedIdleCombinedBaseRef = cachedIdleDepthEntities;
+            cachedIdleCombinedQbRef = cachedQuickBoxDepthEntities;
+            cachedIdleCombinedDepthEntities =
+              cachedQuickBoxDepthEntities.length > 0
+                ? [...cachedIdleDepthEntities, ...cachedQuickBoxDepthEntities]
+                : cachedIdleDepthEntities;
+          }
+          depthEntities = cachedIdleCombinedDepthEntities;
         } else {
           const bikeRackEntity: DepthSortedEntity = {
             id: rack.id,
@@ -2625,7 +2649,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             const vanIdx = Number(entity.id.replace('base_parked_van_', ''));
             return !activeOutVanIndices || !activeOutVanIndices.has(vanIdx);
           });
-          depthEntities = [bikeRackEntity, ...parkedVanEntities, ...quickBoxDepthEntities];
+          depthEntities = [bikeRackEntity, ...parkedVanEntities, ...cachedQuickBoxDepthEntities];
 
           for (const slotIndex of COURIER_SLOT_INDICES) {
             const entry = fleet[slotIndex];
@@ -2665,10 +2689,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
 
         drawBaseLoadingZone(ctx, curBaseDepot.loadingZone);
-        for (const qb of ownedQuickBoxes) {
-          if (qb.status !== 'active') continue;
-          const slot = getQuickBoxSlotById(qb.slotId);
-          if (slot) drawQuickBoxCourierBay(ctx, slot);
+        for (let i = 0; i < cachedActiveQuickBoxSlots.length; i++) {
+          drawQuickBoxCourierBay(ctx, cachedActiveQuickBoxSlots[i]);
         }
         if (streetNamesVisible && !propsRef.current.overviewMode) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
@@ -2706,7 +2728,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       // Clickable '+' bubbles over every free QuickBox plot while in placement mode
       if (propsRef.current.quickBoxPlacementMode && !propsRef.current.overviewMode) {
         for (const slot of PARCEL_LOCKER_SLOTS) {
-          if (ownedQuickBoxBySlotId.has(slot.id)) continue;
+          if (cachedOwnedQuickBoxSlotIds.has(slot.id)) continue;
           drawQuickBoxPlacementBubble(ctx, slot, invScale, hoveredQuickBoxSlotId === slot.id);
         }
       }

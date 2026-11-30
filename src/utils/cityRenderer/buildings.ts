@@ -1048,10 +1048,15 @@ function drawResidentialGarage3DVector(
   ctx.closePath();
   ctx.fill();
 
-  // Sectional garage door on the shorter (front-entry) visible wall
+  // Sectional garage door on the street-facing visible front wall (+v = left lower wall, +u = right lower wall)
   const leftW = Math.hypot(p.bFront.x - p.bLeft.x, p.bFront.y - p.bLeft.y);
   const rightW = Math.hypot(p.bRight.x - p.bFront.x, p.bRight.y - p.bFront.y);
-  const doorOnLeft = leftW <= rightW;
+  const doorOnLeft =
+    b.streetSide === 'vMax'
+      ? true
+      : b.streetSide === 'uMax'
+        ? false
+        : leftW <= rightW;
   const d0 = doorOnLeft ? p.bLeft : p.bFront;
   const d1 = doorOnLeft ? p.bFront : p.bRight;
   const t0 = doorOnLeft ? p.tLeft : p.tFront;

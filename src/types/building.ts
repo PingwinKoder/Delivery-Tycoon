@@ -71,6 +71,8 @@ export interface Building {
   deliveryStopPoint?: DeliveryStopPoint;
   /** Number of bus parking bays (for bus station buildings) */
   stanowiskaAutobusowe?: number;
+  /** Visible street-facing side (used e.g. to orient residential garage doors toward the adjacent road) */
+  streetSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax';
 }
 
 export interface BuildingTypeMeta {
