@@ -12,7 +12,8 @@ export type BuildingType =
   | 'quickbox'
   | 'garaz'
   | 'szkola_podstawowa'
-  | 'liceum';
+  | 'liceum'
+  | 'kawiarnia';
 
 export interface BuildingPalette {
   roof: string;
@@ -169,6 +170,12 @@ export const BUILDING_TYPE_META: Record<BuildingType, BuildingTypeMeta> = {
     shortLabel: 'Liceum',
     description: 'Dwupiętrowy budynek liceum z ogrodzonym boiskiem do koszykówki',
     badgeColor: '#1d4ed8',
+  },
+  kawiarnia: {
+    label: 'Kawiarnia / Pizzeria',
+    shortLabel: 'Kawiarnia',
+    description: 'Przytulna kawiarnia i pizzeria z drewnianym ogródkiem pod parasolami',
+    badgeColor: '#d97706',
   },
 };
 

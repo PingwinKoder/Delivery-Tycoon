@@ -10,8 +10,10 @@ import {
   type ParcelLockerSlot,
   type ParkLayoutSpec,
   type ParkingLot,
+  type PlaygroundSquareSpec,
   type SchoolSportsGroundSpec,
   type ServiceFacilitySpec,
+  type CafeTerraceSpec,
   computeParkingLayout,
 } from '../buildings';
 import {
@@ -1314,6 +1316,112 @@ export function drawSchoolSportsGround(
       ctx.stroke();
     }
   }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a residential green courtyard square with a stone walking path and sandy-orange
+ * EPDM safety playground surface (baked once into buildStaticGroundBuffer).
+ */
+export function drawPlaygroundSquareGround(
+  ctx: CanvasRenderingContext2D,
+  pg: PlaygroundSquareSpec
+) {
+  const w = pg.uMax - pg.uMin;
+  const h = pg.vMax - pg.vMin;
+  if (w < 12 || h < 12) return;
+
+  ctx.save();
+
+  // 1. Crisp outer dark ink curb + lush manicured courtyard lawn
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(pg.uMin - 1.2, pg.vMin - 1.2, w + 2.4, h + 2.4);
+  ctx.fillStyle = '#5eb054';
+  ctx.fillRect(pg.uMin, pg.vMin, w, h);
+
+  // Subtle decorative mowed lawn inner frame
+  ctx.fillStyle = 'rgba(74, 155, 68, 0.25)';
+  ctx.fillRect(pg.uMin + 3, pg.vMin + 3, Math.max(2, w - 6), Math.max(2, h - 6));
+
+  // 2. Light stone walkway crossing through the green courtyard toward surrounding blocks/sidewalk
+  const midU = (pg.uMin + pg.uMax) * 0.5;
+  const midV = (pg.vMin + pg.vMax) * 0.5;
+  const pathW = 9;
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  if (pg.pathAxis === 'u') {
+    ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5 - 1.1, w + 2, pathW + 2.2);
+    ctx.fillStyle = '#e2dacb';
+    ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5, w + 2, pathW);
+  } else {
+    ctx.fillRect(midU - pathW * 0.5 - 1.1, pg.vMin - 1, pathW + 2.2, h + 2);
+    ctx.fillStyle = '#e2dacb';
+    ctx.fillRect(midU - pathW * 0.5, pg.vMin - 1, pathW, h + 2);
+  }
+
+  // 3. Sandy-orange EPDM safety playground surface with thin #1e293b ink contour
+  const ew = pg.epdmUMax - pg.epdmUMin;
+  const eh = pg.epdmVMax - pg.epdmVMin;
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(pg.epdmUMin - 1.3, pg.epdmVMin - 1.3, ew + 2.6, eh + 2.6);
+  ctx.fillStyle = '#e89b5a';
+  ctx.fillRect(pg.epdmUMin, pg.epdmVMin, ew, eh);
+
+  // Subtle decorative inner playground court border
+  ctx.strokeStyle = 'rgba(255, 247, 237, 0.45)';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(pg.epdmUMin + 2.5, pg.epdmVMin + 2.5, Math.max(2, ew - 5), Math.max(2, eh - 5));
+
+  ctx.restore();
+}
+
+/**
+ * Draws the Cafe / Pizzeria outdoor wooden patio terrace + flanking green flowerbed planters
+ * (baked once into buildStaticGroundBuffer).
+ */
+export function drawCafeTerraceGround(
+  ctx: CanvasRenderingContext2D,
+  ct: CafeTerraceSpec
+) {
+  const w = ct.uMax - ct.uMin;
+  const h = ct.vMax - ct.vMin;
+  if (w < 6 || h < 6) return;
+
+  ctx.save();
+
+  // 1. Flanking green planter beds around the patio
+  for (const pl of ct.planters) {
+    const pw = pl.uMax - pl.uMin;
+    const ph = pl.vMax - pl.vMin;
+    if (pw < 2 || ph < 2) continue;
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(pl.uMin - 1.1, pl.vMin - 1.1, pw + 2.2, ph + 2.2);
+    ctx.fillStyle = '#53a34a';
+    ctx.fillRect(pl.uMin, pl.vMin, pw, ph);
+  }
+
+  // 2. Warm wooden plank patio deck with crisp #1e293b border
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(ct.uMin - 1.3, ct.vMin - 1.3, w + 2.6, h + 2.6);
+  ctx.fillStyle = '#c89666';
+  ctx.fillRect(ct.uMin, ct.vMin, w, h);
+
+  // Subtle wooden deck plank lines
+  ctx.strokeStyle = 'rgba(92, 56, 28, 0.34)';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  if (w >= h) {
+    for (let v = ct.vMin + 3.2; v < ct.vMax - 1; v += 3.2) {
+      ctx.moveTo(ct.uMin, v);
+      ctx.lineTo(ct.uMax, v);
+    }
+  } else {
+    for (let u = ct.uMin + 3.2; u < ct.uMax - 1; u += 3.2) {
+      ctx.moveTo(u, ct.vMin);
+      ctx.lineTo(u, ct.vMax);
+    }
+  }
+  ctx.stroke();
 
   ctx.restore();
 }

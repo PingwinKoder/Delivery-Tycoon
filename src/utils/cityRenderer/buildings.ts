@@ -118,9 +118,16 @@ export function renderBuildingFootprints(
     }
   }
 
-  // Also draw simplified 2D footprints for market stalls & food booths in footprintOnly mode
+  // Also draw simplified 2D footprints for market stalls, food booths, playground & cafe umbrellas in footprintOnly mode
   for (const prop of PROCEDURAL_URBAN_PROPS) {
-    if (prop.propKind !== 'marketStall' && prop.propKind !== 'foodBooth') continue;
+    if (
+      prop.propKind !== 'marketStall' &&
+      prop.propKind !== 'foodBooth' &&
+      prop.propKind !== 'playgroundEquipment' &&
+      prop.propKind !== 'cafeUmbrellaTable'
+    ) {
+      continue;
+    }
     if (
       viewBounds &&
       (prop.maxX < viewBounds.minX ||
@@ -147,7 +154,11 @@ export function renderBuildingFootprints(
         ? prop.boothType === 'ice_cream'
           ? 'rgba(244, 114, 182, 0.55)'
           : 'rgba(250, 204, 21, 0.58)'
-        : 'rgba(234, 88, 12, 0.45)';
+        : prop.propKind === 'playgroundEquipment'
+          ? 'rgba(56, 189, 248, 0.5)'
+          : prop.propKind === 'cafeUmbrellaTable'
+            ? 'rgba(220, 38, 38, 0.5)'
+            : 'rgba(234, 88, 12, 0.45)';
     ctx.fill();
     ctx.lineWidth = 1.4 * invScale;
     ctx.strokeStyle = '#1e293b';
@@ -987,6 +998,10 @@ function drawBuilding3DVector(
     drawHighSchool3DVector(ctx, b, p, invScale);
     return;
   }
+  if (b.typ === 'kawiarnia') {
+    drawCafe3DVector(ctx, b, p, invScale);
+    return;
+  }
 
   const palette = getBuildingPalette(b.typ, b.colorVariant);
 
@@ -1582,6 +1597,158 @@ function drawHighSchool3DVector(
     drawIsoQuad(ctx, [sbF, sbR, skR, skF], '#1e293b', '#0f172a', 0.75 * invScale);
     drawIsoQuad(ctx, [skB, skR, skF, skL], '#bae6fd', '#1e293b', 0.85 * invScale);
   }
+}
+
+/**
+ * Draws the cozy single-story Cafe / Pizzeria (`typ: 'kawiarnia'`) in warm brick-cream tones,
+ * graphite-terracotta framed roof, large sunlit café windows, and a wide striped awning over
+ * the street-facing main entrance.
+ */
+function drawCafe3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  // 1. Warm cream walls with terracotta brick lower dado
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], '#f5e6d3', '#1e293b', 1.1 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#dfcbb2', '#1e293b', 1.1 * invScale);
+
+  const dadoH = h * 0.3;
+  const dL = isoPtZ(u0, v0, dadoH);
+  const dF = isoPtZ(u1, v0, dadoH);
+  const dR = isoPtZ(u1, v1, dadoH);
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, dF, dL], '#c26546', '#1e293b', 0.85 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, dR, dF], '#9e4c32', '#1e293b', 0.85 * invScale);
+
+  const entranceOnRight = b.streetSide === 'uMax';
+
+  // Helper to draw large cozy cafe display windows + entrance on the front wall
+  const drawCafeFront = (onRight: boolean) => {
+    const pt = (f: number, z: number, out = 0) =>
+      onRight
+        ? isoPtZ(u1 + out, v0 + lenV * f, z)
+        : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+    // Wide warm-lit front display windows flanking the central cafe door
+    const winZ0 = dadoH + 1.2;
+    const winZ1 = h - 4.2;
+    for (const [f0, f1] of [
+      [0.08, 0.34],
+      [0.66, 0.92],
+    ] as const) {
+      drawIsoQuad(
+        ctx,
+        [pt(f0, winZ0), pt(f1, winZ0), pt(f1, winZ1), pt(f0, winZ1)],
+        onRight ? '#fde68a' : '#fef3c7',
+        '#1e293b',
+        0.9 * invScale
+      );
+    }
+
+    // Cozy glazed double cafe door in center
+    drawIsoQuad(
+      ctx,
+      [pt(0.4, 1.0), pt(0.6, 1.0), pt(0.6, winZ1), pt(0.4, winZ1)],
+      '#78350f',
+      '#1e293b',
+      0.95 * invScale
+    );
+    drawIsoQuad(
+      ctx,
+      [pt(0.43, 4.5), pt(0.57, 4.5), pt(0.57, winZ1 - 1.2), pt(0.43, winZ1 - 1.2)],
+      '#fef3c7',
+      '#1e293b',
+      0.7 * invScale
+    );
+
+    // Wide striped cafe awning spanning nearly the entire front facade
+    const awT0 = pt(0.05, h - 3.6, 0);
+    const awT1 = pt(0.95, h - 3.6, 0);
+    const awB0 = pt(0.05, h - 7.0, 5.2);
+    const awB1 = pt(0.95, h - 7.0, 5.2);
+    drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], '#dc2626');
+    const stripes = 8;
+    for (let s = 1; s < stripes; s += 2) {
+      const f0 = s / stripes;
+      const f1 = (s + 1) / stripes;
+      drawIsoQuad(
+        ctx,
+        [lerp2(awT0, awT1, f0), lerp2(awT0, awT1, f1), lerp2(awB0, awB1, f1), lerp2(awB0, awB1, f0)],
+        '#fefce8'
+      );
+    }
+    drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, '#1e293b', 0.9 * invScale);
+    // Hanging valance lip
+    drawIsoQuad(
+      ctx,
+      [awB0, awB1, { x: awB1.x, y: awB1.y + 1.8 }, { x: awB0.x, y: awB0.y + 1.8 }],
+      '#b91c1c',
+      '#1e293b',
+      0.75 * invScale
+    );
+  };
+
+  // Side wall display windows
+  const drawCafeSide = (onRight: boolean) => {
+    const pt = (f: number, z: number) =>
+      onRight ? isoPtZ(u1, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0, z);
+    const winZ0 = dadoH + 1.4;
+    const winZ1 = h - 4.5;
+    for (const [f0, f1] of [
+      [0.14, 0.44],
+      [0.56, 0.86],
+    ] as const) {
+      drawIsoQuad(
+        ctx,
+        [pt(f0, winZ0), pt(f1, winZ0), pt(f1, winZ1), pt(f0, winZ1)],
+        onRight ? '#fde68a' : '#fef3c7',
+        '#1e293b',
+        0.85 * invScale
+      );
+    }
+  };
+
+  drawCafeFront(entranceOnRight);
+  drawCafeSide(!entranceOnRight);
+
+  // 2. Graphite-terracotta framed roof with overhanging trim & cozy pizza-oven chimney
+  const ov = 1.1;
+  const rB = isoPtZ(u0 - ov, v1 + ov, h);
+  const rR = isoPtZ(u1 + ov, v1 + ov, h);
+  const rF = isoPtZ(u1 + ov, v0 - ov, h);
+  const rL = isoPtZ(u0 - ov, v0 - ov, h);
+  drawIsoQuad(ctx, [rB, rR, rF, rL], '#7c2d12', '#1e293b', 1.1 * invScale);
+
+  const inPad = 2.8;
+  const dkB = isoPtZ(u0 + inPad, v1 - inPad, h + 1.2);
+  const dkR = isoPtZ(u1 - inPad, v1 - inPad, h + 1.2);
+  const dkF = isoPtZ(u1 - inPad, v0 + inPad, h + 1.2);
+  const dkL = isoPtZ(u0 + inPad, v0 + inPad, h + 1.2);
+  drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], '#475569', '#1e293b', 0.9 * invScale);
+
+  // Small terracotta brick pizza-oven chimney near back corner
+  const chU = u0 + 6;
+  const chV = v1 - 6;
+  const chH = h + 7.5;
+  const cbL = isoPtZ(chU - 2.2, chV - 2.2, h + 1.0);
+  const cbF = isoPtZ(chU + 2.2, chV - 2.2, h + 1.0);
+  const cbR = isoPtZ(chU + 2.2, chV + 2.2, h + 1.0);
+  const ctB = isoPtZ(chU - 2.2, chV + 2.2, chH);
+  const ctL = isoPtZ(chU - 2.2, chV - 2.2, chH);
+  const ctF = isoPtZ(chU + 2.2, chV - 2.2, chH);
+  const ctR = isoPtZ(chU + 2.2, chV + 2.2, chH);
+  drawIsoQuad(ctx, [cbL, cbF, ctF, ctL], '#b45309', '#1e293b', 0.8 * invScale);
+  drawIsoQuad(ctx, [cbF, cbR, ctR, ctF], '#92400e', '#1e293b', 0.8 * invScale);
+  drawIsoQuad(ctx, [ctB, ctR, ctF, ctL], '#334155', '#1e293b', 0.8 * invScale);
 }
 
 const DECIDUOUS_TREE_PALETTES = [
@@ -2682,6 +2849,315 @@ function drawUrbanProp3D(
     return;
   }
 
+  if (prop.propKind === 'playgroundEquipment') {
+    const c = isoToCanvas(prop.u, prop.v);
+    ctx.save();
+
+    if (prop.equipmentType === 'sandbox') {
+      // Wooden sandbox frame with bright golden sand & colorful toy bucket
+      const u0 = prop.uMin;
+      const u1 = prop.uMax;
+      const v0 = prop.vMin;
+      const v1 = prop.vMax;
+      const wallH = 2.6;
+      const bL = isoPtZ(u0, v0, 0);
+      const bF = isoPtZ(u1, v0, 0);
+      const bR = isoPtZ(u1, v1, 0);
+      const tB = isoPtZ(u0, v1, wallH);
+      const tL = isoPtZ(u0, v0, wallH);
+      const tF = isoPtZ(u1, v0, wallH);
+      const tR = isoPtZ(u1, v1, wallH);
+
+      drawIsoQuad(ctx, [bL, bF, tF, tL], '#b47b47', '#1e293b', 0.85 * invScale);
+      drawIsoQuad(ctx, [bF, bR, tR, tF], '#8c5a30', '#1e293b', 0.85 * invScale);
+      drawIsoQuad(ctx, [tB, tR, tF, tL], '#d6a46c', '#1e293b', 0.85 * invScale);
+
+      // Golden sand pit interior
+      const pad = 1.2;
+      const sB = isoPtZ(u0 + pad, v1 - pad, wallH - 0.2);
+      const sR = isoPtZ(u1 - pad, v1 - pad, wallH - 0.2);
+      const sF = isoPtZ(u1 - pad, v0 + pad, wallH - 0.2);
+      const sL = isoPtZ(u0 + pad, v0 + pad, wallH - 0.2);
+      drawIsoQuad(ctx, [sB, sR, sF, sL], '#fde08d', '#92400e', 0.7 * invScale);
+
+      // Tiny red & blue sand buckets
+      const bk1 = isoPtZ(prop.u - 1.5, prop.v + 0.5, wallH + 0.8);
+      const bk2 = isoPtZ(prop.u + 1.8, prop.v - 1.0, wallH + 0.7);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      ctx.arc(bk1.x, bk1.y, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3b82f6';
+      ctx.beginPath();
+      ctx.arc(bk2.x, bk2.y, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (prop.equipmentType === 'slide') {
+      // Colorful playground tower with ladder, yellow-red chute, and pitched play canopy
+      const u0 = prop.u - 3.0;
+      const u1 = prop.u + 3.0;
+      const v0 = prop.v - 3.0;
+      const v1 = prop.v + 3.0;
+      const platH = 7.5;
+      const roofH = prop.height;
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(c.x + 2.5, c.y + 1.0, 9.5, 4.5, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4 blue tower posts
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.6 * invScale;
+      for (const [pu, pv] of [
+        [u0, v1],
+        [u1, v1],
+        [u0, v0],
+        [u1, v0],
+      ] as const) {
+        const bot = isoPtZ(pu, pv, 0);
+        const top = isoPtZ(pu, pv, roofH - 3.0);
+        ctx.beginPath();
+        ctx.moveTo(bot.x, bot.y);
+        ctx.lineTo(top.x, top.y);
+        ctx.stroke();
+      }
+
+      // Platform deck
+      const pB = isoPtZ(u0, v1, platH);
+      const pR = isoPtZ(u1, v1, platH);
+      const pF = isoPtZ(u1, v0, platH);
+      const pL = isoPtZ(u0, v0, platH);
+      drawIsoQuad(ctx, [pB, pR, pF, pL], '#d97706', '#1e293b', 0.85 * invScale);
+
+      // Sloped yellow slide chute descending toward +u front
+      const slT0 = isoPtZ(u1, v0 + 1.0, platH);
+      const slT1 = isoPtZ(u1, v1 - 1.0, platH);
+      const slB0 = isoPtZ(u1 + 6.5, v0 + 1.0, 0.6);
+      const slB1 = isoPtZ(u1 + 6.5, v1 - 1.0, 0.6);
+      drawIsoQuad(ctx, [slT0, slT1, slB1, slB0], '#facc15', '#1e293b', 0.9 * invScale);
+
+      // Red ladder on -u side
+      const ld0 = isoPtZ(u0 - 2.2, v0 + 1.4, 0);
+      const ld1 = isoPtZ(u0, v0 + 1.4, platH);
+      const ld2 = isoPtZ(u0 - 2.2, v1 - 1.4, 0);
+      const ld3 = isoPtZ(u0, v1 - 1.4, platH);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 1.2 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(ld0.x, ld0.y);
+      ctx.lineTo(ld1.x, ld1.y);
+      ctx.moveTo(ld2.x, ld2.y);
+      ctx.lineTo(ld3.x, ld3.y);
+      ctx.stroke();
+
+      // Colorful red pyramidal play canopy on top
+      const peak = isoPtZ(prop.u, prop.v, roofH);
+      const cB = isoPtZ(u0 - 0.8, v1 + 0.8, roofH - 3.6);
+      const cR = isoPtZ(u1 + 0.8, v1 + 0.8, roofH - 3.6);
+      const cF = isoPtZ(u1 + 0.8, v0 - 0.8, roofH - 3.6);
+      const cL = isoPtZ(u0 - 0.8, v0 - 0.8, roofH - 3.6);
+      drawIsoQuad(ctx, [cL, cF, peak, peak], '#ef4444', '#1e293b', 0.9 * invScale);
+      drawIsoQuad(ctx, [cF, cR, peak, peak], '#dc2626', '#1e293b', 0.9 * invScale);
+      drawIsoQuad(ctx, [cB, cR, peak, peak], '#b91c1c', '#1e293b', 0.85 * invScale);
+    } else if (prop.equipmentType === 'swing') {
+      // Double A-frame playground swing set
+      const h = prop.height;
+      const halfSpan = 5.5;
+      const spread = 2.6;
+      const a0 = isoPtZ(prop.u - halfSpan, prop.v - spread, 0);
+      const a1 = isoPtZ(prop.u - halfSpan, prop.v + spread, 0);
+      const aTop = isoPtZ(prop.u - halfSpan, prop.v, h);
+      const b0 = isoPtZ(prop.u + halfSpan, prop.v - spread, 0);
+      const b1 = isoPtZ(prop.u + halfSpan, prop.v + spread, 0);
+      const bTop = isoPtZ(prop.u + halfSpan, prop.v, h);
+
+      // Shadow
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(c.x + 2.0, c.y + 0.8, 9.0, 3.6, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Blue steel A-frame & top crossbar
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.4 * invScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a0.x, a0.y);
+      ctx.lineTo(aTop.x, aTop.y);
+      ctx.lineTo(a1.x, a1.y);
+      ctx.moveTo(b0.x, b0.y);
+      ctx.lineTo(bTop.x, bTop.y);
+      ctx.lineTo(b1.x, b1.y);
+      ctx.moveTo(aTop.x, aTop.y);
+      ctx.lineTo(bTop.x, bTop.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 1.25 * invScale;
+      ctx.stroke();
+
+      // 2 hanging swing seats with chains
+      for (const offset of [-2.2, 2.2]) {
+        const sTopL = isoPtZ(prop.u + offset - 0.9, prop.v, h);
+        const sTopR = isoPtZ(prop.u + offset + 0.9, prop.v, h);
+        const sBotL = isoPtZ(prop.u + offset - 0.9, prop.v, 2.6);
+        const sBotR = isoPtZ(prop.u + offset + 0.9, prop.v, 2.6);
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(sTopL.x, sTopL.y);
+        ctx.lineTo(sBotL.x, sBotL.y);
+        ctx.moveTo(sTopR.x, sTopR.y);
+        ctx.lineTo(sBotR.x, sBotR.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.0 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(sBotL.x, sBotL.y);
+        ctx.lineTo(sBotR.x, sBotR.y);
+        ctx.stroke();
+      }
+    } else {
+      // Small colorful playground merry-go-round carousel
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(c.x + 1.5, c.y + 1.2, 6.8, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating disc base
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y - 1.2, 6.2, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Central wheel handle & 4 colorful grab rails
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.3 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - 1.2);
+      ctx.lineTo(c.x, c.y - 6.8);
+      ctx.stroke();
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.85 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y - 6.8, 2.6, 1.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      for (const [dx, dy] of [
+        [-4.2, -1.2],
+        [4.2, -1.2],
+        [0, 1.0],
+        [0, -3.2],
+      ] as const) {
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.1 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(c.x + dx, c.y + dy);
+        ctx.lineTo(c.x + dx * 0.72, c.y + dy - 4.0);
+        ctx.lineTo(c.x, c.y - 5.2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'cafeUmbrellaTable') {
+    const palettes: ReadonlyArray<{ main: string; alt: string }> = [
+      { main: '#dc2626', alt: '#fefce8' },
+      { main: '#16a34a', alt: '#fefce8' },
+      { main: '#d97706', alt: '#fffbeb' },
+      { main: '#2563eb', alt: '#f8fafc' },
+    ];
+    const pal = palettes[prop.variant % palettes.length];
+    const c = isoToCanvas(prop.u, prop.v);
+    const h = prop.height;
+
+    ctx.save();
+    // Soft patio umbrella shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(c.x + 2.8, c.y + 1.2, 6.8, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2 small wooden chairs flanking the round bistro table
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.75 * invScale;
+    ctx.beginPath();
+    ctx.arc(c.x - 4.2, c.y - 1.2, 1.5, 0, Math.PI * 2);
+    ctx.arc(c.x + 4.2, c.y - 1.2, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Round cafe table & center umbrella pole
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y - 2.6, 3.4, 1.9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y - 2.6);
+    ctx.lineTo(c.x, c.y - h);
+    ctx.stroke();
+
+    // Octagonal colorful patio umbrella canopy with alternating wedges
+    const cx = c.x;
+    const cy = c.y - h;
+    const rx = 6.8;
+    const ry = 3.9;
+    const peakY = cy - 2.4;
+    const segs = 8;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      ctx.fillStyle = i % 2 === 0 ? pal.main : pal.alt;
+      ctx.beginPath();
+      ctx.moveTo(cx, peakY);
+      ctx.lineTo(cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry);
+      ctx.lineTo(cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Crisp outer umbrella contour & finial
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.95 * invScale;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const px = cx + Math.cos(a) * rx;
+      const py = cy + Math.sin(a) * ry;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(cx, peakY, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
   // Park street lamp
   const c = isoToCanvas(prop.u, prop.v);
   const h = prop.height;
@@ -2853,6 +3329,10 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `goal:${prop.axis}:${prop.facingSign}`;
     case 'basketballHoop':
       return `hoop:${prop.axis}:${prop.facingSign}`;
+    case 'playgroundEquipment':
+      return `play:${prop.equipmentType}`;
+    case 'cafeUmbrellaTable':
+      return `umbrella:${prop.variant}`;
   }
 }
 
@@ -2896,6 +3376,16 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     minX = Math.min(minX, anchor.x - 16);
     maxX = Math.max(maxX, anchor.x + 16);
     minY = Math.min(minY, anchor.y - prop.height - 10);
+    maxY = Math.max(maxY, anchor.y + 8);
+  } else if (prop.propKind === 'playgroundEquipment') {
+    minX = Math.min(minX, anchor.x - 18);
+    maxX = Math.max(maxX, anchor.x + 20);
+    minY = Math.min(minY, anchor.y - prop.height - 12);
+    maxY = Math.max(maxY, anchor.y + 12);
+  } else if (prop.propKind === 'cafeUmbrellaTable') {
+    minX = Math.min(minX, anchor.x - 14);
+    maxX = Math.max(maxX, anchor.x + 16);
+    minY = Math.min(minY, anchor.y - prop.height - 8);
     maxY = Math.max(maxY, anchor.y + 8);
   }
 
@@ -2974,7 +3464,9 @@ export function buildSceneSpriteAtlas(
         const extraPad =
           entry.item.building.typ === 'szkola_podstawowa' || entry.item.building.typ === 'liceum'
             ? BUILDING_SPRITE_PAD + 20
-            : BUILDING_SPRITE_PAD;
+            : entry.item.building.typ === 'kawiarnia'
+              ? BUILDING_SPRITE_PAD + 12
+              : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,

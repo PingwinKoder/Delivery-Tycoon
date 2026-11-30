@@ -1,11 +1,13 @@
 import {
   PARCEL_LOCKER_SLOTS,
+  PROCEDURAL_CAFE_TERRACES,
   PROCEDURAL_DELIVERY_ZONES,
   PROCEDURAL_GARAGE_DRIVEWAYS,
   PROCEDURAL_HOUSE_YARDS,
   PROCEDURAL_MARKET_SQUARE_LAYOUT,
   PROCEDURAL_PARK_LAYOUT,
   PROCEDURAL_PARKING_LOTS,
+  PROCEDURAL_PLAYGROUND_SQUARES,
   PROCEDURAL_SCHOOL_GROUNDS,
   PROCEDURAL_SERVICE_FACILITIES,
 } from './buildings';
@@ -67,6 +69,7 @@ import {
   drawAccessRoadSidewalkJoints,
   drawAccessRoadStrip,
   drawBusStationSurface,
+  drawCafeTerraceGround,
   drawCityParkGround,
   drawConcretePlot,
   drawDeliveryZone,
@@ -77,6 +80,7 @@ import {
   drawMarketSquareGround,
   drawParcelLockerSlot,
   drawParkingLot,
+  drawPlaygroundSquareGround,
   drawRoundaboutDetails,
   drawRoundaboutGrassTufts,
   drawRoundaboutSidewalkJoints,
@@ -248,6 +252,12 @@ export function renderProceduralCity(
   }
   for (const sg of PROCEDURAL_SCHOOL_GROUNDS) {
     drawSchoolSportsGround(ctx, sg);
+  }
+  for (const pg of PROCEDURAL_PLAYGROUND_SQUARES) {
+    drawPlaygroundSquareGround(ctx, pg);
+  }
+  for (const ct of PROCEDURAL_CAFE_TERRACES) {
+    drawCafeTerraceGround(ctx, ct);
   }
   for (const dw of PROCEDURAL_GARAGE_DRIVEWAYS) {
     drawGarageDriveway(ctx, dw);

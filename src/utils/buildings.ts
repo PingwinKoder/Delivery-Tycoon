@@ -243,6 +243,11 @@ const BUILDING_FOOTPRINT_STYLES: Record<BuildingType, PaletteFootprintBase> = {
     footprintStroke: '#1e40af',
     accent: '#3b82f6',
   },
+  kawiarnia: {
+    footprintFill: 'rgba(217, 119, 6, 0.42)',
+    footprintStroke: '#b45309',
+    accent: '#fbbf24',
+  },
 };
 
 function buildPalettes(typ: BuildingType, variants: PaletteVariantSpec[]): BuildingPalette[] {
@@ -396,6 +401,9 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
   liceum: buildPalettes('liceum', [
     { roof: '#475569', leftWall: '#ede5d6', rightWall: '#d2c7b4' },
   ]),
+  kawiarnia: buildPalettes('kawiarnia', [
+    { roof: '#57534e', leftWall: '#f5e6d3', rightWall: '#dfcbb2' },
+  ]),
 };
 
 function round1(value: number): number {
@@ -461,6 +469,8 @@ export function getBuildingHeight(typ: BuildingType, pietra: number): number {
       return 40;
     case 'liceum':
       return 64;
+    case 'kawiarnia':
+      return 26;
   }
 }
 
@@ -1029,6 +1039,28 @@ export interface SchoolSportsGroundSpec {
   walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
 }
 
+export interface PlaygroundSquareSpec {
+  id: string;
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  epdmUMin: number;
+  epdmUMax: number;
+  epdmVMin: number;
+  epdmVMax: number;
+  pathAxis: 'u' | 'v';
+}
+
+export interface CafeTerraceSpec {
+  id: string;
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  planters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }>;
+}
+
 export type UrbanProp3D =
   | {
       propKind: 'fountain';
@@ -1209,6 +1241,38 @@ export type UrbanProp3D =
       u2: number;
       v2: number;
       axis: 'u' | 'v';
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'playgroundEquipment';
+      id: string;
+      u: number;
+      v: number;
+      equipmentType: 'slide' | 'swing' | 'sandbox' | 'carousel';
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'cafeUmbrellaTable';
+      id: string;
+      u: number;
+      v: number;
+      variant: number;
       height: number;
       uMin: number;
       uMax: number;
@@ -1885,6 +1949,8 @@ export interface ProceduralCityStructures {
   parkLayout: ParkLayoutSpec | null;
   marketSquareLayout: MarketSquareLayoutSpec | null;
   schoolGrounds: SchoolSportsGroundSpec[];
+  playgroundSquares: PlaygroundSquareSpec[];
+  cafeTerraces: CafeTerraceSpec[];
   garageDriveways: GarageDrivewaySpec[];
   urbanProps: UrbanProp3D[];
 }
@@ -3677,6 +3743,221 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   });
 
   // ---------------------------------------------------------------------------
+  // 2H-ter. KOMPLEKSY UPIĘKSZAJĄCE:
+  //         1) Zielony dziedziniec z placem zabaw obok Liceum (q_4_6 / q_5_6 / q_3_6)
+  //         2) Kawiarnia / Pizzeria (typ: 'kawiarnia', dostepnyDlaDostaw: true) z drewnianym
+  //            ogródkiem pod parasolami w kwartale q_1_5 (obok Stacji Paliw #1 i Rynku q_1_6)
+  // ---------------------------------------------------------------------------
+  const playgroundSquares: PlaygroundSquareSpec[] = [];
+  const cafeTerraces: CafeTerraceSpec[] = [];
+
+  // 1) Kawiarnia / Pizzeria + ogródek gastronomiczny w q_1_5
+  const cafeQuarter = CITY_QUARTERS.find((cq) => cq.id === 'q_1_5');
+  if (cafeQuarter) {
+    const isCafeSpaceFree = (
+      box: { uMin: number; uMax: number; vMin: number; vMax: number },
+      visH: number,
+      bldgPad: number
+    ): boolean => {
+      if (
+        box.uMin < cafeQuarter.uMin + 5 ||
+        box.uMax > cafeQuarter.uMax - 5 ||
+        box.vMin < cafeQuarter.vMin + 5 ||
+        box.vMax > cafeQuarter.vMax - 5
+      ) {
+        return false;
+      }
+      if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, visH)) return false;
+      if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
+      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14)) return false;
+      if (rectOverlapsBaseYard(box.uMin, box.uMax, box.vMin, box.vMax, 10)) return false;
+      if (raw.some((b) => rectsOverlap(b, box, bldgPad))) return false;
+      if (overlapsAnyParking(box, 5)) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 6))) return false;
+      if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 8))) return false;
+      return true;
+    };
+
+    const matchCafeStreet = (side: 'uMax' | 'vMin', alongCenter: number): string | undefined => {
+      const list = side === 'uMax' ? U_STREETS : V_STREETS;
+      const edgeCoord = side === 'uMax' ? cafeQuarter.uMax : cafeQuarter.vMin;
+      for (const s of list) {
+        const half = s.asphaltWidth / 2 + s.sidewalkWidth;
+        const expected = side === 'vMin' ? s.coord + half : s.coord - half;
+        if (Math.abs(expected - edgeCoord) <= 8 && streetCoversValue(s, alongCenter, -4)) {
+          return s.id;
+        }
+      }
+      return undefined;
+    };
+
+    type CafeCandidate = {
+      score: number;
+      cafeBox: { uMin: number; uMax: number; vMin: number; vMax: number };
+      terraceBox: { uMin: number; uMax: number; vMin: number; vMax: number };
+      planters: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }>;
+      streetSide: 'uMax' | 'vMin';
+      forcedStreetId?: string;
+    };
+    let bestCafe: CafeCandidate | null = null;
+
+    for (const [cLong, cShort] of [
+      [44, 32],
+      [40, 28],
+      [36, 26],
+    ] as const) {
+      if (bestCafe) break;
+      for (const alongU of [true, false]) {
+        const cw = alongU ? cLong : cShort;
+        const ch = alongU ? cShort : cLong;
+        const streetSide: 'uMax' | 'vMin' = alongU ? 'vMin' : 'uMax';
+        const terraceDepth = 20;
+
+        for (let u0 = cafeQuarter.uMin + 6; u0 + cw <= cafeQuarter.uMax - 6; u0 += 8) {
+          for (let v0 = cafeQuarter.vMin + 6; v0 + ch <= cafeQuarter.vMax - 6; v0 += 8) {
+            const cafeBox = { uMin: round1(u0), uMax: round1(u0 + cw), vMin: round1(v0), vMax: round1(v0 + ch) };
+            if (!isCafeSpaceFree(cafeBox, 36, 6)) continue;
+
+            const terraceBox =
+              streetSide === 'vMin'
+                ? {
+                    uMin: round1(cafeBox.uMin + 2),
+                    uMax: round1(cafeBox.uMax - 2),
+                    vMin: round1(cafeBox.vMin - terraceDepth),
+                    vMax: round1(cafeBox.vMin - 1),
+                  }
+                : {
+                    uMin: round1(cafeBox.uMax + 1),
+                    uMax: round1(cafeBox.uMax + terraceDepth),
+                    vMin: round1(cafeBox.vMin + 2),
+                    vMax: round1(cafeBox.vMax - 2),
+                  };
+
+            if (!isCafeSpaceFree(terraceBox, 20, 4)) continue;
+
+            const alongCenter =
+              streetSide === 'vMin'
+                ? (cafeBox.uMin + cafeBox.uMax) * 0.5
+                : (cafeBox.vMin + cafeBox.vMax) * 0.5;
+            const forcedStreetId = matchCafeStreet(streetSide, alongCenter);
+            const distEdge =
+              streetSide === 'vMin'
+                ? terraceBox.vMin - cafeQuarter.vMin
+                : cafeQuarter.uMax - terraceBox.uMax;
+
+            const planters =
+              streetSide === 'vMin'
+                ? [
+                    { uMin: round1(terraceBox.uMin - 7), uMax: round1(terraceBox.uMin - 1.5), vMin: terraceBox.vMin, vMax: terraceBox.vMax },
+                    { uMin: round1(terraceBox.uMax + 1.5), uMax: round1(terraceBox.uMax + 7), vMin: terraceBox.vMin, vMax: terraceBox.vMax },
+                  ]
+                : [
+                    { uMin: terraceBox.uMin, uMax: terraceBox.uMax, vMin: round1(terraceBox.vMin - 7), vMax: round1(terraceBox.vMin - 1.5) },
+                    { uMin: terraceBox.uMin, uMax: terraceBox.uMax, vMin: round1(terraceBox.vMax + 1.5), vMax: round1(terraceBox.vMax + 7) },
+                  ];
+            const validPlanters = planters.filter((pl) => isCafeSpaceFree(pl, 18, 2));
+
+            let score = -distEdge * 2.0 + validPlanters.length * 14;
+            if (forcedStreetId) score += 85;
+            if (!bestCafe || score > bestCafe.score) {
+              bestCafe = {
+                score,
+                cafeBox,
+                terraceBox,
+                planters: validPlanters,
+                streetSide,
+                forcedStreetId,
+              };
+            }
+          }
+        }
+      }
+    }
+
+    const winnerCafe = bestCafe as CafeCandidate | null;
+    if (winnerCafe) {
+      const placedCafe = tryPush({
+        id: 'b_kawiarnia',
+        typ: 'kawiarnia',
+        pietra: 1,
+        mieszkania: 0,
+        uMin: winnerCafe.cafeBox.uMin,
+        uMax: winnerCafe.cafeBox.uMax,
+        vMin: winnerCafe.cafeBox.vMin,
+        vMax: winnerCafe.cafeBox.vMax,
+        heightOverride: 26,
+        colorVariant: 0,
+        dostepnyDlaDostaw: true,
+        forcedStreetId: winnerCafe.forcedStreetId,
+        streetSide: winnerCafe.streetSide,
+      });
+      if (placedCafe) {
+        cafeTerraces.push({
+          id: 'ct_kawiarnia',
+          uMin: winnerCafe.terraceBox.uMin,
+          uMax: winnerCafe.terraceBox.uMax,
+          vMin: winnerCafe.terraceBox.vMin,
+          vMax: winnerCafe.terraceBox.vMax,
+          planters: winnerCafe.planters,
+        });
+      }
+    }
+  }
+
+  // 2) Zielony dziedziniec z placem zabaw obok Liceum (q_4_6 / q_5_6 / q_3_6)
+  for (const pgQuarterId of ['q_4_6', 'q_5_6', 'q_3_6']) {
+    if (playgroundSquares.length > 0) break;
+    const pq = CITY_QUARTERS.find((cq) => cq.id === pgQuarterId);
+    if (!pq) continue;
+
+    let bestPg: PlaygroundSquareSpec | null = null;
+    for (const [pgW, pgH] of [
+      [64, 48],
+      [48, 64],
+      [56, 44],
+      [44, 56],
+      [48, 38],
+    ] as const) {
+      if (bestPg) break;
+      for (let u0 = pq.uMin + 6; u0 + pgW <= pq.uMax - 6; u0 += 8) {
+        for (let v0 = pq.vMin + 6; v0 + pgH <= pq.vMax - 6; v0 += 8) {
+          const box = { uMin: round1(u0), uMax: round1(u0 + pgW), vMin: round1(v0), vMax: round1(v0 + pgH) };
+          if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 26)) continue;
+          if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) continue;
+          if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14)) continue;
+          if (rectOverlapsBaseYard(box.uMin, box.uMax, box.vMin, box.vMax, 10)) continue;
+          if (raw.some((b) => rectsOverlap(b, box, 5))) continue;
+          if (schoolGrounds.some((sg) => rectsOverlap(sg, box, 5) || rectsOverlap(sg.walkway, box, 4))) continue;
+          if (overlapsAnyParking(box, 5)) continue;
+          if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 6))) continue;
+          if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 6))) continue;
+
+          const padU = Math.min(10, pgW * 0.2);
+          const padV = Math.min(9, pgH * 0.2);
+          bestPg = {
+            id: `pg_${pgQuarterId}`,
+            uMin: box.uMin,
+            uMax: box.uMax,
+            vMin: box.vMin,
+            vMax: box.vMax,
+            epdmUMin: round1(box.uMin + padU),
+            epdmUMax: round1(box.uMax - padU),
+            epdmVMin: round1(box.vMin + padV),
+            epdmVMax: round1(box.vMax - padV),
+            pathAxis: pgW >= pgH ? 'u' : 'v',
+          };
+          break;
+        }
+        if (bestPg) break;
+      }
+    }
+
+    if (bestPg) {
+      playgroundSquares.push(bestPg);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 2I. SZEREGI GARAŻY I POJEDYNCZE GARAŻE MIĘDZY POSESJAMI (typ: 'garaz', dostepnyDlaDostaw: false)
   //     Placed strictly in free roadside gaps between house yards (never inside houseYards)
   //     along all 4 edges ONLY where an active street or residential access road actually exists:
@@ -4474,6 +4755,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 3))) continue;
       if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 2.5))) continue;
       if (schoolGrounds.some((sg) => rectsOverlap(sg, probeBox, 5) || rectsOverlap(sg.walkway, probeBox, 3))) continue;
+      if (playgroundSquares.some((pg) => rectsOverlap(pg, probeBox, 4))) continue;
+      if (cafeTerraces.some((ct) => rectsOverlap(ct, probeBox, 4))) continue;
 
       const isConifer = nextForestRand() < 0.4;
       const crownRadius = isConifer ? 7.8 + nextForestRand() * 2.8 : 8.4 + nextForestRand() * 3.1;
@@ -5027,6 +5310,154 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
+  // 11. 3D Playground equipment (slide, swing, sandbox, carousel) + benches/lamps/trees
+  //     AND Cafe / Pizzeria outdoor umbrellas + tables + planters/benches/lamps/trees
+  for (const pg of playgroundSquares) {
+    const eMidU = (pg.epdmUMin + pg.epdmUMax) * 0.5;
+    const eMidV = (pg.epdmVMin + pg.epdmVMax) * 0.5;
+    const eW = pg.epdmUMax - pg.epdmUMin;
+    const eH = pg.epdmVMax - pg.epdmVMin;
+
+    const eqItems: Array<{
+      u: number;
+      v: number;
+      type: 'slide' | 'swing' | 'sandbox' | 'carousel';
+      halfU: number;
+      halfV: number;
+      height: number;
+    }> = [
+      { u: round1(pg.epdmUMin + eW * 0.27), v: round1(pg.epdmVMin + eH * 0.3), type: 'slide', halfU: 4.5, halfV: 3.5, height: 15 },
+      { u: round1(pg.epdmUMin + eW * 0.72), v: round1(pg.epdmVMin + eH * 0.3), type: 'swing', halfU: 5.5, halfV: 3.0, height: 13 },
+      { u: round1(pg.epdmUMin + eW * 0.28), v: round1(pg.epdmVMin + eH * 0.72), type: 'sandbox', halfU: 5.0, halfV: 4.5, height: 4 },
+      { u: round1(pg.epdmUMin + eW * 0.72), v: round1(pg.epdmVMin + eH * 0.72), type: 'carousel', halfU: 4.5, halfV: 4.5, height: 8 },
+    ];
+    for (const eq of eqItems) {
+      const c = isoToCanvas(eq.u, eq.v);
+      urbanProps.push({
+        propKind: 'playgroundEquipment',
+        id: `prop_play_${++propSeq}`,
+        u: eq.u,
+        v: eq.v,
+        equipmentType: eq.type,
+        height: eq.height,
+        uMin: round1(eq.u - eq.halfU),
+        uMax: round1(eq.u + eq.halfU),
+        vMin: round1(eq.v - eq.halfV),
+        vMax: round1(eq.v + eq.halfV),
+        minX: c.x - 16,
+        maxX: c.x + 18,
+        minY: c.y - eq.height - 10,
+        maxY: c.y + 10,
+      });
+    }
+
+    // 2 lamps & 3–4 benches around the playground walkway & lawn perimeter
+    const pgLamps = [
+      { u: round1(pg.epdmUMin - 3), v: round1(pg.epdmVMin - 3) },
+      { u: round1(pg.epdmUMax + 3), v: round1(pg.epdmVMax + 3) },
+    ];
+    for (const lp of pgLamps) {
+      if (isBuildingVisibleInMap(lp.u - 2, lp.u + 2, lp.v - 2, lp.v + 2, 24)) {
+        urbanProps.push(makeLampProp(lp.u, lp.v, 22));
+      }
+    }
+
+    const pgBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
+      { u: round1(eMidU - 10), v: round1(pg.epdmVMin - 4), axis: 'u', facing: 1 },
+      { u: round1(eMidU + 10), v: round1(pg.epdmVMax + 4), axis: 'u', facing: -1 },
+      { u: round1(pg.epdmUMin - 4), v: round1(eMidV + 8), axis: 'v', facing: 1 },
+      { u: round1(pg.epdmUMax + 4), v: round1(eMidV - 8), axis: 'v', facing: -1 },
+    ];
+    for (const bc of pgBenches) {
+      if (
+        bc.u > pg.uMin + 2 &&
+        bc.u < pg.uMax - 2 &&
+        bc.v > pg.vMin + 2 &&
+        bc.v < pg.vMax - 2 &&
+        isBuildingVisibleInMap(bc.u - 3, bc.u + 3, bc.v - 3, bc.v + 3, 12)
+      ) {
+        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+      }
+    }
+
+    // 4–6 decorative trees in the lawn corners surrounding the EPDM playground pad
+    const pgTreeSpots = [
+      { u: round1(pg.uMin + 4.5), v: round1(pg.vMin + 4.5) },
+      { u: round1(pg.uMax - 4.5), v: round1(pg.vMin + 4.5) },
+      { u: round1(pg.uMin + 4.5), v: round1(pg.vMax - 4.5) },
+      { u: round1(pg.uMax - 4.5), v: round1(pg.vMax - 4.5) },
+      { u: round1(eMidU), v: round1(pg.vMin + 4.2) },
+      { u: round1(eMidU), v: round1(pg.vMax - 4.2) },
+    ];
+    for (let ti = 0; ti < pgTreeSpots.length; ti++) {
+      const ts = pgTreeSpots[ti];
+      const epdmBox = { uMin: pg.epdmUMin, uMax: pg.epdmUMax, vMin: pg.epdmVMin, vMax: pg.epdmVMax };
+      const ptBox = { uMin: ts.u - 2.5, uMax: ts.u + 2.5, vMin: ts.v - 2.5, vMax: ts.v + 2.5 };
+      if (rectsOverlap(epdmBox, ptBox, 2)) continue;
+      if (!isBuildingVisibleInMap(ts.u - 5, ts.u + 5, ts.v - 5, ts.v + 5, 32)) continue;
+      if (hasNearbySpatialProp(ts.u, ts.v, 11)) continue;
+      recordSpatialProp(ts.u, ts.v);
+      const isConifer = ti % 3 === 1;
+      urbanProps.push(
+        makeTreeProp(ts.u, ts.v, isConifer ? 'conifer' : 'deciduous', isConifer ? 7 : 8, isConifer ? 27 : 27, ti % 4)
+      );
+    }
+  }
+
+  for (const ct of cafeTerraces) {
+    const tW = ct.uMax - ct.uMin;
+    const tH = ct.vMax - ct.vMin;
+    const alongU = tW >= tH;
+    const cols = alongU ? 3 : 2;
+    const rows = alongU ? 2 : 3;
+    let uIdx = 0;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const uu = round1(ct.uMin + ((c + 0.5) / cols) * tW);
+        const vv = round1(ct.vMin + ((r + 0.5) / rows) * tH);
+        if (!isBuildingVisibleInMap(uu - 4, uu + 4, vv - 4, vv + 4, 16)) continue;
+        const pt = isoToCanvas(uu, vv);
+        urbanProps.push({
+          propKind: 'cafeUmbrellaTable',
+          id: `prop_umbrella_${++propSeq}`,
+          u: uu,
+          v: vv,
+          variant: uIdx % 4,
+          height: 11.5,
+          uMin: round1(uu - 3.2),
+          uMax: round1(uu + 3.2),
+          vMin: round1(vv - 3.2),
+          vMax: round1(vv + 3.2),
+          minX: pt.x - 14,
+          maxX: pt.x + 14,
+          minY: pt.y - 16,
+          maxY: pt.y + 8,
+        });
+        uIdx++;
+      }
+    }
+
+    // Lamps, benches & decorative trees on the flanking green planter strips around the cafe terrace
+    for (let pi = 0; pi < ct.planters.length; pi++) {
+      const pl = ct.planters[pi];
+      const pMidU = round1((pl.uMin + pl.uMax) * 0.5);
+      const pMidV = round1((pl.vMin + pl.vMax) * 0.5);
+      if (isBuildingVisibleInMap(pMidU - 4, pMidU + 4, pMidV - 4, pMidV + 4, 30)) {
+        urbanProps.push(makeTreeProp(pMidU, pMidV, 'deciduous', 7, 27, pi % 4));
+      }
+      const lampU = alongU ? pMidU : round1(pl.uMin + 2.5);
+      const lampV = alongU ? round1(pl.vMin + 2.5) : pMidV;
+      if (isBuildingVisibleInMap(lampU - 2, lampU + 2, lampV - 2, lampV + 2, 24)) {
+        urbanProps.push(makeLampProp(lampU, lampV, 22));
+      }
+      const benchU = alongU ? pMidU : round1(pl.uMax - 2.5);
+      const benchV = alongU ? round1(pl.vMax - 2.5) : pMidV;
+      if (isBuildingVisibleInMap(benchU - 3, benchU + 3, benchV - 3, benchV + 3, 12)) {
+        urbanProps.push(makeBenchProp(benchU, benchV, alongU ? 'v' : 'u', pi === 0 ? 1 : -1));
+      }
+    }
+  }
+
   // 3. Assign realistic Polish street addresses to ALL buildings (including kiosks & houses on access roads)
   const roadById = new Map(ALL_ADDRESSABLE_ROADS.map((r) => [r.id, r]));
   const grouped = new Map<
@@ -5126,6 +5557,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     parkLayout,
     marketSquareLayout,
     schoolGrounds,
+    playgroundSquares,
+    cafeTerraces,
     garageDriveways,
     urbanProps,
   };
@@ -5687,6 +6120,9 @@ export const PROCEDURAL_PARK_LAYOUT: ParkLayoutSpec | null = CITY_STRUCTURES.par
 export const PROCEDURAL_MARKET_SQUARE_LAYOUT: MarketSquareLayoutSpec | null =
   CITY_STRUCTURES.marketSquareLayout;
 export const PROCEDURAL_SCHOOL_GROUNDS: SchoolSportsGroundSpec[] = CITY_STRUCTURES.schoolGrounds;
+export const PROCEDURAL_PLAYGROUND_SQUARES: PlaygroundSquareSpec[] =
+  CITY_STRUCTURES.playgroundSquares;
+export const PROCEDURAL_CAFE_TERRACES: CafeTerraceSpec[] = CITY_STRUCTURES.cafeTerraces;
 export const PROCEDURAL_GARAGE_DRIVEWAYS: GarageDrivewaySpec[] = CITY_STRUCTURES.garageDriveways;
 export const PROCEDURAL_URBAN_PROPS: UrbanProp3D[] = CITY_STRUCTURES.urbanProps;
 

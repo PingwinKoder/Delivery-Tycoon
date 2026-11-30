@@ -1045,6 +1045,10 @@ const DYNAMIC_ORDER_TEXT_EN: Readonly<Record<string, string>> = {
   'Liceum Ogólnokształcące': 'High School',
   'Liceum': 'High School',
 
+  // Cafe / Pizzeria
+  'Kawiarnia / Pizzeria': 'Cafe / Pizzeria',
+  'Kawiarnia': 'Cafe',
+
   // Kiosk clients
   'Pawilon Usługowy Kropka': 'Dot Service Pavilion',
   'Kwiaciarnia i Upominki': 'Flowers & Gifts Shop',
