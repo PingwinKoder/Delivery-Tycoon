@@ -1600,9 +1600,9 @@ function drawHighSchool3DVector(
 }
 
 /**
- * Draws the cozy single-story Cafe / Pizzeria (`typ: 'kawiarnia'`) in warm brick-cream tones,
- * graphite-terracotta framed roof, large sunlit café windows, and a wide striped awning over
- * the street-facing main entrance.
+ * Draws the spacious single-story Cafe / Pizzeria (`typ: 'kawiarnia'`) in warm brick-cream tones,
+ * graphite-terracotta framed roof with rooftop signboard & brick pizza chimney, dynamically scaled
+ * panoramic cafe display windows, and a wide striped awning over the street-facing main entrance.
  */
 function drawCafe3DVector(
   ctx: CanvasRenderingContext2D,
@@ -1622,7 +1622,7 @@ function drawCafe3DVector(
   drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], '#f5e6d3', '#1e293b', 1.1 * invScale);
   drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#dfcbb2', '#1e293b', 1.1 * invScale);
 
-  const dadoH = h * 0.3;
+  const dadoH = h * 0.28;
   const dL = isoPtZ(u0, v0, dadoH);
   const dF = isoPtZ(u1, v0, dadoH);
   const dR = isoPtZ(u1, v1, dadoH);
@@ -1631,52 +1631,66 @@ function drawCafe3DVector(
 
   const entranceOnRight = b.streetSide === 'uMax';
 
-  // Helper to draw large cozy cafe display windows + entrance on the front wall
+  // Dynamically scale large sunlit cafe display windows + wide striped awning on the front facade
   const drawCafeFront = (onRight: boolean) => {
+    const wallLen = onRight ? lenV : lenU;
     const pt = (f: number, z: number, out = 0) =>
       onRight
         ? isoPtZ(u1 + out, v0 + lenV * f, z)
         : isoPtZ(u0 + lenU * f, v0 - out, z);
 
-    // Wide warm-lit front display windows flanking the central cafe door
     const winZ0 = dadoH + 1.2;
-    const winZ1 = h - 4.2;
-    for (const [f0, f1] of [
-      [0.08, 0.34],
-      [0.66, 0.92],
+    const winZ1 = h - 4.5;
+    const doorHalf = Math.min(0.13, Math.max(0.08, 7.5 / Math.max(24, wallLen)));
+    const wingCols = Math.max(1, Math.min(4, Math.round((wallLen * (0.46 - doorHalf)) / 15)));
+
+    // Left and right wing panoramic cafe display windows
+    for (const [span0, span1] of [
+      [0.05, 0.5 - doorHalf - 0.03],
+      [0.5 + doorHalf + 0.03, 0.95],
     ] as const) {
-      drawIsoQuad(
-        ctx,
-        [pt(f0, winZ0), pt(f1, winZ0), pt(f1, winZ1), pt(f0, winZ1)],
-        onRight ? '#fde68a' : '#fef3c7',
-        '#1e293b',
-        0.9 * invScale
-      );
+      const span = span1 - span0;
+      for (let c = 0; c < wingCols; c++) {
+        const f0 = span0 + (c / wingCols) * span + 0.01;
+        const f1 = span0 + ((c + 1) / wingCols) * span - 0.01;
+        drawIsoQuad(
+          ctx,
+          [pt(f0, winZ0), pt(f1, winZ0), pt(f1, winZ1), pt(f0, winZ1)],
+          onRight ? '#fde68a' : '#fef3c7',
+          '#1e293b',
+          0.9 * invScale
+        );
+      }
     }
 
-    // Cozy glazed double cafe door in center
+    // Glazed double cafe entrance door in the center
     drawIsoQuad(
       ctx,
-      [pt(0.4, 1.0), pt(0.6, 1.0), pt(0.6, winZ1), pt(0.4, winZ1)],
+      [pt(0.5 - doorHalf, 1.0), pt(0.5 + doorHalf, 1.0), pt(0.5 + doorHalf, winZ1), pt(0.5 - doorHalf, winZ1)],
       '#78350f',
       '#1e293b',
       0.95 * invScale
     );
     drawIsoQuad(
       ctx,
-      [pt(0.43, 4.5), pt(0.57, 4.5), pt(0.57, winZ1 - 1.2), pt(0.43, winZ1 - 1.2)],
+      [
+        pt(0.5 - doorHalf * 0.72, 4.8),
+        pt(0.5 + doorHalf * 0.72, 4.8),
+        pt(0.5 + doorHalf * 0.72, winZ1 - 1.2),
+        pt(0.5 - doorHalf * 0.72, winZ1 - 1.2),
+      ],
       '#fef3c7',
       '#1e293b',
       0.7 * invScale
     );
 
-    // Wide striped cafe awning spanning nearly the entire front facade
-    const awT0 = pt(0.05, h - 3.6, 0);
-    const awT1 = pt(0.95, h - 3.6, 0);
-    const awB0 = pt(0.05, h - 7.0, 5.2);
-    const awB1 = pt(0.95, h - 7.0, 5.2);
+    // Wide striped cafe awning spanning the entire front facade
+    const awT0 = pt(0.04, h - 3.6, 0);
+    const awT1 = pt(0.96, h - 3.6, 0);
+    const awB0 = pt(0.04, h - 7.4, 5.8);
+    const awB1 = pt(0.96, h - 7.4, 5.8);
     drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], '#dc2626');
-    const stripes = 8;
+    const stripes = Math.max(8, Math.min(14, Math.round(wallLen / 6.5) * 2));
     for (let s = 1; s < stripes; s += 2) {
       const f0 = s / stripes;
       const f1 = (s + 1) / stripes;
@@ -1687,26 +1701,26 @@ function drawCafe3DVector(
       );
     }
     drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, '#1e293b', 0.9 * invScale);
-    // Hanging valance lip
     drawIsoQuad(
       ctx,
-      [awB0, awB1, { x: awB1.x, y: awB1.y + 1.8 }, { x: awB0.x, y: awB0.y + 1.8 }],
+      [awB0, awB1, { x: awB1.x, y: awB1.y + 1.9 }, { x: awB0.x, y: awB0.y + 1.9 }],
       '#b91c1c',
       '#1e293b',
       0.75 * invScale
     );
   };
 
-  // Side wall display windows
+  // Dynamically scaled side wall display windows
   const drawCafeSide = (onRight: boolean) => {
+    const wallLen = onRight ? lenV : lenU;
+    const cols = Math.max(2, Math.min(6, Math.round(wallLen / 14)));
     const pt = (f: number, z: number) =>
       onRight ? isoPtZ(u1, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0, z);
     const winZ0 = dadoH + 1.4;
-    const winZ1 = h - 4.5;
-    for (const [f0, f1] of [
-      [0.14, 0.44],
-      [0.56, 0.86],
-    ] as const) {
+    const winZ1 = h - 4.8;
+    for (let c = 0; c < cols; c++) {
+      const f0 = 0.08 + (c / cols) * 0.84;
+      const f1 = f0 + (0.84 / cols) * 0.72;
       drawIsoQuad(
         ctx,
         [pt(f0, winZ0), pt(f1, winZ0), pt(f1, winZ1), pt(f0, winZ1)],
@@ -1720,32 +1734,54 @@ function drawCafe3DVector(
   drawCafeFront(entranceOnRight);
   drawCafeSide(!entranceOnRight);
 
-  // 2. Graphite-terracotta framed roof with overhanging trim & cozy pizza-oven chimney
-  const ov = 1.1;
+  // 2. Graphite-terracotta framed roof with overhanging trim, rooftop signboard & pizza chimney
+  const ov = 1.3;
   const rB = isoPtZ(u0 - ov, v1 + ov, h);
   const rR = isoPtZ(u1 + ov, v1 + ov, h);
   const rF = isoPtZ(u1 + ov, v0 - ov, h);
   const rL = isoPtZ(u0 - ov, v0 - ov, h);
   drawIsoQuad(ctx, [rB, rR, rF, rL], '#7c2d12', '#1e293b', 1.1 * invScale);
 
-  const inPad = 2.8;
-  const dkB = isoPtZ(u0 + inPad, v1 - inPad, h + 1.2);
-  const dkR = isoPtZ(u1 - inPad, v1 - inPad, h + 1.2);
-  const dkF = isoPtZ(u1 - inPad, v0 + inPad, h + 1.2);
-  const dkL = isoPtZ(u0 + inPad, v0 + inPad, h + 1.2);
+  const inPad = 3.2;
+  const dkB = isoPtZ(u0 + inPad, v1 - inPad, h + 1.4);
+  const dkR = isoPtZ(u1 - inPad, v1 - inPad, h + 1.4);
+  const dkF = isoPtZ(u1 - inPad, v0 + inPad, h + 1.4);
+  const dkL = isoPtZ(u0 + inPad, v0 + inPad, h + 1.4);
   drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], '#475569', '#1e293b', 0.9 * invScale);
 
-  // Small terracotta brick pizza-oven chimney near back corner
-  const chU = u0 + 6;
-  const chV = v1 - 6;
-  const chH = h + 7.5;
-  const cbL = isoPtZ(chU - 2.2, chV - 2.2, h + 1.0);
-  const cbF = isoPtZ(chU + 2.2, chV - 2.2, h + 1.0);
-  const cbR = isoPtZ(chU + 2.2, chV + 2.2, h + 1.0);
-  const ctB = isoPtZ(chU - 2.2, chV + 2.2, chH);
-  const ctL = isoPtZ(chU - 2.2, chV - 2.2, chH);
-  const ctF = isoPtZ(chU + 2.2, chV - 2.2, chH);
-  const ctR = isoPtZ(chU + 2.2, chV + 2.2, chH);
+  // Rooftop cafe/pizzeria signboard mounted along the front roof edge
+  const sgPt = (f: number, z: number) =>
+    entranceOnRight
+      ? isoPtZ(u1 - 2.2, v0 + lenV * f, z)
+      : isoPtZ(u0 + lenU * f, v0 + 2.2, z);
+  drawIsoQuad(
+    ctx,
+    [sgPt(0.32, h + 1.4), sgPt(0.68, h + 1.4), sgPt(0.68, h + 7.2), sgPt(0.32, h + 7.2)],
+    '#fef3c7',
+    '#1e293b',
+    0.95 * invScale
+  );
+  // Warm terracotta accent stripe & golden pizza badge on rooftop sign
+  const signMid = sgPt(0.5, h + 4.3);
+  ctx.fillStyle = '#ea580c';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.8 * invScale;
+  ctx.beginPath();
+  ctx.arc(signMid.x, signMid.y, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Brick pizza-oven chimney near back corner
+  const chU = u0 + 8;
+  const chV = v1 - 8;
+  const chH = h + 9.0;
+  const cbL = isoPtZ(chU - 2.6, chV - 2.6, h + 1.2);
+  const cbF = isoPtZ(chU + 2.6, chV - 2.6, h + 1.2);
+  const cbR = isoPtZ(chU + 2.6, chV + 2.6, h + 1.2);
+  const ctB = isoPtZ(chU - 2.6, chV + 2.6, chH);
+  const ctL = isoPtZ(chU - 2.6, chV - 2.6, chH);
+  const ctF = isoPtZ(chU + 2.6, chV - 2.6, chH);
+  const ctR = isoPtZ(chU + 2.6, chV + 2.6, chH);
   drawIsoQuad(ctx, [cbL, cbF, ctF, ctL], '#b45309', '#1e293b', 0.8 * invScale);
   drawIsoQuad(ctx, [cbF, cbR, ctR, ctF], '#92400e', '#1e293b', 0.8 * invScale);
   drawIsoQuad(ctx, [ctB, ctR, ctF, ctL], '#334155', '#1e293b', 0.8 * invScale);
@@ -3465,7 +3501,7 @@ export function buildSceneSpriteAtlas(
           entry.item.building.typ === 'szkola_podstawowa' || entry.item.building.typ === 'liceum'
             ? BUILDING_SPRITE_PAD + 20
             : entry.item.building.typ === 'kawiarnia'
-              ? BUILDING_SPRITE_PAD + 12
+              ? BUILDING_SPRITE_PAD + 16
               : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,

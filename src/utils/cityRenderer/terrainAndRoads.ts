@@ -1321,8 +1321,8 @@ export function drawSchoolSportsGround(
 }
 
 /**
- * Draws a residential green courtyard square with a stone walking path and sandy-orange
- * EPDM safety playground surface (baked once into buildStaticGroundBuffer).
+ * Draws a large residential neighborhood park with crossing stone walking paths and a
+ * spacious two-zone EPDM safety playground surface (baked once into buildStaticGroundBuffer).
  */
 export function drawPlaygroundSquareGround(
   ctx: CanvasRenderingContext2D,
@@ -1334,41 +1334,59 @@ export function drawPlaygroundSquareGround(
 
   ctx.save();
 
-  // 1. Crisp outer dark ink curb + lush manicured courtyard lawn
+  // 1. Crisp outer dark ink curb + lush manicured neighborhood park lawn
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
-  ctx.fillRect(pg.uMin - 1.2, pg.vMin - 1.2, w + 2.4, h + 2.4);
+  ctx.fillRect(pg.uMin - 1.3, pg.vMin - 1.3, w + 2.6, h + 2.6);
   ctx.fillStyle = '#5eb054';
   ctx.fillRect(pg.uMin, pg.vMin, w, h);
 
   // Subtle decorative mowed lawn inner frame
-  ctx.fillStyle = 'rgba(74, 155, 68, 0.25)';
-  ctx.fillRect(pg.uMin + 3, pg.vMin + 3, Math.max(2, w - 6), Math.max(2, h - 6));
+  ctx.fillStyle = 'rgba(74, 155, 68, 0.24)';
+  ctx.fillRect(pg.uMin + 4, pg.vMin + 4, Math.max(2, w - 8), Math.max(2, h - 8));
 
-  // 2. Light stone walkway crossing through the green courtyard toward surrounding blocks/sidewalk
+  // 2. Crossing stone walking paths linking the playground square to block passages & sidewalks
   const midU = (pg.uMin + pg.uMax) * 0.5;
   const midV = (pg.vMin + pg.vMax) * 0.5;
-  const pathW = 9;
+  const pathW = 10;
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
-  if (pg.pathAxis === 'u') {
-    ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5 - 1.1, w + 2, pathW + 2.2);
-    ctx.fillStyle = '#e2dacb';
-    ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5, w + 2, pathW);
-  } else {
-    ctx.fillRect(midU - pathW * 0.5 - 1.1, pg.vMin - 1, pathW + 2.2, h + 2);
-    ctx.fillStyle = '#e2dacb';
-    ctx.fillRect(midU - pathW * 0.5, pg.vMin - 1, pathW, h + 2);
-  }
+  ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5 - 1.2, w + 2, pathW + 2.4);
+  ctx.fillRect(midU - pathW * 0.5 - 1.2, pg.vMin - 1, pathW + 2.4, h + 2);
+  ctx.fillStyle = '#e2dacb';
+  ctx.fillRect(pg.uMin - 1, midV - pathW * 0.5, w + 2, pathW);
+  ctx.fillRect(midU - pathW * 0.5, pg.vMin - 1, pathW, h + 2);
 
-  // 3. Sandy-orange EPDM safety playground surface with thin #1e293b ink contour
+  // 3. Large two-zone EPDM safety playground surface with thin #1e293b ink contour
   const ew = pg.epdmUMax - pg.epdmUMin;
   const eh = pg.epdmVMax - pg.epdmVMin;
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
-  ctx.fillRect(pg.epdmUMin - 1.3, pg.epdmVMin - 1.3, ew + 2.6, eh + 2.6);
+  ctx.fillRect(pg.epdmUMin - 1.4, pg.epdmVMin - 1.4, ew + 2.8, eh + 2.8);
+  // Zone A (warm sandy-orange EPDM)
   ctx.fillStyle = '#e89b5a';
   ctx.fillRect(pg.epdmUMin, pg.epdmVMin, ew, eh);
+  // Zone B (contrasting soft teal-sage active play sub-zone on half the pad)
+  ctx.fillStyle = '#62b6a5';
+  if (ew >= eh) {
+    const splitU = pg.epdmUMin + ew * 0.5;
+    ctx.fillRect(splitU, pg.epdmVMin + 2.5, ew * 0.5 - 2.5, eh - 5);
+    ctx.strokeStyle = 'rgba(255, 247, 237, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(splitU, pg.epdmVMin + 2);
+    ctx.lineTo(splitU, pg.epdmVMax - 2);
+    ctx.stroke();
+  } else {
+    const splitV = pg.epdmVMin + eh * 0.5;
+    ctx.fillRect(pg.epdmUMin + 2.5, splitV, ew - 5, eh * 0.5 - 2.5);
+    ctx.strokeStyle = 'rgba(255, 247, 237, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(pg.epdmUMin + 2, splitV);
+    ctx.lineTo(pg.epdmUMax - 2, splitV);
+    ctx.stroke();
+  }
 
-  // Subtle decorative inner playground court border
-  ctx.strokeStyle = 'rgba(255, 247, 237, 0.45)';
+  // Crisp inner playground safety frame line
+  ctx.strokeStyle = 'rgba(255, 247, 237, 0.5)';
   ctx.lineWidth = 1.0;
   ctx.strokeRect(pg.epdmUMin + 2.5, pg.epdmVMin + 2.5, Math.max(2, ew - 5), Math.max(2, eh - 5));
 
@@ -1376,8 +1394,8 @@ export function drawPlaygroundSquareGround(
 }
 
 /**
- * Draws the Cafe / Pizzeria outdoor wooden patio terrace + flanking green flowerbed planters
- * (baked once into buildStaticGroundBuffer).
+ * Draws the Cafe / Pizzeria expansive outdoor wooden patio terrace framed by a light stone
+ * walkway apron and green flowerbed planters (baked once into buildStaticGroundBuffer).
  */
 export function drawCafeTerraceGround(
   ctx: CanvasRenderingContext2D,
@@ -1389,7 +1407,19 @@ export function drawCafeTerraceGround(
 
   ctx.save();
 
-  // 1. Flanking green planter beds around the patio
+  // 1. Light cobblestone walkway apron around the wooden cafe patio
+  const apron = 4.5;
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(
+    ct.uMin - apron - 1.2,
+    ct.vMin - apron - 1.2,
+    w + (apron + 1.2) * 2,
+    h + (apron + 1.2) * 2
+  );
+  ctx.fillStyle = '#ddd6c7';
+  ctx.fillRect(ct.uMin - apron, ct.vMin - apron, w + apron * 2, h + apron * 2);
+
+  // 2. Flanking green planter beds around the patio
   for (const pl of ct.planters) {
     const pw = pl.uMax - pl.uMin;
     const ph = pl.vMax - pl.vMin;
@@ -1400,7 +1430,7 @@ export function drawCafeTerraceGround(
     ctx.fillRect(pl.uMin, pl.vMin, pw, ph);
   }
 
-  // 2. Warm wooden plank patio deck with crisp #1e293b border
+  // 3. Warm wooden plank patio deck with crisp #1e293b border
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
   ctx.fillRect(ct.uMin - 1.3, ct.vMin - 1.3, w + 2.6, h + 2.6);
   ctx.fillStyle = '#c89666';
@@ -1411,12 +1441,12 @@ export function drawCafeTerraceGround(
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   if (w >= h) {
-    for (let v = ct.vMin + 3.2; v < ct.vMax - 1; v += 3.2) {
+    for (let v = ct.vMin + 3.4; v < ct.vMax - 1; v += 3.4) {
       ctx.moveTo(ct.uMin, v);
       ctx.lineTo(ct.uMax, v);
     }
   } else {
-    for (let u = ct.uMin + 3.2; u < ct.uMax - 1; u += 3.2) {
+    for (let u = ct.uMin + 3.4; u < ct.uMax - 1; u += 3.4) {
       ctx.moveTo(u, ct.vMin);
       ctx.lineTo(u, ct.vMax);
     }
