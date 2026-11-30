@@ -233,6 +233,16 @@ const BUILDING_FOOTPRINT_STYLES: Record<BuildingType, PaletteFootprintBase> = {
     footprintStroke: '#475569',
     accent: '#94a3b8',
   },
+  szkola_podstawowa: {
+    footprintFill: 'rgba(180, 83, 9, 0.42)',
+    footprintStroke: '#92400e',
+    accent: '#f59e0b',
+  },
+  liceum: {
+    footprintFill: 'rgba(29, 78, 216, 0.38)',
+    footprintStroke: '#1e40af',
+    accent: '#3b82f6',
+  },
 };
 
 function buildPalettes(typ: BuildingType, variants: PaletteVariantSpec[]): BuildingPalette[] {
@@ -380,6 +390,12 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     { roof: '#9a7b5c', leftWall: '#e6dfd1', rightWall: '#c2b8a3' },
     { roof: '#7c6558', leftWall: '#e0dcd5', rightWall: '#b8b2a8' },
   ]),
+  szkola_podstawowa: buildPalettes('szkola_podstawowa', [
+    { roof: '#5c2d35', leftWall: '#c86446', rightWall: '#a34a31' },
+  ]),
+  liceum: buildPalettes('liceum', [
+    { roof: '#475569', leftWall: '#ede5d6', rightWall: '#d2c7b4' },
+  ]),
 };
 
 function round1(value: number): number {
@@ -441,6 +457,10 @@ export function getBuildingHeight(typ: BuildingType, pietra: number): number {
       return 20;
     case 'garaz':
       return 18;
+    case 'szkola_podstawowa':
+      return 38;
+    case 'liceum':
+      return 58;
   }
 }
 
@@ -997,6 +1017,18 @@ export interface MarketSquareLayoutSpec {
   pathVMax: boolean;
 }
 
+export interface SchoolSportsGroundSpec {
+  id: string;
+  kind: 'football' | 'basketball';
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  axis: 'u' | 'v';
+  openSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+  walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
+}
+
 export type UrbanProp3D =
   | {
       propKind: 'fountain';
@@ -1123,6 +1155,60 @@ export type UrbanProp3D =
       boothType: 'ice_cream' | 'hot_dog';
       width: number;
       depth: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'footballGoal';
+      id: string;
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      facingSign: 1 | -1;
+      width: number;
+      depth: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'basketballHoop';
+      id: string;
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      facingSign: 1 | -1;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'sportsMeshFenceSegment';
+      id: string;
+      u1: number;
+      v1: number;
+      u2: number;
+      v2: number;
+      axis: 'u' | 'v';
       height: number;
       uMin: number;
       uMax: number;
@@ -1798,6 +1884,7 @@ export interface ProceduralCityStructures {
   serviceFacilities: ServiceFacilitySpec[];
   parkLayout: ParkLayoutSpec | null;
   marketSquareLayout: MarketSquareLayoutSpec | null;
+  schoolGrounds: SchoolSportsGroundSpec[];
   garageDriveways: GarageDrivewaySpec[];
   urbanProps: UrbanProp3D[];
 }
@@ -2724,12 +2811,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   //     q_4_6 [mały 96x94]) zostają całkowicie zlikwidowane.
   // ---------------------------------------------------------------------------
   const REMOVED_PARKING_QUARTERS = new Set<string>([
+    'q_1_2', // wolna przestrzeń pod Szkołę Podstawową z boiskiem do piłki nożnej
     'q_1_5', // park_2  -> Stacja Paliw #1
     'q_4_2', // park_12 -> Stacja Paliw #2 (bliżej ronda R1, wjazd z al. Zachodniej)
     'q_2_1', // park_4  -> Garaż Mechanika (wjazd od ul. Lipowej)
     'q_1_6', // park_3  -> usunięty całkowicie (0 bloków, peryferyjny NE)
     'q_0_5', // park_1  -> usunięty całkowicie (4 bloki, peryferyjny N)
-    'q_4_6', // park_16 -> usunięty całkowicie (mały 96x94, peryferyjny E)
+    'q_4_6', // park_16 -> usunięty całkowicie (mały 96x94, peryferyjny E — miejsce na Liceum i boisko)
   ]);
 
   const filteredParkingLots = parkingLots.filter(
@@ -3255,6 +3343,284 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     nearestStreetName: spot.streetName,
     occupied: false,
   }));
+
+  // ---------------------------------------------------------------------------
+  // 2H-bis. OBIEKTY EDUKACYJNE Z BOISKAMI:
+  //         1) Szkoła Podstawowa + boisko do piłki nożnej w kwartale q_1_2 (obok parku q_2_2)
+  //         2) Liceum Ogólnokształcące + boisko do koszykówki w kwartale q_4_6 (przy Rondzie Wschodnim r2)
+  // ---------------------------------------------------------------------------
+  const schoolGrounds: SchoolSportsGroundSpec[] = [];
+
+  const placeSchoolWithCourt = (params: {
+    quarterId: string;
+    buildingId: string;
+    typ: 'szkola_podstawowa' | 'liceum';
+    pietra: number;
+    height: number;
+    schoolLong: number;
+    schoolShort: number;
+    courtKind: 'football' | 'basketball';
+    courtLong: number;
+    courtShort: number;
+    preferredSides: Array<'uMax' | 'vMin'>;
+    preferNearUMin?: boolean;
+  }) => {
+    const q = CITY_QUARTERS.find((cq) => cq.id === params.quarterId);
+    if (!q) return;
+
+    const isBoxFreeForSchool = (
+      box: { uMin: number; uMax: number; vMin: number; vMax: number },
+      visHeight: number,
+      bldgPad: number
+    ): boolean => {
+      if (box.uMin < q.uMin + 6 || box.uMax > q.uMax - 6 || box.vMin < q.vMin + 6 || box.vMax > q.vMax - 6) {
+        return false;
+      }
+      if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, visHeight)) return false;
+      if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
+      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 16)) return false;
+      if (rectOverlapsBaseYard(box.uMin, box.uMax, box.vMin, box.vMax, 10)) return false;
+      if (raw.some((b) => rectsOverlap(b, box, bldgPad))) return false;
+      if (overlapsAnyParking(box, 6)) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 8))) return false;
+      if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 6))) return false;
+      return true;
+    };
+
+    const matchActiveEdgeStreetId = (side: 'uMax' | 'vMin', alongCenter: number): string | undefined => {
+      const list = side === 'uMax' ? U_STREETS : V_STREETS;
+      const edgeCoord = side === 'uMax' ? q.uMax : q.vMin;
+      for (const s of list) {
+        const half = s.asphaltWidth / 2 + s.sidewalkWidth;
+        const expected = side === 'vMin' ? s.coord + half : s.coord - half;
+        if (Math.abs(expected - edgeCoord) <= 8 && streetCoversValue(s, alongCenter, -4)) {
+          return s.id;
+        }
+      }
+      return undefined;
+    };
+
+    type CandidatePair = {
+      score: number;
+      schoolBox: { uMin: number; uMax: number; vMin: number; vMax: number };
+      courtBox: { uMin: number; uMax: number; vMin: number; vMax: number };
+      courtAxis: 'u' | 'v';
+      openSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+      walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
+      streetSide: 'uMax' | 'vMin';
+      forcedStreetId?: string;
+    };
+
+    let best: CandidatePair | null = null;
+    const walkwayGap = 11;
+    const step = 10;
+
+    for (const schoolAlongU of [true, false]) {
+      const sW = schoolAlongU ? params.schoolLong : params.schoolShort;
+      const sH = schoolAlongU ? params.schoolShort : params.schoolLong;
+
+      for (let su0 = q.uMin + 8; su0 + sW <= q.uMax - 8; su0 += step) {
+        for (let sv0 = q.vMin + 8; sv0 + sH <= q.vMax - 8; sv0 += step) {
+          const schoolBox = {
+            uMin: round1(su0),
+            uMax: round1(su0 + sW),
+            vMin: round1(sv0),
+            vMax: round1(sv0 + sH),
+          };
+          if (!isBoxFreeForSchool(schoolBox, params.height + 16, 8)) continue;
+
+          // Determine best visible street frontage (uMax or vMin)
+          const distUMax = q.uMax - schoolBox.uMax;
+          const distVMin = schoolBox.vMin - q.vMin;
+          const prefSide = params.preferredSides[0];
+          const streetSide: 'uMax' | 'vMin' =
+            params.preferredSides.length === 1
+              ? prefSide
+              : distUMax <= distVMin + 10
+                ? 'uMax'
+                : 'vMin';
+
+          const alongCenter =
+            streetSide === 'uMax'
+              ? (schoolBox.vMin + schoolBox.vMax) * 0.5
+              : (schoolBox.uMin + schoolBox.uMax) * 0.5;
+          const forcedStreetId = matchActiveEdgeStreetId(streetSide, alongCenter);
+          const distToFrontEdge = streetSide === 'uMax' ? distUMax : distVMin;
+
+          // Try placing the sports court beside the school (4 adjacent sides × 2 orientations)
+          for (const courtAlongU of [true, false]) {
+            const cW = courtAlongU ? params.courtLong : params.courtShort;
+            const cH = courtAlongU ? params.courtShort : params.courtLong;
+            const courtAxis: 'u' | 'v' = courtAlongU ? 'u' : 'v';
+
+            const sMidU = (schoolBox.uMin + schoolBox.uMax) * 0.5;
+            const sMidV = (schoolBox.vMin + schoolBox.vMax) * 0.5;
+            const adjacentCourts: Array<{
+              box: { uMin: number; uMax: number; vMin: number; vMax: number };
+              openSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+              walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
+            }> = [
+              // Court on +v side of school
+              {
+                box: {
+                  uMin: round1(sMidU - cW * 0.5),
+                  uMax: round1(sMidU + cW * 0.5),
+                  vMin: round1(schoolBox.vMax + walkwayGap),
+                  vMax: round1(schoolBox.vMax + walkwayGap + cH),
+                },
+                openSide: 'vMin',
+                walkway: {
+                  uMin: round1(sMidU - 7),
+                  uMax: round1(sMidU + 7),
+                  vMin: round1(schoolBox.vMax),
+                  vMax: round1(schoolBox.vMax + walkwayGap),
+                },
+              },
+              // Court on -v side of school
+              {
+                box: {
+                  uMin: round1(sMidU - cW * 0.5),
+                  uMax: round1(sMidU + cW * 0.5),
+                  vMin: round1(schoolBox.vMin - walkwayGap - cH),
+                  vMax: round1(schoolBox.vMin - walkwayGap),
+                },
+                openSide: 'vMax',
+                walkway: {
+                  uMin: round1(sMidU - 7),
+                  uMax: round1(sMidU + 7),
+                  vMin: round1(schoolBox.vMin - walkwayGap),
+                  vMax: round1(schoolBox.vMin),
+                },
+              },
+              // Court on +u side of school
+              {
+                box: {
+                  uMin: round1(schoolBox.uMax + walkwayGap),
+                  uMax: round1(schoolBox.uMax + walkwayGap + cW),
+                  vMin: round1(sMidV - cH * 0.5),
+                  vMax: round1(sMidV + cH * 0.5),
+                },
+                openSide: 'uMin',
+                walkway: {
+                  uMin: round1(schoolBox.uMax),
+                  uMax: round1(schoolBox.uMax + walkwayGap),
+                  vMin: round1(sMidV - 7),
+                  vMax: round1(sMidV + 7),
+                },
+              },
+              // Court on -u side of school
+              {
+                box: {
+                  uMin: round1(schoolBox.uMin - walkwayGap - cW),
+                  uMax: round1(schoolBox.uMin - walkwayGap),
+                  vMin: round1(sMidV - cH * 0.5),
+                  vMax: round1(sMidV + cH * 0.5),
+                },
+                openSide: 'uMax',
+                walkway: {
+                  uMin: round1(schoolBox.uMin - walkwayGap),
+                  uMax: round1(schoolBox.uMin),
+                  vMin: round1(sMidV - 7),
+                  vMax: round1(sMidV + 7),
+                },
+              },
+            ];
+
+            for (const ac of adjacentCourts) {
+              if (!isBoxFreeForSchool(ac.box, 24, 6)) continue;
+              // Never place the court blocking the school's own street frontage
+              if (streetSide === 'vMin' && ac.openSide === 'vMax') continue;
+              if (streetSide === 'uMax' && ac.openSide === 'uMin') continue;
+
+              // Score: prefer school close to active street edge + aligned long facade toward street
+              const longFacesStreet =
+                (streetSide === 'vMin' && schoolAlongU) ||
+                (streetSide === 'uMax' && !schoolAlongU);
+              let score = -distToFrontEdge * 2.4;
+              if (forcedStreetId) score += 80;
+              if (longFacesStreet) score += 28;
+              if (params.preferNearUMin) {
+                score -= (schoolBox.uMin - q.uMin) * 0.45;
+              }
+              if (!best || score > best.score) {
+                best = {
+                  score,
+                  schoolBox,
+                  courtBox: ac.box,
+                  courtAxis,
+                  openSide: ac.openSide,
+                  walkway: ac.walkway,
+                  streetSide,
+                  forcedStreetId,
+                };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!best) return;
+    const placedSchool = tryPush({
+      id: params.buildingId,
+      typ: params.typ,
+      pietra: params.pietra,
+      mieszkania: 0,
+      uMin: best.schoolBox.uMin,
+      uMax: best.schoolBox.uMax,
+      vMin: best.schoolBox.vMin,
+      vMax: best.schoolBox.vMax,
+      heightOverride: params.height,
+      colorVariant: 0,
+      dostepnyDlaDostaw: true,
+      forcedStreetId: best.forcedStreetId,
+      streetSide: best.streetSide,
+    });
+    if (!placedSchool) return;
+
+    schoolGrounds.push({
+      id: `sg_${params.buildingId}`,
+      kind: params.courtKind,
+      uMin: best.courtBox.uMin,
+      uMax: best.courtBox.uMax,
+      vMin: best.courtBox.vMin,
+      vMax: best.courtBox.vMax,
+      axis: best.courtAxis,
+      openSide: best.openSide,
+      walkway: best.walkway,
+    });
+  };
+
+  // 1) Szkoła Podstawowa + boisko do piłki nożnej (72×46) w q_1_2 (obok parku q_2_2)
+  placeSchoolWithCourt({
+    quarterId: 'q_1_2',
+    buildingId: 'b_szkola_podstawowa',
+    typ: 'szkola_podstawowa',
+    pietra: 1,
+    height: 38,
+    schoolLong: 58,
+    schoolShort: 38,
+    courtKind: 'football',
+    courtLong: 72,
+    courtShort: 46,
+    preferredSides: ['uMax', 'vMin'],
+  });
+
+  // 2) Liceum Ogólnokształcące + boisko do koszykówki (58×36) w q_4_6 (przy Rondzie Wschodnim r2 i markecie q_4_5)
+  placeSchoolWithCourt({
+    quarterId: 'q_4_6',
+    buildingId: 'b_liceum',
+    typ: 'liceum',
+    pietra: 2,
+    height: 58,
+    schoolLong: 64,
+    schoolShort: 42,
+    courtKind: 'basketball',
+    courtLong: 58,
+    courtShort: 36,
+    preferredSides: ['vMin'],
+    preferNearUMin: true,
+  });
 
   // ---------------------------------------------------------------------------
   // 2I. SZEREGI GARAŻY I POJEDYNCZE GARAŻE MIĘDZY POSESJAMI (typ: 'garaz', dostepnyDlaDostaw: false)
@@ -4053,6 +4419,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, probeBox, 3.5))) continue;
       if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 3))) continue;
       if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 2.5))) continue;
+      if (schoolGrounds.some((sg) => rectsOverlap(sg, probeBox, 5) || rectsOverlap(sg.walkway, probeBox, 3))) continue;
 
       const isConifer = nextForestRand() < 0.4;
       const crownRadius = isConifer ? 7.8 + nextForestRand() * 2.8 : 8.4 + nextForestRand() * 3.1;
@@ -4459,6 +4826,153 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
+  // 10. 3D sports goals, basketball hoops & high ball-stop mesh fences around school sports pitches
+  const pushSportsMeshEdge = (
+    axis: 'u' | 'v',
+    fixedCoord: number,
+    spanStart: number,
+    spanEnd: number,
+    height: number,
+    gapCenter: number | null,
+    gapHalf: number
+  ) => {
+    const segLen = 14;
+    const intervals: Array<[number, number]> =
+      gapCenter !== null
+        ? [
+            [spanStart, Math.max(spanStart, gapCenter - gapHalf)],
+            [Math.min(spanEnd, gapCenter + gapHalf), spanEnd],
+          ]
+        : [[spanStart, spanEnd]];
+
+    for (const [a, b] of intervals) {
+      const total = b - a;
+      if (total < 3) continue;
+      const count = Math.max(1, Math.round(total / segLen));
+      const step = total / count;
+      for (let i = 0; i < count; i++) {
+        const s0 = round1(a + i * step);
+        const s1 = round1(a + (i + 1) * step);
+        const u1 = axis === 'u' ? s0 : fixedCoord;
+        const v1 = axis === 'u' ? fixedCoord : s0;
+        const u2 = axis === 'u' ? s1 : fixedCoord;
+        const v2 = axis === 'u' ? fixedCoord : s1;
+        const p1 = isoToCanvas(u1, v1);
+        const p2 = isoToCanvas(u2, v2);
+        urbanProps.push({
+          propKind: 'sportsMeshFenceSegment',
+          id: `prop_smesh_${++propSeq}`,
+          u1,
+          v1,
+          u2,
+          v2,
+          axis,
+          height,
+          uMin: Math.min(u1, u2) - 0.3,
+          uMax: Math.max(u1, u2) + 0.3,
+          vMin: Math.min(v1, v2) - 0.3,
+          vMax: Math.max(v1, v2) + 0.3,
+          minX: Math.min(p1.x, p2.x) - 4,
+          maxX: Math.max(p1.x, p2.x) + 4,
+          minY: Math.min(p1.y, p2.y) - height - 6,
+          maxY: Math.max(p1.y, p2.y) + 4,
+        });
+      }
+    }
+  };
+
+  for (const sg of schoolGrounds) {
+    const midU = round1((sg.uMin + sg.uMax) * 0.5);
+    const midV = round1((sg.vMin + sg.vMax) * 0.5);
+    const fencePad = 2.0;
+    const fU0 = round1(sg.uMin - fencePad);
+    const fU1 = round1(sg.uMax + fencePad);
+    const fV0 = round1(sg.vMin - fencePad);
+    const fV1 = round1(sg.vMax + fencePad);
+    const fenceH = sg.kind === 'football' ? 20 : 17;
+    const gapHalf = sg.kind === 'football' ? 8.0 : 7.0;
+
+    // 4 fenced sides with an open entrance gap facing the school building
+    pushSportsMeshEdge('u', fV0, fU0, fU1, fenceH, sg.openSide === 'vMin' ? midU : null, gapHalf);
+    pushSportsMeshEdge('u', fV1, fU0, fU1, fenceH, sg.openSide === 'vMax' ? midU : null, gapHalf);
+    pushSportsMeshEdge('v', fU0, fV0, fV1, fenceH, sg.openSide === 'uMin' ? midV : null, gapHalf);
+    pushSportsMeshEdge('v', fU1, fV0, fV1, fenceH, sg.openSide === 'uMax' ? midV : null, gapHalf);
+
+    if (sg.kind === 'football') {
+      const gWidth = 11.5;
+      const gDepth = 4.2;
+      const gHeight = 8.2;
+      const goalSpecs: Array<{ u: number; v: number; facingSign: 1 | -1 }> =
+        sg.axis === 'u'
+          ? [
+              { u: round1(sg.uMin + 3.2), v: midV, facingSign: 1 },
+              { u: round1(sg.uMax - 3.2), v: midV, facingSign: -1 },
+            ]
+          : [
+              { u: midU, v: round1(sg.vMin + 3.2), facingSign: 1 },
+              { u: midU, v: round1(sg.vMax - 3.2), facingSign: -1 },
+            ];
+
+      for (const gs of goalSpecs) {
+        const halfU = (sg.axis === 'u' ? gDepth : gWidth) * 0.5;
+        const halfV = (sg.axis === 'u' ? gWidth : gDepth) * 0.5;
+        const c = isoToCanvas(gs.u, gs.v);
+        urbanProps.push({
+          propKind: 'footballGoal',
+          id: `prop_goal_${++propSeq}`,
+          u: gs.u,
+          v: gs.v,
+          axis: sg.axis,
+          facingSign: gs.facingSign,
+          width: gWidth,
+          depth: gDepth,
+          height: gHeight,
+          uMin: round1(gs.u - halfU),
+          uMax: round1(gs.u + halfU),
+          vMin: round1(gs.v - halfV),
+          vMax: round1(gs.v + halfV),
+          minX: c.x - 16,
+          maxX: c.x + 16,
+          minY: c.y - gHeight - 10,
+          maxY: c.y + 10,
+        });
+      }
+    } else {
+      const hoopH = 14.5;
+      const hoopSpecs: Array<{ u: number; v: number; facingSign: 1 | -1 }> =
+        sg.axis === 'u'
+          ? [
+              { u: round1(sg.uMin + 1.8), v: midV, facingSign: 1 },
+              { u: round1(sg.uMax - 1.8), v: midV, facingSign: -1 },
+            ]
+          : [
+              { u: midU, v: round1(sg.vMin + 1.8), facingSign: 1 },
+              { u: midU, v: round1(sg.vMax - 1.8), facingSign: -1 },
+            ];
+
+      for (const hs of hoopSpecs) {
+        const c = isoToCanvas(hs.u, hs.v);
+        urbanProps.push({
+          propKind: 'basketballHoop',
+          id: `prop_hoop_${++propSeq}`,
+          u: hs.u,
+          v: hs.v,
+          axis: sg.axis,
+          facingSign: hs.facingSign,
+          height: hoopH,
+          uMin: round1(hs.u - 1.5),
+          uMax: round1(hs.u + 1.5),
+          vMin: round1(hs.v - 1.5),
+          vMax: round1(hs.v + 1.5),
+          minX: c.x - 14,
+          maxX: c.x + 14,
+          minY: c.y - hoopH - 8,
+          maxY: c.y + 6,
+        });
+      }
+    }
+  }
+
   // 3. Assign realistic Polish street addresses to ALL buildings (including kiosks & houses on access roads)
   const roadById = new Map(ALL_ADDRESSABLE_ROADS.map((r) => [r.id, r]));
   const grouped = new Map<
@@ -4557,6 +5071,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     serviceFacilities,
     parkLayout,
     marketSquareLayout,
+    schoolGrounds,
     garageDriveways,
     urbanProps,
   };
@@ -5117,6 +5632,7 @@ export const PROCEDURAL_SERVICE_FACILITIES: ServiceFacilitySpec[] =
 export const PROCEDURAL_PARK_LAYOUT: ParkLayoutSpec | null = CITY_STRUCTURES.parkLayout;
 export const PROCEDURAL_MARKET_SQUARE_LAYOUT: MarketSquareLayoutSpec | null =
   CITY_STRUCTURES.marketSquareLayout;
+export const PROCEDURAL_SCHOOL_GROUNDS: SchoolSportsGroundSpec[] = CITY_STRUCTURES.schoolGrounds;
 export const PROCEDURAL_GARAGE_DRIVEWAYS: GarageDrivewaySpec[] = CITY_STRUCTURES.garageDriveways;
 export const PROCEDURAL_URBAN_PROPS: UrbanProp3D[] = CITY_STRUCTURES.urbanProps;
 

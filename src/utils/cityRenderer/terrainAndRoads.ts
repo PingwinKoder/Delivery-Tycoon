@@ -10,6 +10,7 @@ import {
   type ParcelLockerSlot,
   type ParkLayoutSpec,
   type ParkingLot,
+  type SchoolSportsGroundSpec,
   type ServiceFacilitySpec,
   computeParkingLayout,
 } from '../buildings';
@@ -1077,6 +1078,229 @@ export function drawMarketSquareGround(
   ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
   ctx.lineWidth = 1.0;
   ctx.strokeRect(plazaUMin + 3.5, plazaVMin + 3.5, Math.max(2, pw - 7), Math.max(2, ph - 7));
+
+  ctx.restore();
+}
+
+/**
+ * Draws a school sports pitch (football turf with mowing stripes & white markings, or
+ * terracotta tartan basketball court with painted keys & 3-point arcs) plus connecting walkway.
+ * Baked once into the static ground buffer for 144 FPS and clean footprintOnly visibility.
+ */
+export function drawSchoolSportsGround(
+  ctx: CanvasRenderingContext2D,
+  sg: SchoolSportsGroundSpec
+) {
+  const { uMin, uMax, vMin, vMax, axis, walkway } = sg;
+  const w = uMax - uMin;
+  const h = vMax - vMin;
+  if (w < 10 || h < 10) return;
+
+  ctx.save();
+
+  // 1. Connecting light stone sidewalk between the school building and sports pitch
+  const ww = walkway.uMax - walkway.uMin;
+  const wh = walkway.vMax - walkway.vMin;
+  if (ww > 2 && wh > 2) {
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(walkway.uMin - 1.2, walkway.vMin - 1.2, ww + 2.4, wh + 2.4);
+    ctx.fillStyle = '#ddd6c7';
+    ctx.fillRect(walkway.uMin, walkway.vMin, ww, wh);
+  }
+
+  // 2. Narrow paved apron framing the fenced pitch
+  const apronPad = 3.2;
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(
+    uMin - apronPad - 1.2,
+    vMin - apronPad - 1.2,
+    w + (apronPad + 1.2) * 2,
+    h + (apronPad + 1.2) * 2
+  );
+  ctx.fillStyle = '#d6d3cb';
+  ctx.fillRect(uMin - apronPad, vMin - apronPad, w + apronPad * 2, h + apronPad * 2);
+
+  if (sg.kind === 'football') {
+    // Mowed turf base + alternating subtle grass stripes
+    ctx.fillStyle = '#4ea843';
+    ctx.fillRect(uMin, vMin, w, h);
+
+    const stripes = 8;
+    ctx.fillStyle = '#44993a';
+    if (axis === 'u') {
+      const sw = w / stripes;
+      for (let i = 0; i < stripes; i += 2) {
+        ctx.fillRect(uMin + i * sw, vMin, sw, h);
+      }
+    } else {
+      const sh = h / stripes;
+      for (let i = 0; i < stripes; i += 2) {
+        ctx.fillRect(uMin, vMin + i * sh, w, sh);
+      }
+    }
+
+    // Crisp outer field edge
+    ctx.strokeStyle = GROUND_PALETTE.inkOutline;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(uMin, vMin, w, h);
+
+    // Crisp white football pitch markings
+    const pad = 2.4;
+    const fU0 = uMin + pad;
+    const fU1 = uMax - pad;
+    const fV0 = vMin + pad;
+    const fV1 = vMax - pad;
+    const fW = fU1 - fU0;
+    const fH = fV1 - fV0;
+    const midU = (fU0 + fU1) * 0.5;
+    const midV = (fV0 + fV1) * 0.5;
+
+    ctx.strokeStyle = '#f8fafc';
+    ctx.fillStyle = '#f8fafc';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(fU0, fV0, fW, fH);
+
+    const circleR = Math.min(fW, fH) * 0.19;
+    ctx.beginPath();
+    if (axis === 'u') {
+      ctx.moveTo(midU, fV0);
+      ctx.lineTo(midU, fV1);
+    } else {
+      ctx.moveTo(fU0, midV);
+      ctx.lineTo(fU1, midV);
+    }
+    ctx.stroke();
+
+    // Center circle & center spot
+    ctx.beginPath();
+    ctx.arc(midU, midV, circleR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(midU, midV, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Penalty boxes & goal boxes on both ends
+    if (axis === 'u') {
+      const penD = fW * 0.17;
+      const penW = fH * 0.56;
+      const goalD = fW * 0.065;
+      const goalW = fH * 0.28;
+      ctx.strokeRect(fU0, midV - penW * 0.5, penD, penW);
+      ctx.strokeRect(fU1 - penD, midV - penW * 0.5, penD, penW);
+      ctx.strokeRect(fU0, midV - goalW * 0.5, goalD, goalW);
+      ctx.strokeRect(fU1 - goalD, midV - goalW * 0.5, goalD, goalW);
+    } else {
+      const penD = fH * 0.17;
+      const penW = fW * 0.56;
+      const goalD = fH * 0.065;
+      const goalW = fW * 0.28;
+      ctx.strokeRect(midU - penW * 0.5, fV0, penW, penD);
+      ctx.strokeRect(midU - penW * 0.5, fV1 - penD, penW, penD);
+      ctx.strokeRect(midU - goalW * 0.5, fV0, goalW, goalD);
+      ctx.strokeRect(midU - goalW * 0.5, fV1 - goalD, goalW, goalD);
+    }
+  } else {
+    // Basketball tartan court (terracotta surface + contrasting blue paint keys + white lines)
+    ctx.fillStyle = '#c85a3a';
+    ctx.fillRect(uMin, vMin, w, h);
+
+    ctx.strokeStyle = GROUND_PALETTE.inkOutline;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(uMin, vMin, w, h);
+
+    const pad = 2.2;
+    const cU0 = uMin + pad;
+    const cU1 = uMax - pad;
+    const cV0 = vMin + pad;
+    const cV1 = vMax - pad;
+    const cW = cU1 - cU0;
+    const cH = cV1 - cV0;
+    const midU = (cU0 + cU1) * 0.5;
+    const midV = (cV0 + cV1) * 0.5;
+
+    // Blue painted keys ("trumny") + center circle fill
+    ctx.fillStyle = '#2563eb';
+    const centerR = Math.min(cW, cH) * 0.17;
+    ctx.beginPath();
+    ctx.arc(midU, midV, centerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.15;
+
+    if (axis === 'u') {
+      const keyD = cW * 0.2;
+      const keyW = cH * 0.34;
+      const arcR = cH * 0.38;
+
+      ctx.fillRect(cU0, midV - keyW * 0.5, keyD, keyW);
+      ctx.fillRect(cU1 - keyD, midV - keyW * 0.5, keyD, keyW);
+
+      // Court boundary & halfway line
+      ctx.strokeRect(cU0, cV0, cW, cH);
+      ctx.beginPath();
+      ctx.moveTo(midU, cV0);
+      ctx.lineTo(midU, cV1);
+      ctx.stroke();
+
+      // Center circle
+      ctx.beginPath();
+      ctx.arc(midU, midV, centerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Keys & free-throw semicircles
+      ctx.strokeRect(cU0, midV - keyW * 0.5, keyD, keyW);
+      ctx.strokeRect(cU1 - keyD, midV - keyW * 0.5, keyD, keyW);
+      ctx.beginPath();
+      ctx.arc(cU0 + keyD, midV, keyW * 0.5, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cU1 - keyD, midV, keyW * 0.5, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+
+      // 3-point arcs
+      ctx.beginPath();
+      ctx.arc(cU0 + 3.2, midV, arcR, -Math.PI * 0.44, Math.PI * 0.44);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cU1 - 3.2, midV, arcR, Math.PI * 0.56, Math.PI * 1.44);
+      ctx.stroke();
+    } else {
+      const keyD = cH * 0.2;
+      const keyW = cW * 0.34;
+      const arcR = cW * 0.38;
+
+      ctx.fillRect(midU - keyW * 0.5, cV0, keyW, keyD);
+      ctx.fillRect(midU - keyW * 0.5, cV1 - keyD, keyW, keyD);
+
+      ctx.strokeRect(cU0, cV0, cW, cH);
+      ctx.beginPath();
+      ctx.moveTo(cU0, midV);
+      ctx.lineTo(cU1, midV);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(midU, midV, centerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeRect(midU - keyW * 0.5, cV0, keyW, keyD);
+      ctx.strokeRect(midU - keyW * 0.5, cV1 - keyD, keyW, keyD);
+      ctx.beginPath();
+      ctx.arc(midU, cV0 + keyD, keyW * 0.5, 0, Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(midU, cV1 - keyD, keyW * 0.5, Math.PI, Math.PI * 2);
+      ctx.stroke();
+
+      // 3-point arcs
+      ctx.beginPath();
+      ctx.arc(midU, cV0 + 3.2, arcR, Math.PI * 0.06, Math.PI * 0.94);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(midU, cV1 - 3.2, arcR, Math.PI * 1.06, Math.PI * 1.94);
+      ctx.stroke();
+    }
+  }
 
   ctx.restore();
 }

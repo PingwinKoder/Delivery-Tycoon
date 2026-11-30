@@ -1040,6 +1040,11 @@ const DYNAMIC_ORDER_TEXT_EN: Readonly<Record<string, string>> = {
   'Terminal Kurierski PKS': 'PKS Courier Terminal',
   'Biuro Nadawcze Dworzec': 'Station Dispatch Office',
 
+  // Schools
+  'Szkoła Podstawowa': 'Elementary School',
+  'Liceum Ogólnokształcące': 'High School',
+  'Liceum': 'High School',
+
   // Kiosk clients
   'Pawilon Usługowy Kropka': 'Dot Service Pavilion',
   'Kwiaciarnia i Upominki': 'Flowers & Gifts Shop',

@@ -10,7 +10,9 @@ export type BuildingType =
   | 'mechanik'
   | 'stacja_paliw'
   | 'quickbox'
-  | 'garaz';
+  | 'garaz'
+  | 'szkola_podstawowa'
+  | 'liceum';
 
 export interface BuildingPalette {
   roof: string;
@@ -155,6 +157,18 @@ export const BUILDING_TYPE_META: Record<BuildingType, BuildingTypeMeta> = {
     shortLabel: 'Garaż',
     description: 'Parterowy garaż przydomowy na osiedlu domów jednorodzinnych',
     badgeColor: '#64748b',
+  },
+  szkola_podstawowa: {
+    label: 'Szkoła Podstawowa',
+    shortLabel: 'Podstawówka',
+    description: 'Ceglany budynek szkoły podstawowej z boiskiem do piłki nożnej',
+    badgeColor: '#b45309',
+  },
+  liceum: {
+    label: 'Liceum Ogólnokształcące',
+    shortLabel: 'Liceum',
+    description: 'Dwupiętrowy budynek liceum z ogrodzonym boiskiem do koszykówki',
+    badgeColor: '#1d4ed8',
   },
 };
 

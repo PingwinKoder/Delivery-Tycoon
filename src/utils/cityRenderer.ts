@@ -6,6 +6,7 @@ import {
   PROCEDURAL_MARKET_SQUARE_LAYOUT,
   PROCEDURAL_PARK_LAYOUT,
   PROCEDURAL_PARKING_LOTS,
+  PROCEDURAL_SCHOOL_GROUNDS,
   PROCEDURAL_SERVICE_FACILITIES,
 } from './buildings';
 import {
@@ -79,6 +80,7 @@ import {
   drawRoundaboutDetails,
   drawRoundaboutGrassTufts,
   drawRoundaboutSidewalkJoints,
+  drawSchoolSportsGround,
   drawServiceFacilityGround,
   drawStaticGroundBuffer,
   drawStreetCurbDetails,
@@ -237,12 +239,15 @@ export function renderProceduralCity(
     drawParcelLockerSlot(ctx, slot);
   }
 
-  // 2d. City Park (q_2_2) & Market Square (q_1_6) stone walkways + residential garage driveways
+  // 2d. City Park (q_2_2), Market Square (q_1_6), school sports pitches & residential garage driveways
   if (PROCEDURAL_PARK_LAYOUT) {
     drawCityParkGround(ctx, PROCEDURAL_PARK_LAYOUT);
   }
   if (PROCEDURAL_MARKET_SQUARE_LAYOUT) {
     drawMarketSquareGround(ctx, PROCEDURAL_MARKET_SQUARE_LAYOUT);
+  }
+  for (const sg of PROCEDURAL_SCHOOL_GROUNDS) {
+    drawSchoolSportsGround(ctx, sg);
   }
   for (const dw of PROCEDURAL_GARAGE_DRIVEWAYS) {
     drawGarageDriveway(ctx, dw);

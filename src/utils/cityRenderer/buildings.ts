@@ -979,6 +979,14 @@ function drawBuilding3DVector(
     drawResidentialGarage3DVector(ctx, b, p, invScale);
     return;
   }
+  if (b.typ === 'szkola_podstawowa') {
+    drawElementarySchool3DVector(ctx, b, p, invScale);
+    return;
+  }
+  if (b.typ === 'liceum') {
+    drawHighSchool3DVector(ctx, b, p, invScale);
+    return;
+  }
 
   const palette = getBuildingPalette(b.typ, b.colorVariant);
 
@@ -1148,6 +1156,401 @@ function drawResidentialGarage3DVector(
   ctx.lineTo(p.tLeft.x, p.tLeft.y);
   ctx.closePath();
   ctx.stroke();
+}
+
+/**
+ * Draws the 1-story terracotta brick Elementary School (`typ: 'szkola_podstawowa'`)
+ * with cartoon-crisp outlines, 2 rows of bright mullioned school windows, cream stringcourse
+ * molding, mansard/hipped dark-burgundy roof, street-facing double entrance with steps, canopy,
+ * school clock, and roof flagpole.
+ */
+function drawElementarySchool3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  // 1. Main warm terracotta brick walls (Left: v0 = bLeft->bFront, Right: u1 = bFront->bRight)
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], '#c86446', '#1e293b', 1.1 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#a34a31', '#1e293b', 1.1 * invScale);
+
+  // Light stone foundation plinth
+  const plinthH = 4.2;
+  const plL = isoPtZ(u0, v0, plinthH);
+  const plF = isoPtZ(u1, v0, plinthH);
+  const plR = isoPtZ(u1, v1, plinthH);
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, plF, plL], '#cbd5e1', '#1e293b', 0.8 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, plR, plF], '#94a3b8', '#1e293b', 0.8 * invScale);
+
+  // Subtle horizontal brick course hints (clean, low-noise rhythm)
+  ctx.strokeStyle = 'rgba(82, 30, 18, 0.22)';
+  ctx.lineWidth = 0.65 * invScale;
+  ctx.beginPath();
+  for (const frac of [0.24, 0.38, 0.65, 0.8]) {
+    const z = h * frac;
+    const bL = isoPtZ(u0, v0, z);
+    const bF = isoPtZ(u1, v0, z);
+    const bR = isoPtZ(u1, v1, z);
+    ctx.moveTo(bL.x, bL.y);
+    ctx.lineTo(bF.x, bF.y);
+    ctx.lineTo(bR.x, bR.y);
+  }
+  ctx.stroke();
+
+  // Cream horizontal stringcourse molding separating ground floor & 1st floor
+  const beltZ0 = h * 0.49;
+  const beltZ1 = beltZ0 + 2.2;
+  const btL0 = isoPtZ(u0, v0, beltZ0);
+  const btF0 = isoPtZ(u1, v0, beltZ0);
+  const btR0 = isoPtZ(u1, v1, beltZ0);
+  const btL1 = isoPtZ(u0, v0, beltZ1);
+  const btF1 = isoPtZ(u1, v0, beltZ1);
+  const btR1 = isoPtZ(u1, v1, beltZ1);
+  drawIsoQuad(ctx, [btL0, btF0, btF1, btL1], '#f1e7d5', '#1e293b', 0.75 * invScale);
+  drawIsoQuad(ctx, [btF0, btR0, btR1, btF1], '#d9ccb5', '#1e293b', 0.75 * invScale);
+
+  // Determine which visible front face holds the main street-facing entrance
+  const entranceOnRight = b.streetSide === 'uMax';
+
+  // Helper to draw rows of bright mullioned school windows on either visible wall
+  const drawSchoolWindows = (isRightWall: boolean, skipCenterGround: boolean) => {
+    const cols = isRightWall ? 4 : 5;
+    const rows = [
+      { z0: plinthH + 2.6, z1: beltZ0 - 2.6 },
+      { z0: beltZ1 + 2.6, z1: h - 3.6 },
+    ];
+    for (let r = 0; r < rows.length; r++) {
+      const { z0, z1 } = rows[r];
+      for (let c = 0; c < cols; c++) {
+        if (skipCenterGround && r === 0 && Math.abs(c - (cols - 1) * 0.5) < 0.75) continue;
+        const f0 = 0.08 + (c / cols) * 0.84;
+        const f1 = f0 + (0.84 / cols) * 0.62;
+        const w0 = isRightWall
+          ? isoPtZ(u1, v0 + (v1 - v0) * f0, z0)
+          : isoPtZ(u0 + (u1 - u0) * f0, v0, z0);
+        const w1 = isRightWall
+          ? isoPtZ(u1, v0 + (v1 - v0) * f1, z0)
+          : isoPtZ(u0 + (u1 - u0) * f1, v0, z0);
+        const w2 = isRightWall
+          ? isoPtZ(u1, v0 + (v1 - v0) * f1, z1)
+          : isoPtZ(u0 + (u1 - u0) * f1, v0, z1);
+        const w3 = isRightWall
+          ? isoPtZ(u1, v0 + (v1 - v0) * f0, z1)
+          : isoPtZ(u0 + (u1 - u0) * f0, v0, z1);
+
+        drawIsoQuad(
+          ctx,
+          [w0, w1, w2, w3],
+          isRightWall ? '#93c5fd' : '#dbeafe',
+          '#1e293b',
+          0.8 * invScale
+        );
+
+        // Crisp white window cross-mullions (szprosy) + cream sill
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        const midBot = lerp2(w0, w1, 0.5);
+        const midTop = lerp2(w3, w2, 0.5);
+        const midLeft = lerp2(w0, w3, 0.52);
+        const midRight = lerp2(w1, w2, 0.52);
+        ctx.moveTo(midBot.x, midBot.y);
+        ctx.lineTo(midTop.x, midTop.y);
+        ctx.moveTo(midLeft.x, midLeft.y);
+        ctx.lineTo(midRight.x, midRight.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f1e7d5';
+        ctx.lineWidth = 1.1 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(w0.x, w0.y);
+        ctx.lineTo(w1.x, w1.y);
+        ctx.stroke();
+      }
+    }
+  };
+
+  drawSchoolWindows(false, !entranceOnRight);
+  drawSchoolWindows(true, entranceOnRight);
+
+  // 2. Main double entrance with steps, canopy, signboard & school clock on street-facing front wall
+  const drawEntrance = (onRight: boolean) => {
+    const f0 = 0.39;
+    const f1 = 0.61;
+    const doorZ0 = 1.6;
+    const doorZ1 = beltZ0 - 1.2;
+    const ptOnWall = (f: number, z: number, out = 0) =>
+      onRight
+        ? isoPtZ(u1 + out, v0 + (v1 - v0) * f, z)
+        : isoPtZ(u0 + (u1 - u0) * f, v0 - out, z);
+
+    // 2 stone entrance steps protruding outward
+    const st0 = ptOnWall(f0 - 0.03, 0, 0);
+    const st1 = ptOnWall(f1 + 0.03, 0, 0);
+    const st2 = ptOnWall(f1 + 0.03, 0, 3.2);
+    const st3 = ptOnWall(f0 - 0.03, 0, 3.2);
+    drawIsoQuad(ctx, [st0, st1, st2, st3], '#e2e8f0', '#1e293b', 0.85 * invScale);
+
+    // Double timber-and-glass school doors
+    const d0 = ptOnWall(f0, doorZ0, 0);
+    const d1 = ptOnWall(f1, doorZ0, 0);
+    const d2 = ptOnWall(f1, doorZ1, 0);
+    const d3 = ptOnWall(f0, doorZ1, 0);
+    drawIsoQuad(ctx, [d0, d1, d2, d3], '#334155', '#1e293b', 0.95 * invScale);
+
+    // Center door mullion
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 0.85 * invScale;
+    ctx.beginPath();
+    const dm0 = lerp2(d0, d1, 0.5);
+    const dm1 = lerp2(d3, d2, 0.5);
+    ctx.moveTo(dm0.x, dm0.y);
+    ctx.lineTo(dm1.x, dm1.y);
+    ctx.stroke();
+
+    // Protruding entrance canopy
+    const cn0 = ptOnWall(f0 - 0.04, doorZ1 + 0.6, 0);
+    const cn1 = ptOnWall(f1 + 0.04, doorZ1 + 0.6, 0);
+    const cn2 = ptOnWall(f1 + 0.04, doorZ1 - 0.6, 3.8);
+    const cn3 = ptOnWall(f0 - 0.04, doorZ1 - 0.6, 3.8);
+    drawIsoQuad(ctx, [cn0, cn1, cn2, cn3], '#475569', '#1e293b', 0.9 * invScale);
+
+    // Cream school plaque above the entrance + round school clock
+    const sg0 = ptOnWall(f0 - 0.02, beltZ0 + 0.3, 0.2);
+    const sg1 = ptOnWall(f1 + 0.02, beltZ0 + 0.3, 0.2);
+    const sg2 = ptOnWall(f1 + 0.02, beltZ1 + 1.8, 0.2);
+    const sg3 = ptOnWall(f0 - 0.02, beltZ1 + 1.8, 0.2);
+    drawIsoQuad(ctx, [sg0, sg1, sg2, sg3], '#fef3c7', '#1e293b', 0.8 * invScale);
+
+    const clockPt = ptOnWall(0.5, h - 1.5, 0.4);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.9 * invScale;
+    ctx.beginPath();
+    ctx.arc(clockPt.x, clockPt.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(clockPt.x, clockPt.y);
+    ctx.lineTo(clockPt.x, clockPt.y - 1.5);
+    ctx.moveTo(clockPt.x, clockPt.y);
+    ctx.lineTo(clockPt.x + 1.2, clockPt.y + 0.4);
+    ctx.stroke();
+  };
+
+  drawEntrance(entranceOnRight);
+
+  // 3. Mansard / hipped dark burgundy-graphite roof with bright cornice trim
+  const ov = 1.2;
+  const eBack = isoPtZ(u0 - ov, v1 + ov, h);
+  const eRight = isoPtZ(u1 + ov, v1 + ov, h);
+  const eFront = isoPtZ(u1 + ov, v0 - ov, h);
+  const eLeft = isoPtZ(u0 - ov, v0 - ov, h);
+
+  const insetU = (u1 - u0) * 0.22;
+  const insetV = (v1 - v0) * 0.22;
+  const peakH = h + 11;
+  const kBack = isoPtZ(u0 + insetU, v1 - insetV, peakH);
+  const kRight = isoPtZ(u1 - insetU, v1 - insetV, peakH);
+  const kFront = isoPtZ(u1 - insetU, v0 + insetV, peakH);
+  const kLeft = isoPtZ(u0 + insetU, v0 + insetV, peakH);
+
+  // Cream roof cornice band
+  drawIsoQuad(ctx, [eBack, eRight, eFront, eLeft], '#e7decb', '#1e293b', 1.0 * invScale);
+  // Sloped mansard roof facets
+  drawIsoQuad(ctx, [eBack, eRight, kRight, kBack], '#4a2128', '#1e293b', 0.9 * invScale);
+  drawIsoQuad(ctx, [eBack, eLeft, kLeft, kBack], '#5a2b33', '#1e293b', 0.9 * invScale);
+  drawIsoQuad(ctx, [eLeft, eFront, kFront, kLeft], '#6e353e', '#1e293b', 0.95 * invScale);
+  drawIsoQuad(ctx, [eFront, eRight, kRight, kFront], '#52262d', '#1e293b', 0.95 * invScale);
+  // Flat crown ridge deck
+  drawIsoQuad(ctx, [kBack, kRight, kFront, kLeft], '#7c3f49', '#1e293b', 0.95 * invScale);
+
+  // 4. Roof flagpole with crisp white-red pennant
+  const poleBase = isoPtZ((u0 + u1) * 0.5, (v0 + v1) * 0.5, peakH);
+  const poleTop = { x: poleBase.x, y: poleBase.y - 12 };
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.2 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(poleBase.x, poleBase.y);
+  ctx.lineTo(poleTop.x, poleTop.y);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(poleTop.x, poleTop.y, 7.5, 2.3);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(poleTop.x, poleTop.y + 2.3, 7.5, 2.3);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.7 * invScale;
+  ctx.strokeRect(poleTop.x, poleTop.y, 7.5, 4.6);
+}
+
+/**
+ * Draws the 2-story modern-classic High School (`typ: 'liceum'`) with 3 window floors,
+ * warm cream-sandstone facade, dark stone plinth, contrasting navy entrance/stairwell risalit,
+ * glazed main entrance with canopy & steps, and flat roof with attic parapet & skylights.
+ */
+function drawHighSchool3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  // 1. Main cream-sandstone walls
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], '#ede5d6', '#1e293b', 1.1 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#d2c7b4', '#1e293b', 1.1 * invScale);
+
+  // Contrasting dark stone ground plinth
+  const plinthH = 5.5;
+  const plL = isoPtZ(u0, v0, plinthH);
+  const plF = isoPtZ(u1, v0, plinthH);
+  const plR = isoPtZ(u1, v1, plinthH);
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, plF, plL], '#475569', '#1e293b', 0.85 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, plR, plF], '#334155', '#1e293b', 0.85 * invScale);
+
+  // Subtle floor divider bands (3 stories: ground + 2 upper floors)
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.22)';
+  ctx.lineWidth = 0.85 * invScale;
+  ctx.beginPath();
+  for (const frac of [0.35, 0.67]) {
+    const z = h * frac;
+    const fL = isoPtZ(u0, v0, z);
+    const fF = isoPtZ(u1, v0, z);
+    const fR = isoPtZ(u1, v1, z);
+    ctx.moveTo(fL.x, fL.y);
+    ctx.lineTo(fF.x, fF.y);
+    ctx.lineTo(fR.x, fR.y);
+  }
+  ctx.stroke();
+
+  // Contrasting vertical dark-navy entrance & stairwell risalit centered on the front wall (v0)
+  const risU0 = u0 + (u1 - u0) * 0.36;
+  const risU1 = u0 + (u1 - u0) * 0.64;
+  const rs0 = isoPtZ(risU0, v0, 0);
+  const rs1 = isoPtZ(risU1, v0, 0);
+  const rs2 = isoPtZ(risU1, v0, h);
+  const rs3 = isoPtZ(risU0, v0, h);
+  drawIsoQuad(ctx, [rs0, rs1, rs2, rs3], '#1e3a5f', '#1e293b', 1.0 * invScale);
+
+  // Tall vertical glazed stairwell panels on upper floors of the navy risalit
+  for (const [f0, f1] of [
+    [0.14, 0.44],
+    [0.56, 0.86],
+  ] as const) {
+    const gu0 = risU0 + (risU1 - risU0) * f0;
+    const gu1 = risU0 + (risU1 - risU0) * f1;
+    const g0 = isoPtZ(gu0, v0, h * 0.38);
+    const g1 = isoPtZ(gu1, v0, h * 0.38);
+    const g2 = isoPtZ(gu1, v0, h - 5.0);
+    const g3 = isoPtZ(gu0, v0, h - 5.0);
+    drawIsoQuad(ctx, [g0, g1, g2, g3], '#7dd3fc', '#0f172a', 0.8 * invScale);
+  }
+
+  // 2. 3 rows of clean classroom windows on left wings and right side wall
+  const floorBands: ReadonlyArray<[number, number]> = [
+    [plinthH + 2.6, h * 0.35 - 2.4],
+    [h * 0.35 + 2.8, h * 0.67 - 2.4],
+    [h * 0.67 + 2.8, h - 4.4],
+  ];
+
+  // Left wall (v0): 2 classroom window bays on left wing, 2 on right wing
+  const wingCols = [0.06, 0.2, 0.69, 0.83];
+  for (const [z0, z1] of floorBands) {
+    for (const f0 of wingCols) {
+      const f1 = f0 + 0.11;
+      const w0 = isoPtZ(u0 + (u1 - u0) * f0, v0, z0);
+      const w1 = isoPtZ(u0 + (u1 - u0) * f1, v0, z0);
+      const w2 = isoPtZ(u0 + (u1 - u0) * f1, v0, z1);
+      const w3 = isoPtZ(u0 + (u1 - u0) * f0, v0, z1);
+      drawIsoQuad(ctx, [w0, w1, w2, w3], '#bae6fd', '#1e293b', 0.8 * invScale);
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      const m0 = lerp2(w0, w1, 0.5);
+      const m1 = lerp2(w3, w2, 0.5);
+      ctx.moveTo(m0.x, m0.y);
+      ctx.lineTo(m1.x, m1.y);
+      ctx.stroke();
+    }
+  }
+
+  // Right wall (u1): 4 classroom window bays × 3 floors
+  for (const [z0, z1] of floorBands) {
+    for (let c = 0; c < 4; c++) {
+      const f0 = 0.08 + c * 0.22;
+      const f1 = f0 + 0.15;
+      const w0 = isoPtZ(u1, v0 + (v1 - v0) * f0, z0);
+      const w1 = isoPtZ(u1, v0 + (v1 - v0) * f1, z0);
+      const w2 = isoPtZ(u1, v0 + (v1 - v0) * f1, z1);
+      const w3 = isoPtZ(u1, v0 + (v1 - v0) * f0, z1);
+      drawIsoQuad(ctx, [w0, w1, w2, w3], '#7dd3fc', '#1e293b', 0.8 * invScale);
+    }
+  }
+
+  // 3. Wide glazed main entrance, concrete steps, modern dark canopy & nameplate on v0
+  const st0 = isoPtZ(risU0 - 1.2, v0, 0);
+  const st1 = isoPtZ(risU1 + 1.2, v0, 0);
+  const st2 = isoPtZ(risU1 + 1.2, v0 - 3.8, 0);
+  const st3 = isoPtZ(risU0 - 1.2, v0 - 3.8, 0);
+  drawIsoQuad(ctx, [st0, st1, st2, st3], '#cbd5e1', '#1e293b', 0.85 * invScale);
+
+  const entZ0 = 1.8;
+  const entZ1 = h * 0.31;
+  const e0 = isoPtZ(risU0 + 1.8, v0, entZ0);
+  const e1 = isoPtZ(risU1 - 1.8, v0, entZ0);
+  const e2 = isoPtZ(risU1 - 1.8, v0, entZ1);
+  const e3 = isoPtZ(risU0 + 1.8, v0, entZ1);
+  drawIsoQuad(ctx, [e0, e1, e2, e3], '#38bdf8', '#0f172a', 0.95 * invScale);
+
+  // Modern cantilevered dark-slate entrance canopy
+  const cp0 = isoPtZ(risU0 - 1.0, v0, entZ1 + 0.8);
+  const cp1 = isoPtZ(risU1 + 1.0, v0, entZ1 + 0.8);
+  const cp2 = isoPtZ(risU1 + 1.0, v0 - 4.4, entZ1 + 0.4);
+  const cp3 = isoPtZ(risU0 - 1.0, v0 - 4.4, entZ1 + 0.4);
+  drawIsoQuad(ctx, [cp0, cp1, cp2, cp3], '#334155', '#0f172a', 0.95 * invScale);
+
+  // School nameplate banner above canopy
+  const plq0 = isoPtZ(risU0 + 0.8, v0 - 0.3, entZ1 + 1.5);
+  const plq1 = isoPtZ(risU1 - 0.8, v0 - 0.3, entZ1 + 1.5);
+  const plq2 = isoPtZ(risU1 - 0.8, v0 - 0.3, entZ1 + 4.4);
+  const plq3 = isoPtZ(risU0 + 0.8, v0 - 0.3, entZ1 + 4.4);
+  drawIsoQuad(ctx, [plq0, plq1, plq2, plq3], '#f8fafc', '#0f172a', 0.8 * invScale);
+
+  // 4. Flat roof with light parapet attic trim & 2 roof skylights
+  drawIsoQuad(ctx, [p.tBack, p.tRight, p.tFront, p.tLeft], '#e2ddd2', '#1e293b', 1.15 * invScale);
+  const rPad = 3.0;
+  const rdB = isoPtZ(u0 + rPad, v1 - rPad, h);
+  const rdR = isoPtZ(u1 - rPad, v1 - rPad, h);
+  const rdF = isoPtZ(u1 - rPad, v0 + rPad, h);
+  const rdL = isoPtZ(u0 + rPad, v0 + rPad, h);
+  drawIsoQuad(ctx, [rdB, rdR, rdF, rdL], '#64748b', '#1e293b', 0.9 * invScale);
+
+  // 2 bright isometric glass skylights on roof deck
+  const skyMidV = (v0 + v1) * 0.5;
+  for (const frac of [0.28, 0.72]) {
+    const su = u0 + (u1 - u0) * frac;
+    const skB = isoPtZ(su - 5, skyMidV + 4, h + 2.8);
+    const skR = isoPtZ(su + 5, skyMidV + 4, h + 2.8);
+    const skF = isoPtZ(su + 5, skyMidV - 4, h + 2.8);
+    const skL = isoPtZ(su - 5, skyMidV - 4, h + 2.8);
+    const sbL = isoPtZ(su - 5, skyMidV - 4, h);
+    const sbF = isoPtZ(su + 5, skyMidV - 4, h);
+    const sbR = isoPtZ(su + 5, skyMidV + 4, h);
+    drawIsoQuad(ctx, [sbL, sbF, skF, skL], '#334155', '#1e293b', 0.75 * invScale);
+    drawIsoQuad(ctx, [sbF, sbR, skR, skF], '#1e293b', '#0f172a', 0.75 * invScale);
+    drawIsoQuad(ctx, [skB, skR, skF, skL], '#bae6fd', '#1e293b', 0.85 * invScale);
+  }
 }
 
 const DECIDUOUS_TREE_PALETTES = [
@@ -2031,6 +2434,223 @@ function drawUrbanProp3D(
     return;
   }
 
+  if (prop.propKind === 'footballGoal') {
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const h = prop.height;
+
+    ctx.save();
+    // 4 base corners + 4 top corners (slightly sloped back net depth)
+    const pBack0 = isoPtZ(u0, v1, 0);
+    const pRight0 = isoPtZ(u1, v1, 0);
+    const pFront0 = isoPtZ(u1, v0, 0);
+    const pLeft0 = isoPtZ(u0, v0, 0);
+    const pBackT = isoPtZ(u0, v1, h);
+    const pRightT = isoPtZ(u1, v1, h);
+    const pFrontT = isoPtZ(u1, v0, h);
+    const pLeftT = isoPtZ(u0, v0, h);
+
+    // Translucent white goal net back & side panels
+    const netFill = 'rgba(248, 250, 252, 0.45)';
+    const netStroke = 'rgba(226, 232, 240, 0.72)';
+    if (prop.axis === 'u') {
+      // Goal mouth faces +u (facingSign=1 -> u1 is front mouth) or -u (facingSign=-1 -> u0 is front mouth)
+      const backA0 = prop.facingSign === 1 ? pLeft0 : pFront0;
+      const backB0 = prop.facingSign === 1 ? pBack0 : pRight0;
+      const backAT = prop.facingSign === 1 ? pLeftT : pFrontT;
+      const backBT = prop.facingSign === 1 ? pBackT : pRightT;
+      const mouthA0 = prop.facingSign === 1 ? pFront0 : pLeft0;
+      const mouthB0 = prop.facingSign === 1 ? pRight0 : pBack0;
+      const mouthAT = prop.facingSign === 1 ? pFrontT : pLeftT;
+      const mouthBT = prop.facingSign === 1 ? pRightT : pBackT;
+
+      drawIsoQuad(ctx, [backA0, backB0, backBT, backAT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backA0, mouthA0, mouthAT, backAT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backB0, mouthB0, mouthBT, backBT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backAT, backBT, mouthBT, mouthAT], 'rgba(248, 250, 252, 0.35)', netStroke, 0.7 * invScale);
+
+      // Crisp white steel goalposts + crossbar with dark outline
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(mouthA0.x, mouthA0.y);
+      ctx.lineTo(mouthAT.x, mouthAT.y);
+      ctx.lineTo(mouthBT.x, mouthBT.y);
+      ctx.lineTo(mouthB0.x, mouthB0.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.5 * invScale;
+      ctx.stroke();
+    } else {
+      // Goal mouth faces +v (facingSign=1 -> v1 is front mouth) or -v (facingSign=-1 -> v0 is front mouth)
+      const backA0 = prop.facingSign === 1 ? pLeft0 : pBack0;
+      const backB0 = prop.facingSign === 1 ? pFront0 : pRight0;
+      const backAT = prop.facingSign === 1 ? pLeftT : pBackT;
+      const backBT = prop.facingSign === 1 ? pFrontT : pRightT;
+      const mouthA0 = prop.facingSign === 1 ? pBack0 : pLeft0;
+      const mouthB0 = prop.facingSign === 1 ? pRight0 : pFront0;
+      const mouthAT = prop.facingSign === 1 ? pBackT : pLeftT;
+      const mouthBT = prop.facingSign === 1 ? pRightT : pFrontT;
+
+      drawIsoQuad(ctx, [backA0, backB0, backBT, backAT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backA0, mouthA0, mouthAT, backAT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backB0, mouthB0, mouthBT, backBT], netFill, netStroke, 0.7 * invScale);
+      drawIsoQuad(ctx, [backAT, backBT, mouthBT, mouthAT], 'rgba(248, 250, 252, 0.35)', netStroke, 0.7 * invScale);
+
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(mouthA0.x, mouthA0.y);
+      ctx.lineTo(mouthAT.x, mouthAT.y);
+      ctx.lineTo(mouthBT.x, mouthBT.y);
+      ctx.lineTo(mouthB0.x, mouthB0.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.5 * invScale;
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'basketballHoop') {
+    const h = prop.height;
+    const base = isoToCanvas(prop.u, prop.v);
+    const armLen = 3.2;
+    const armU = prop.axis === 'u' ? prop.u + prop.facingSign * armLen : prop.u;
+    const armV = prop.axis === 'v' ? prop.v + prop.facingSign * armLen : prop.v;
+    const poleTop = isoPtZ(prop.u, prop.v, h);
+    const armEnd = isoPtZ(armU, armV, h - 0.5);
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(base.x + 4, base.y - 1, 5.5, 2.2, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark steel stanchion pole & angled support arm
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.4 * invScale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(poleTop.x, poleTop.y);
+    ctx.lineTo(armEnd.x, armEnd.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.2 * invScale;
+    ctx.stroke();
+
+    // White backboard with red shooter's square
+    const boardHalfW = 3.8;
+    const bU0 = prop.axis === 'u' ? armU : armU - boardHalfW;
+    const bU1 = prop.axis === 'u' ? armU : armU + boardHalfW;
+    const bV0 = prop.axis === 'v' ? armV : armV - boardHalfW;
+    const bV1 = prop.axis === 'v' ? armV : armV + boardHalfW;
+    const bb0 = isoPtZ(bU0, bV0, h - 3.0);
+    const bb1 = isoPtZ(bU1, bV1, h - 3.0);
+    const bb2 = isoPtZ(bU1, bV1, h + 2.8);
+    const bb3 = isoPtZ(bU0, bV0, h + 2.8);
+    drawIsoQuad(ctx, [bb0, bb1, bb2, bb3], '#f8fafc', '#1e293b', 0.9 * invScale);
+
+    // Red inner rectangle on backboard
+    const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+      x: a.x + (c.x - a.x) * t,
+      y: a.y + (c.y - a.y) * t,
+    });
+    const r0 = lerp2(lerp2(bb0, bb1, 0.28), lerp2(bb3, bb2, 0.28), 0.16);
+    const r1 = lerp2(lerp2(bb0, bb1, 0.72), lerp2(bb3, bb2, 0.72), 0.16);
+    const r2 = lerp2(lerp2(bb0, bb1, 0.72), lerp2(bb3, bb2, 0.72), 0.62);
+    const r3 = lerp2(lerp2(bb0, bb1, 0.28), lerp2(bb3, bb2, 0.28), 0.62);
+    drawIsoQuad(ctx, [r0, r1, r2, r3], undefined, '#ef4444', 0.85 * invScale);
+
+    // Orange hoop rim + hanging white net
+    const rimU = prop.axis === 'u' ? armU + prop.facingSign * 1.4 : armU;
+    const rimV = prop.axis === 'v' ? armV + prop.facingSign * 1.4 : armV;
+    const rimPt = isoPtZ(rimU, rimV, h - 2.1);
+
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.9)';
+    ctx.lineWidth = 0.6 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(rimPt.x - 1.9, rimPt.y);
+    ctx.lineTo(rimPt.x + 1.9, rimPt.y);
+    ctx.lineTo(rimPt.x + 1.1, rimPt.y + 3.2);
+    ctx.lineTo(rimPt.x - 1.1, rimPt.y + 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 1.4 * invScale;
+    ctx.beginPath();
+    ctx.ellipse(rimPt.x, rimPt.y, 2.2, 1.0, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'sportsMeshFenceSegment') {
+    const p1 = isoToCanvas(prop.u1, prop.v1);
+    const p2 = isoToCanvas(prop.u2, prop.v2);
+    const h = prop.height;
+
+    ctx.save();
+    // Subtle translucent chain-link / ball-stop mesh fill
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.lineTo(p2.x, p2.y - h);
+    ctx.lineTo(p1.x, p1.y - h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fine diagonal wire mesh lines
+    const len = Math.hypot(prop.u2 - prop.u1, prop.v2 - prop.v1);
+    const meshCols = Math.max(3, Math.round(len / 3.5));
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.62)';
+    ctx.lineWidth = 0.55 * invScale;
+    ctx.beginPath();
+    for (let i = 1; i < meshCols; i++) {
+      const f = i / meshCols;
+      const mx = p1.x + (p2.x - p1.x) * f;
+      const my = p1.y + (p2.y - p1.y) * f;
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx, my - h);
+    }
+    for (let r = 1; r <= 3; r++) {
+      const zh = (h * r) / 4;
+      ctx.moveTo(p1.x, p1.y - zh);
+      ctx.lineTo(p2.x, p2.y - zh);
+    }
+    ctx.stroke();
+
+    // Dark steel top crossbar, bottom curb rail & upright end posts
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.45 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y - h);
+    ctx.lineTo(p2.x, p2.y - h);
+    ctx.moveTo(p1.x, p1.y - 1.0);
+    ctx.lineTo(p2.x, p2.y - 1.0);
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p1.x, p1.y - h - 1.0);
+    ctx.moveTo(p2.x, p2.y);
+    ctx.lineTo(p2.x, p2.y - h - 1.0);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   // Park street lamp
   const c = isoToCanvas(prop.u, prop.v);
   const h = prop.height;
@@ -2172,7 +2792,7 @@ function bakeAtlasJobs(
 }
 
 function getUrbanPropAnchor(prop: UrbanProp3D): { x: number; y: number } {
-  if (prop.propKind === 'parkFenceSegment') {
+  if (prop.propKind === 'parkFenceSegment' || prop.propKind === 'sportsMeshFenceSegment') {
     return isoToCanvas((prop.u1 + prop.u2) * 0.5, (prop.v1 + prop.v2) * 0.5);
   }
   return isoToCanvas(prop.u, prop.v);
@@ -2186,6 +2806,8 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `post:${prop.isGatePost ? 1 : 0}:${Math.round(prop.height)}`;
     case 'parkFenceSegment':
       return `seg:${prop.axis}:${Math.round(Math.abs(prop.u2 - prop.u1) + Math.abs(prop.v2 - prop.v1))}:${Math.round(prop.height)}`;
+    case 'sportsMeshFenceSegment':
+      return `mesh:${prop.axis}:${Math.round(Math.abs(prop.u2 - prop.u1) + Math.abs(prop.v2 - prop.v1))}:${Math.round(prop.height)}`;
     case 'lamp':
       return `lamp:${Math.round(prop.height)}`;
     case 'bench':
@@ -2196,6 +2818,10 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `stall:${prop.axis}:${prop.variant}`;
     case 'foodBooth':
       return `booth:${prop.boothType}`;
+    case 'footballGoal':
+      return `goal:${prop.axis}:${prop.facingSign}`;
+    case 'basketballHoop':
+      return `hoop:${prop.axis}:${prop.facingSign}`;
   }
 }
 
@@ -2218,7 +2844,7 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + 22);
     minY = Math.min(minY, anchor.y - prop.height - 14);
     maxY = Math.max(maxY, anchor.y + 8);
-  } else if (prop.propKind === 'parkFenceSegment') {
+  } else if (prop.propKind === 'parkFenceSegment' || prop.propKind === 'sportsMeshFenceSegment') {
     const p1 = isoToCanvas(prop.u1, prop.v1);
     const p2 = isoToCanvas(prop.u2, prop.v2);
     minX = Math.min(minX, p1.x, p2.x) - 4;
@@ -2230,6 +2856,16 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + 24);
     minY = Math.min(minY, anchor.y - prop.height - 20);
     maxY = Math.max(maxY, anchor.y + 16);
+  } else if (prop.propKind === 'footballGoal') {
+    minX = Math.min(minX, anchor.x - 18);
+    maxX = Math.max(maxX, anchor.x + 18);
+    minY = Math.min(minY, anchor.y - prop.height - 12);
+    maxY = Math.max(maxY, anchor.y + 12);
+  } else if (prop.propKind === 'basketballHoop') {
+    minX = Math.min(minX, anchor.x - 16);
+    maxX = Math.max(maxX, anchor.x + 16);
+    minY = Math.min(minY, anchor.y - prop.height - 10);
+    maxY = Math.max(maxY, anchor.y + 8);
   }
 
   minX = Math.floor(minX);
@@ -2304,11 +2940,15 @@ export function buildSceneSpriteAtlas(
       const archetypeKey = getBuildingSpriteArchetypeKey(entry.item.building);
       if (!buildingArchetypeToSlot.has(archetypeKey)) {
         const slotId = `b:${buildingArchetypeToSlot.size}`;
+        const extraPad =
+          entry.item.building.typ === 'szkola_podstawowa' || entry.item.building.typ === 'liceum'
+            ? BUILDING_SPRITE_PAD + 20
+            : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,
           entry.item.anchorY,
-          BUILDING_SPRITE_PAD
+          extraPad
         );
         buildingArchetypeToSlot.set(archetypeKey, { slotId, bounds });
         jobs.push({ kind: 'building', slotId, item: entry.item, bounds, scale });
