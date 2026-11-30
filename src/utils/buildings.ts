@@ -3450,9 +3450,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           continue;
         }
 
-        // Extend into a contiguous wall-to-wall garage row (up to 4 bays) within the quarter house cap
+        // Extend into a contiguous wall-to-wall garage row (up to 5 bays) within the quarter house cap
         const rowBoxes = [firstBox];
-        while (rowBoxes.length < 4 && placedInQuarter + rowBoxes.length < housesInQuarter) {
+        while (rowBoxes.length < 5 && placedInQuarter + rowBoxes.length < housesInQuarter) {
           const nextPos = pos + rowBoxes.length * GARAGE_BAY_WIDTH;
           if (nextPos + GARAGE_BAY_WIDTH > strip.spanMax) break;
           const nextBox = makeGarageBayBox(strip, nextPos);
@@ -4059,7 +4059,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
-  // 9. Kameralny ryneczek miejski w kwartale q_1_6 (plac targowy, stragany, budki z lodami/hot-dogami, ławki, latarnie, zieleń)
+  // 9. Rozbudowany ryneczek miejski w kwartale q_1_6 (plac targowy, ~25–32 stragany, 4 budki z lodami/hot-dogami, ławki, latarnie, zieleń)
   const marketQuarter = CITY_QUARTERS.find((q) => q.id === 'q_1_6');
   if (marketQuarter) {
     const mqU0 = marketQuarter.uMin;
@@ -4070,8 +4070,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const mqH = mqV1 - mqV0;
     const centerU = (mqU0 + mqU1) * 0.5;
     const centerV = (mqV0 + mqV1) * 0.5;
-    const plazaInsetU = Math.min(34, mqW * 0.22);
-    const plazaInsetV = Math.min(34, mqH * 0.22);
+    const plazaInsetU = Math.min(18, mqW * 0.14);
+    const plazaInsetV = Math.min(18, mqH * 0.14);
     const plazaUMin = round1(mqU0 + plazaInsetU);
     const plazaUMax = round1(mqU1 - plazaInsetU);
     const plazaVMin = round1(mqV0 + plazaInsetV);
@@ -4092,17 +4092,24 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       pathWidth,
     };
 
+    let marketSeed = 407319;
+    const nextMarketRand = () => {
+      marketSeed = (marketSeed * 1664525 + 1013904223) >>> 0;
+      return marketSeed / 4294967296;
+    };
+
     const placedMarketBoxes: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [];
     const isMarketSpotClear = (
       box: { uMin: number; uMax: number; vMin: number; vMax: number },
-      obstaclePad = 8
+      obstaclePad = 5,
+      selfPad = 3.5
     ): boolean => {
       if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 24)) return false;
       if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
       if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 12)) return false;
       if (raw.some((b) => rectsOverlap(b, box, obstaclePad))) return false;
       if (parcelLockerSlots.some((s) => rectsOverlap(s, box, obstaclePad))) return false;
-      if (placedMarketBoxes.some((mb) => rectsOverlap(mb, box, 3))) return false;
+      if (placedMarketBoxes.some((mb) => rectsOverlap(mb, box, selfPad))) return false;
       return true;
     };
 
@@ -4161,105 +4168,155 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       };
     };
 
-    // 9a. 2 parallel rows of market stalls (8–10 stalls) along the central plaza promenade
-    const stallRowOffsetsV = [centerV - 14, centerV + 14];
-    const stallStepU = 18;
-    const stallStartU = Math.max(plazaUMin + 12, centerU - 36);
-    const stallEndU = Math.min(plazaUMax - 12, centerU + 36);
+    // 9a. 4 food booths (2 ice cream + 2 hot-dog) placed FIRST in the fully visible lower/central zones of q_1_6
+    //     (along al. Północna uMax, al. Przemysłowa vMin, and around the central walkway junction)
+    const boothCandidates: Array<{ u: number; v: number; type: 'ice_cream' | 'hot_dog' }> = [
+      { u: centerU + 22, v: plazaVMin + 14, type: 'ice_cream' },
+      { u: plazaUMax - 16, v: centerV - 22, type: 'hot_dog' },
+      { u: centerU - 22, v: plazaVMin + 14, type: 'hot_dog' },
+      { u: plazaUMax - 16, v: centerV + 22, type: 'ice_cream' },
+      { u: centerU + 18, v: centerV - 18, type: 'ice_cream' },
+      { u: centerU + 18, v: centerV + 18, type: 'hot_dog' },
+      { u: centerU - 18, v: centerV - 18, type: 'hot_dog' },
+      { u: plazaUMax - 22, v: plazaVMin + 18, type: 'ice_cream' },
+      { u: plazaUMax - 16, v: plazaVMin + 42, type: 'hot_dog' },
+      { u: centerU + 46, v: plazaVMin + 16, type: 'ice_cream' },
+      { u: centerU - 42, v: plazaVMin + 16, type: 'hot_dog' },
+      { u: plazaUMax - 16, v: plazaVMax - 24, type: 'ice_cream' },
+    ];
+    const placedBoothCenters: Array<{ u: number; v: number }> = [];
+    let iceCreamPlaced = 0;
+    let hotDogPlaced = 0;
+    for (const bc of boothCandidates) {
+      if (iceCreamPlaced >= 2 && hotDogPlaced >= 2) break;
+      if (bc.type === 'ice_cream' && iceCreamPlaced >= 2) continue;
+      if (bc.type === 'hot_dog' && hotDogPlaced >= 2) continue;
+      if (bc.u - 7.5 < plazaUMin + 2 || bc.u + 7.5 > plazaUMax - 2) continue;
+      if (bc.v - 5.5 < plazaVMin + 2 || bc.v + 5.5 > plazaVMax - 2) continue;
+      if (placedBoothCenters.some((p) => Math.hypot(p.u - bc.u, p.v - bc.v) < 26)) continue;
+
+      const box = { uMin: bc.u - 7.5, uMax: bc.u + 7.5, vMin: bc.v - 5.5, vMax: bc.v + 5.5 };
+      if (!isMarketSpotClear(box, 5, 4)) continue;
+      placedMarketBoxes.push(box);
+      placedBoothCenters.push({ u: bc.u, v: bc.v });
+      urbanProps.push(makeFoodBoothProp(bc.u, bc.v, bc.type));
+      if (bc.type === 'ice_cream') iceCreamPlaced++;
+      else hotDogPlaced++;
+    }
+
+    // 9b. 25–32 loosely arranged market stalls across 4 distinct plaza quadrants with mixed 'u'/'v' orientations
+    const stallStepU = 20;
+    const stallStepV = 20;
     let stallCount = 0;
-    for (let rIdx = 0; rIdx < stallRowOffsetsV.length; rIdx++) {
-      const sv = stallRowOffsetsV[rIdx];
-      if (sv - 6 < plazaVMin || sv + 6 > plazaVMax) continue;
-      for (let su = stallStartU; su <= stallEndU && stallCount < 10; su += stallStepU) {
-        // Leave central cross-walkway clear
-        if (Math.abs(su - centerU) < 9) continue;
-        const box = { uMin: su - 6.5, uMax: su + 6.5, vMin: sv - 4, vMax: sv + 4 };
-        if (!isMarketSpotClear(box, 8)) continue;
+    const maxStalls = 30;
+    for (let suBase = plazaUMin + 12; suBase <= plazaUMax - 12 && stallCount < maxStalls; suBase += stallStepU) {
+      for (let svBase = plazaVMin + 12; svBase <= plazaVMax - 12 && stallCount < maxStalls; svBase += stallStepV) {
+        // Keep central cross-walkways and central meeting junction wide and unobstructed
+        if (Math.abs(suBase - centerU) < 11 || Math.abs(svBase - centerV) < 11) continue;
+
+        const su = suBase + (nextMarketRand() - 0.5) * 3.0;
+        const sv = svBase + (nextMarketRand() - 0.5) * 3.0;
+        // Alternate stall orientation across opposite plaza quadrants for lively bazaar lanes
+        const inUpperRightOrLowerLeft = (su > centerU) !== (sv > centerV);
+        const axis: 'u' | 'v' = inUpperRightOrLowerLeft ? 'v' : 'u';
+        const halfU = (axis === 'u' ? 13 : 8) * 0.5;
+        const halfV = (axis === 'u' ? 8 : 13) * 0.5;
+
+        if (su - halfU < plazaUMin + 2 || su + halfU > plazaUMax - 2) continue;
+        if (sv - halfV < plazaVMin + 2 || sv + halfV > plazaVMax - 2) continue;
+        // Occasional natural breathing pocket (~10%)
+        if (nextMarketRand() < 0.1) continue;
+
+        const box = { uMin: su - halfU, uMax: su + halfU, vMin: sv - halfV, vMax: sv + halfV };
+        if (!isMarketSpotClear(box, 5, 4.5)) continue;
         placedMarketBoxes.push(box);
-        urbanProps.push(makeMarketStallProp(su, sv, 'u', (stallCount + rIdx) % 4));
+        urbanProps.push(makeMarketStallProp(su, sv, axis, (stallCount + Math.floor(nextMarketRand() * 4)) % 4));
         stallCount++;
       }
     }
 
-    // 9b. 2–3 food booths (ice cream & hot-dog) near the main plaza entrances
-    const boothCandidates: Array<{ u: number; v: number; type: 'ice_cream' | 'hot_dog' }> = [
-      { u: plazaUMin + 14, v: plazaVMin + 12, type: 'ice_cream' },
-      { u: plazaUMax - 14, v: plazaVMin + 12, type: 'hot_dog' },
-      { u: plazaUMin + 14, v: plazaVMax - 12, type: 'hot_dog' },
-    ];
-    for (const bc of boothCandidates) {
-      const box = { uMin: bc.u - 7.5, uMax: bc.u + 7.5, vMin: bc.v - 5.5, vMax: bc.v + 5.5 };
-      if (!isMarketSpotClear(box, 8)) continue;
-      placedMarketBoxes.push(box);
-      urbanProps.push(makeFoodBoothProp(bc.u, bc.v, bc.type));
-    }
-
-    // 9c. 4 lamps at the 4 corners of the central plaza
+    // 9c. Up to 6 street lamps at plaza corners and along the main visible promenade
     const lampCandidates = [
       { u: plazaUMin + 3, v: plazaVMin + 3 },
       { u: plazaUMax - 3, v: plazaVMin + 3 },
       { u: plazaUMin + 3, v: plazaVMax - 3 },
       { u: plazaUMax - 3, v: plazaVMax - 3 },
+      { u: centerU - 9, v: centerV - 9 },
+      { u: centerU + 9, v: centerV + 9 },
+      { u: centerU + 9, v: plazaVMin + 4 },
+      { u: plazaUMax - 4, v: centerV - 9 },
     ];
+    let lampsPlaced = 0;
     for (const lc of lampCandidates) {
+      if (lampsPlaced >= 6) break;
       const box = { uMin: lc.u - 2, uMax: lc.u + 2, vMin: lc.v - 2, vMax: lc.v + 2 };
-      if (!isMarketSpotClear(box, 8)) continue;
+      if (!isMarketSpotClear(box, 5, 2.5)) continue;
       placedMarketBoxes.push(box);
       urbanProps.push(makeLampProp(lc.u, lc.v, 23));
+      lampsPlaced++;
     }
 
-    // 9d. 4–6 benches along the plaza perimeter & walkways
+    // 9d. 6–8 benches along the plaza perimeter and walkway edges
     const benchCandidates: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
-      { u: centerU - 18, v: plazaVMin + 4, axis: 'u', facing: 1 },
-      { u: centerU + 18, v: plazaVMin + 4, axis: 'u', facing: 1 },
-      { u: centerU - 18, v: plazaVMax - 4, axis: 'u', facing: -1 },
-      { u: centerU + 18, v: plazaVMax - 4, axis: 'u', facing: -1 },
-      { u: plazaUMin + 4, v: centerV - 14, axis: 'v', facing: 1 },
+      { u: centerU - 14, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU + 14, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU - 34, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU + 34, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: plazaUMax - 4, v: centerV - 14, axis: 'v', facing: -1 },
       { u: plazaUMax - 4, v: centerV + 14, axis: 'v', facing: -1 },
+      { u: plazaUMax - 4, v: centerV - 34, axis: 'v', facing: -1 },
+      { u: plazaUMax - 4, v: centerV + 34, axis: 'v', facing: -1 },
+      { u: centerU - 14, v: plazaVMax - 4, axis: 'u', facing: -1 },
+      { u: centerU + 14, v: plazaVMax - 4, axis: 'u', facing: -1 },
+      { u: plazaUMin + 4, v: centerV - 14, axis: 'v', facing: 1 },
+      { u: plazaUMin + 4, v: centerV + 14, axis: 'v', facing: 1 },
     ];
+    let marketBenchesPlaced = 0;
     for (const bc of benchCandidates) {
-      const box = { uMin: bc.u - 4, uMax: bc.u + 4, vMin: bc.v - 4, vMax: bc.v + 4 };
-      if (!isMarketSpotClear(box, 8)) continue;
+      if (marketBenchesPlaced >= 8) break;
+      const box = { uMin: bc.u - 3.8, uMax: bc.u + 3.8, vMin: bc.v - 3.8, vMax: bc.v + 3.8 };
+      if (!isMarketSpotClear(box, 5, 2.5)) continue;
       placedMarketBoxes.push(box);
       urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+      marketBenchesPlaced++;
     }
 
-    // 9e. 8–12 decorative trees on the green corner lawns around the market plaza
-    const cornerZones = [
-      { u0: mqU0 + 10, u1: plazaUMin - 5, v0: mqV0 + 10, v1: plazaVMin - 5 },
-      { u0: plazaUMax + 5, u1: mqU1 - 10, v0: mqV0 + 10, v1: plazaVMin - 5 },
-      { u0: mqU0 + 10, u1: plazaUMin - 5, v0: plazaVMax + 5, v1: mqV1 - 10 },
-      { u0: plazaUMax + 5, u1: mqU1 - 10, v0: plazaVMax + 5, v1: mqV1 - 10 },
-    ];
+    // 9e. 12–16 decorative trees framing the green outer border strips around the market plaza
+    const borderTreeCandidates: Array<{ u: number; v: number }> = [];
+    for (let tu = mqU0 + 14; tu <= mqU1 - 14; tu += 22) {
+      if (Math.abs(tu - centerU) < pathWidth * 0.5 + 5) continue;
+      borderTreeCandidates.push(
+        { u: tu, v: mqV0 + plazaInsetV * 0.5 },
+        { u: tu, v: mqV1 - plazaInsetV * 0.5 }
+      );
+    }
+    for (let tv = mqV0 + 14; tv <= mqV1 - 14; tv += 22) {
+      if (Math.abs(tv - centerV) < pathWidth * 0.5 + 5) continue;
+      borderTreeCandidates.push(
+        { u: mqU0 + plazaInsetU * 0.5, v: tv },
+        { u: mqU1 - plazaInsetU * 0.5, v: tv }
+      );
+    }
     let marketTreesPlaced = 0;
-    for (let zi = 0; zi < cornerZones.length && marketTreesPlaced < 12; zi++) {
-      const cz = cornerZones[zi];
-      if (cz.u1 - cz.u0 < 6 || cz.v1 - cz.v0 < 6) continue;
-      const pts = [
-        { u: (cz.u0 + cz.u1) * 0.5, v: (cz.v0 + cz.v1) * 0.5 },
-        { u: cz.u0 + (cz.u1 - cz.u0) * 0.25, v: cz.v0 + (cz.v1 - cz.v0) * 0.72 },
-        { u: cz.u0 + (cz.u1 - cz.u0) * 0.75, v: cz.v0 + (cz.v1 - cz.v0) * 0.28 },
-      ];
-      for (let pi = 0; pi < pts.length && marketTreesPlaced < 12; pi++) {
-        const pt = pts[pi];
-        const box = { uMin: pt.u - 4, uMax: pt.u + 4, vMin: pt.v - 4, vMax: pt.v + 4 };
-        if (!isMarketSpotClear(box, 8)) continue;
-        if (hasNearbySpatialProp(pt.u, pt.v, 14)) continue;
-        placedMarketBoxes.push(box);
-        recordSpatialProp(pt.u, pt.v);
-        const isConifer = (zi + pi) % 3 === 0;
-        urbanProps.push(
-          makeTreeProp(
-            pt.u,
-            pt.v,
-            isConifer ? 'conifer' : 'deciduous',
-            isConifer ? 8 : 9,
-            isConifer ? 33 : 30,
-            (zi + pi) % 4
-          )
-        );
-        marketTreesPlaced++;
-      }
+    for (let ti = 0; ti < borderTreeCandidates.length && marketTreesPlaced < 16; ti++) {
+      const pt = borderTreeCandidates[ti];
+      const box = { uMin: pt.u - 3.5, uMax: pt.u + 3.5, vMin: pt.v - 3.5, vMax: pt.v + 3.5 };
+      if (!isMarketSpotClear(box, 5, 3)) continue;
+      if (hasNearbySpatialProp(pt.u, pt.v, 14)) continue;
+      placedMarketBoxes.push(box);
+      recordSpatialProp(pt.u, pt.v);
+      const isConifer = ti % 3 === 0;
+      urbanProps.push(
+        makeTreeProp(
+          pt.u,
+          pt.v,
+          isConifer ? 'conifer' : 'deciduous',
+          isConifer ? 8 : 9,
+          isConifer ? 33 : 30,
+          ti % 4
+        )
+      );
+      marketTreesPlaced++;
     }
   }
 
