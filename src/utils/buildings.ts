@@ -458,9 +458,9 @@ export function getBuildingHeight(typ: BuildingType, pietra: number): number {
     case 'garaz':
       return 18;
     case 'szkola_podstawowa':
-      return 38;
+      return 40;
     case 'liceum':
-      return 58;
+      return 64;
   }
 }
 
@@ -3357,11 +3357,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     typ: 'szkola_podstawowa' | 'liceum';
     pietra: number;
     height: number;
-    schoolLong: number;
-    schoolShort: number;
+    schoolSizes: ReadonlyArray<readonly [number, number]>;
     courtKind: 'football' | 'basketball';
-    courtLong: number;
-    courtShort: number;
+    courtSizes: ReadonlyArray<readonly [number, number]>;
     preferredSides: Array<'uMax' | 'vMin'>;
     preferNearUMin?: boolean;
   }) => {
@@ -3373,16 +3371,16 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       visHeight: number,
       bldgPad: number
     ): boolean => {
-      if (box.uMin < q.uMin + 6 || box.uMax > q.uMax - 6 || box.vMin < q.vMin + 6 || box.vMax > q.vMax - 6) {
+      if (box.uMin < q.uMin + 4 || box.uMax > q.uMax - 4 || box.vMin < q.vMin + 4 || box.vMax > q.vMax - 4) {
         return false;
       }
       if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, visHeight)) return false;
       if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
-      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 16)) return false;
+      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14)) return false;
       if (rectOverlapsBaseYard(box.uMin, box.uMax, box.vMin, box.vMax, 10)) return false;
       if (raw.some((b) => rectsOverlap(b, box, bldgPad))) return false;
-      if (overlapsAnyParking(box, 6)) return false;
-      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 8))) return false;
+      if (overlapsAnyParking(box, 5)) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 6))) return false;
       if (serviceFacilities.some((sf) => rectsOverlap(sf.yard, box, 6))) return false;
       return true;
     };
@@ -3413,211 +3411,267 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
     let best: CandidatePair | null = null;
     const walkwayGap = 11;
-    const step = 10;
+    const step = 12;
 
-    for (const schoolAlongU of [true, false]) {
-      const sW = schoolAlongU ? params.schoolLong : params.schoolShort;
-      const sH = schoolAlongU ? params.schoolShort : params.schoolLong;
+    for (const [schoolLong, schoolShort] of params.schoolSizes) {
+      for (const schoolAlongU of [true, false]) {
+        const sW = schoolAlongU ? schoolLong : schoolShort;
+        const sH = schoolAlongU ? schoolShort : schoolLong;
 
-      for (let su0 = q.uMin + 8; su0 + sW <= q.uMax - 8; su0 += step) {
-        for (let sv0 = q.vMin + 8; sv0 + sH <= q.vMax - 8; sv0 += step) {
-          const schoolBox = {
-            uMin: round1(su0),
-            uMax: round1(su0 + sW),
-            vMin: round1(sv0),
-            vMax: round1(sv0 + sH),
-          };
-          if (!isBoxFreeForSchool(schoolBox, params.height + 16, 8)) continue;
+        for (let su0 = q.uMin + 6; su0 + sW <= q.uMax - 6; su0 += step) {
+          for (let sv0 = q.vMin + 6; sv0 + sH <= q.vMax - 6; sv0 += step) {
+            const schoolBox = {
+              uMin: round1(su0),
+              uMax: round1(su0 + sW),
+              vMin: round1(sv0),
+              vMax: round1(sv0 + sH),
+            };
+            if (!isBoxFreeForSchool(schoolBox, params.height + 10, 6)) continue;
 
-          // Determine best visible street frontage (uMax or vMin)
-          const distUMax = q.uMax - schoolBox.uMax;
-          const distVMin = schoolBox.vMin - q.vMin;
-          const prefSide = params.preferredSides[0];
-          const streetSide: 'uMax' | 'vMin' =
-            params.preferredSides.length === 1
-              ? prefSide
-              : distUMax <= distVMin + 10
-                ? 'uMax'
-                : 'vMin';
+            const distUMax = q.uMax - schoolBox.uMax;
+            const distVMin = schoolBox.vMin - q.vMin;
+            const prefSide = params.preferredSides[0];
+            const streetSide: 'uMax' | 'vMin' =
+              params.preferredSides.length === 1
+                ? prefSide
+                : distUMax <= distVMin + 12
+                  ? 'uMax'
+                  : 'vMin';
 
-          const alongCenter =
-            streetSide === 'uMax'
-              ? (schoolBox.vMin + schoolBox.vMax) * 0.5
-              : (schoolBox.uMin + schoolBox.uMax) * 0.5;
-          const forcedStreetId = matchActiveEdgeStreetId(streetSide, alongCenter);
-          const distToFrontEdge = streetSide === 'uMax' ? distUMax : distVMin;
-
-          // Try placing the sports court beside the school (4 adjacent sides × 2 orientations)
-          for (const courtAlongU of [true, false]) {
-            const cW = courtAlongU ? params.courtLong : params.courtShort;
-            const cH = courtAlongU ? params.courtShort : params.courtLong;
-            const courtAxis: 'u' | 'v' = courtAlongU ? 'u' : 'v';
-
+            const alongCenter =
+              streetSide === 'uMax'
+                ? (schoolBox.vMin + schoolBox.vMax) * 0.5
+                : (schoolBox.uMin + schoolBox.uMax) * 0.5;
+            const forcedStreetId = matchActiveEdgeStreetId(streetSide, alongCenter);
+            const distToFrontEdge = streetSide === 'uMax' ? distUMax : distVMin;
             const sMidU = (schoolBox.uMin + schoolBox.uMax) * 0.5;
             const sMidV = (schoolBox.vMin + schoolBox.vMax) * 0.5;
-            const adjacentCourts: Array<{
-              box: { uMin: number; uMax: number; vMin: number; vMax: number };
-              openSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
-              walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
-            }> = [
-              // Court on +v side of school
-              {
-                box: {
-                  uMin: round1(sMidU - cW * 0.5),
-                  uMax: round1(sMidU + cW * 0.5),
-                  vMin: round1(schoolBox.vMax + walkwayGap),
-                  vMax: round1(schoolBox.vMax + walkwayGap + cH),
-                },
-                openSide: 'vMin',
-                walkway: {
-                  uMin: round1(sMidU - 7),
-                  uMax: round1(sMidU + 7),
-                  vMin: round1(schoolBox.vMax),
-                  vMax: round1(schoolBox.vMax + walkwayGap),
-                },
-              },
-              // Court on -v side of school
-              {
-                box: {
-                  uMin: round1(sMidU - cW * 0.5),
-                  uMax: round1(sMidU + cW * 0.5),
-                  vMin: round1(schoolBox.vMin - walkwayGap - cH),
-                  vMax: round1(schoolBox.vMin - walkwayGap),
-                },
-                openSide: 'vMax',
-                walkway: {
-                  uMin: round1(sMidU - 7),
-                  uMax: round1(sMidU + 7),
-                  vMin: round1(schoolBox.vMin - walkwayGap),
-                  vMax: round1(schoolBox.vMin),
-                },
-              },
-              // Court on +u side of school
-              {
-                box: {
-                  uMin: round1(schoolBox.uMax + walkwayGap),
-                  uMax: round1(schoolBox.uMax + walkwayGap + cW),
-                  vMin: round1(sMidV - cH * 0.5),
-                  vMax: round1(sMidV + cH * 0.5),
-                },
-                openSide: 'uMin',
-                walkway: {
-                  uMin: round1(schoolBox.uMax),
-                  uMax: round1(schoolBox.uMax + walkwayGap),
-                  vMin: round1(sMidV - 7),
-                  vMax: round1(sMidV + 7),
-                },
-              },
-              // Court on -u side of school
-              {
-                box: {
-                  uMin: round1(schoolBox.uMin - walkwayGap - cW),
-                  uMax: round1(schoolBox.uMin - walkwayGap),
-                  vMin: round1(sMidV - cH * 0.5),
-                  vMax: round1(sMidV + cH * 0.5),
-                },
-                openSide: 'uMax',
-                walkway: {
-                  uMin: round1(schoolBox.uMin - walkwayGap),
-                  uMax: round1(schoolBox.uMin),
-                  vMin: round1(sMidV - 7),
-                  vMax: round1(sMidV + 7),
-                },
-              },
-            ];
+            const schoolArea = sW * sH;
 
-            for (const ac of adjacentCourts) {
-              if (!isBoxFreeForSchool(ac.box, 24, 6)) continue;
-              // Never place the court blocking the school's own street frontage
-              if (streetSide === 'vMin' && ac.openSide === 'vMax') continue;
-              if (streetSide === 'uMax' && ac.openSide === 'uMin') continue;
+            // Find the largest valid sports court that fits adjacent to this school building
+            let foundCourtForThisSchool = false;
+            for (const [courtLong, courtShort] of params.courtSizes) {
+              if (foundCourtForThisSchool) break;
+              for (const courtAlongU of [true, false]) {
+                const cW = courtAlongU ? courtLong : courtShort;
+                const cH = courtAlongU ? courtShort : courtLong;
+                const courtAxis: 'u' | 'v' = courtAlongU ? 'u' : 'v';
 
-              // Score: prefer school close to active street edge + aligned long facade toward street
-              const longFacesStreet =
-                (streetSide === 'vMin' && schoolAlongU) ||
-                (streetSide === 'uMax' && !schoolAlongU);
-              let score = -distToFrontEdge * 2.4;
-              if (forcedStreetId) score += 80;
-              if (longFacesStreet) score += 28;
-              if (params.preferNearUMin) {
-                score -= (schoolBox.uMin - q.uMin) * 0.45;
-              }
-              if (!best || score > best.score) {
-                best = {
-                  score,
-                  schoolBox,
-                  courtBox: ac.box,
-                  courtAxis,
-                  openSide: ac.openSide,
-                  walkway: ac.walkway,
-                  streetSide,
-                  forcedStreetId,
-                };
+                const adjacentCourts: Array<{
+                  box: { uMin: number; uMax: number; vMin: number; vMax: number };
+                  openSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+                  walkway: { uMin: number; uMax: number; vMin: number; vMax: number };
+                }> = [
+                  // Court on +v side of school (centered or edge-aligned along U)
+                  ...[sMidU - cW * 0.5, schoolBox.uMin, schoolBox.uMax - cW].map((cu0) => {
+                    const box = {
+                      uMin: round1(cu0),
+                      uMax: round1(cu0 + cW),
+                      vMin: round1(schoolBox.vMax + walkwayGap),
+                      vMax: round1(schoolBox.vMax + walkwayGap + cH),
+                    };
+                    const ovU0 = Math.max(schoolBox.uMin + 4, box.uMin + 4);
+                    const ovU1 = Math.min(schoolBox.uMax - 4, box.uMax - 4);
+                    return {
+                      box,
+                      openSide: 'vMin' as const,
+                      walkway: {
+                        uMin: round1(ovU1 > ovU0 + 10 ? ovU0 : sMidU - 9),
+                        uMax: round1(ovU1 > ovU0 + 10 ? ovU1 : sMidU + 9),
+                        vMin: round1(schoolBox.vMax),
+                        vMax: round1(schoolBox.vMax + walkwayGap),
+                      },
+                    };
+                  }),
+                  // Court on -v side of school
+                  ...[sMidU - cW * 0.5, schoolBox.uMin, schoolBox.uMax - cW].map((cu0) => {
+                    const box = {
+                      uMin: round1(cu0),
+                      uMax: round1(cu0 + cW),
+                      vMin: round1(schoolBox.vMin - walkwayGap - cH),
+                      vMax: round1(schoolBox.vMin - walkwayGap),
+                    };
+                    const ovU0 = Math.max(schoolBox.uMin + 4, box.uMin + 4);
+                    const ovU1 = Math.min(schoolBox.uMax - 4, box.uMax - 4);
+                    return {
+                      box,
+                      openSide: 'vMax' as const,
+                      walkway: {
+                        uMin: round1(ovU1 > ovU0 + 10 ? ovU0 : sMidU - 9),
+                        uMax: round1(ovU1 > ovU0 + 10 ? ovU1 : sMidU + 9),
+                        vMin: round1(schoolBox.vMin - walkwayGap),
+                        vMax: round1(schoolBox.vMin),
+                      },
+                    };
+                  }),
+                  // Court on +u side of school
+                  ...[sMidV - cH * 0.5, schoolBox.vMin, schoolBox.vMax - cH].map((cv0) => {
+                    const box = {
+                      uMin: round1(schoolBox.uMax + walkwayGap),
+                      uMax: round1(schoolBox.uMax + walkwayGap + cW),
+                      vMin: round1(cv0),
+                      vMax: round1(cv0 + cH),
+                    };
+                    const ovV0 = Math.max(schoolBox.vMin + 4, box.vMin + 4);
+                    const ovV1 = Math.min(schoolBox.vMax - 4, box.vMax - 4);
+                    return {
+                      box,
+                      openSide: 'uMin' as const,
+                      walkway: {
+                        uMin: round1(schoolBox.uMax),
+                        uMax: round1(schoolBox.uMax + walkwayGap),
+                        vMin: round1(ovV1 > ovV0 + 10 ? ovV0 : sMidV - 9),
+                        vMax: round1(ovV1 > ovV0 + 10 ? ovV1 : sMidV + 9),
+                      },
+                    };
+                  }),
+                  // Court on -u side of school
+                  ...[sMidV - cH * 0.5, schoolBox.vMin, schoolBox.vMax - cH].map((cv0) => {
+                    const box = {
+                      uMin: round1(schoolBox.uMin - walkwayGap - cW),
+                      uMax: round1(schoolBox.uMin - walkwayGap),
+                      vMin: round1(cv0),
+                      vMax: round1(cv0 + cH),
+                    };
+                    const ovV0 = Math.max(schoolBox.vMin + 4, box.vMin + 4);
+                    const ovV1 = Math.min(schoolBox.vMax - 4, box.vMax - 4);
+                    return {
+                      box,
+                      openSide: 'uMax' as const,
+                      walkway: {
+                        uMin: round1(schoolBox.uMin - walkwayGap),
+                        uMax: round1(schoolBox.uMin),
+                        vMin: round1(ovV1 > ovV0 + 10 ? ovV0 : sMidV - 9),
+                        vMax: round1(ovV1 > ovV0 + 10 ? ovV1 : sMidV + 9),
+                      },
+                    };
+                  }),
+                ];
+
+                for (const ac of adjacentCourts) {
+                  if (!isBoxFreeForSchool(ac.box, 22, 5)) continue;
+                  // Keep the court from directly blocking the school's own street entrance side
+                  if (streetSide === 'vMin' && ac.openSide === 'vMax') continue;
+                  if (streetSide === 'uMax' && ac.openSide === 'uMin') continue;
+
+                  foundCourtForThisSchool = true;
+                  const longFacesStreet =
+                    (streetSide === 'vMin' && schoolAlongU) ||
+                    (streetSide === 'uMax' && !schoolAlongU);
+                  const courtArea = cW * cH;
+                  // Strongly reward filling the available free space of the quarter + street access
+                  let score = (schoolArea * 1.15 + courtArea) * 0.08 - distToFrontEdge * 2.2;
+                  if (forcedStreetId) score += 95;
+                  if (longFacesStreet) score += 40;
+                  if (params.preferNearUMin) {
+                    score -= (schoolBox.uMin - q.uMin) * 0.35;
+                  }
+                  if (!best || score > best.score) {
+                    best = {
+                      score,
+                      schoolBox,
+                      courtBox: ac.box,
+                      courtAxis,
+                      openSide: ac.openSide,
+                      walkway: ac.walkway,
+                      streetSide,
+                      forcedStreetId,
+                    };
+                  }
+                }
               }
             }
           }
         }
       }
+      // Once we found a large campus pairing at this school size tier, stop dropping to smaller sizes
+      if (best) break;
     }
 
-    if (!best) return;
+    const winner = best as CandidatePair | null;
+    if (!winner) return;
     const placedSchool = tryPush({
       id: params.buildingId,
       typ: params.typ,
       pietra: params.pietra,
       mieszkania: 0,
-      uMin: best.schoolBox.uMin,
-      uMax: best.schoolBox.uMax,
-      vMin: best.schoolBox.vMin,
-      vMax: best.schoolBox.vMax,
+      uMin: winner.schoolBox.uMin,
+      uMax: winner.schoolBox.uMax,
+      vMin: winner.schoolBox.vMin,
+      vMax: winner.schoolBox.vMax,
       heightOverride: params.height,
       colorVariant: 0,
       dostepnyDlaDostaw: true,
-      forcedStreetId: best.forcedStreetId,
-      streetSide: best.streetSide,
+      forcedStreetId: winner.forcedStreetId,
+      streetSide: winner.streetSide,
     });
     if (!placedSchool) return;
 
     schoolGrounds.push({
       id: `sg_${params.buildingId}`,
       kind: params.courtKind,
-      uMin: best.courtBox.uMin,
-      uMax: best.courtBox.uMax,
-      vMin: best.courtBox.vMin,
-      vMax: best.courtBox.vMax,
-      axis: best.courtAxis,
-      openSide: best.openSide,
-      walkway: best.walkway,
+      uMin: winner.courtBox.uMin,
+      uMax: winner.courtBox.uMax,
+      vMin: winner.courtBox.vMin,
+      vMax: winner.courtBox.vMax,
+      axis: winner.courtAxis,
+      openSide: winner.openSide,
+      walkway: winner.walkway,
     });
   };
 
-  // 1) Szkoła Podstawowa + boisko do piłki nożnej (72×46) w q_1_2 (obok parku q_2_2)
+  // 1) Duża Szkoła Podstawowa + duże boisko do piłki nożnej w q_1_2 (obok parku q_2_2)
   placeSchoolWithCourt({
     quarterId: 'q_1_2',
     buildingId: 'b_szkola_podstawowa',
     typ: 'szkola_podstawowa',
     pietra: 1,
-    height: 38,
-    schoolLong: 58,
-    schoolShort: 38,
+    height: 40,
+    schoolSizes: [
+      [134, 68],
+      [122, 64],
+      [112, 60],
+      [102, 56],
+      [92, 52],
+      [82, 48],
+      [68, 44],
+    ],
     courtKind: 'football',
-    courtLong: 72,
-    courtShort: 46,
+    courtSizes: [
+      [114, 68],
+      [104, 62],
+      [96, 58],
+      [88, 54],
+      [80, 50],
+      [72, 46],
+    ],
     preferredSides: ['uMax', 'vMin'],
   });
 
-  // 2) Liceum Ogólnokształcące + boisko do koszykówki (58×36) w q_4_6 (przy Rondzie Wschodnim r2 i markecie q_4_5)
+  // 2) Duże 2-piętrowe Liceum Ogólnokształcące + duże boisko do koszykówki w q_4_6 (przy Rondzie Wschodnim r2)
   placeSchoolWithCourt({
     quarterId: 'q_4_6',
     buildingId: 'b_liceum',
     typ: 'liceum',
     pietra: 2,
-    height: 58,
-    schoolLong: 64,
-    schoolShort: 42,
+    height: 64,
+    schoolSizes: [
+      [142, 74],
+      [130, 70],
+      [120, 66],
+      [110, 62],
+      [98, 58],
+      [86, 52],
+      [72, 46],
+    ],
     courtKind: 'basketball',
-    courtLong: 58,
-    courtShort: 36,
+    courtSizes: [
+      [88, 54],
+      [80, 50],
+      [74, 46],
+      [66, 42],
+      [58, 36],
+    ],
     preferredSides: ['vMin'],
     preferNearUMin: true,
   });
@@ -4899,9 +4953,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     pushSportsMeshEdge('v', fU1, fV0, fV1, fenceH, sg.openSide === 'uMax' ? midV : null, gapHalf);
 
     if (sg.kind === 'football') {
-      const gWidth = 11.5;
-      const gDepth = 4.2;
-      const gHeight = 8.2;
+      const gWidth = 14.0;
+      const gDepth = 4.8;
+      const gHeight = 9.0;
       const goalSpecs: Array<{ u: number; v: number; facingSign: 1 | -1 }> =
         sg.axis === 'u'
           ? [

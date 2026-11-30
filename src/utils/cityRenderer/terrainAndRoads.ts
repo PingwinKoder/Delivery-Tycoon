@@ -1098,7 +1098,7 @@ export function drawSchoolSportsGround(
 
   ctx.save();
 
-  // 1. Connecting light stone sidewalk between the school building and sports pitch
+  // 1. Connecting light stone schoolyard walkway between the school building and sports pitch
   const ww = walkway.uMax - walkway.uMin;
   const wh = walkway.vMax - walkway.vMin;
   if (ww > 2 && wh > 2) {
@@ -1106,6 +1106,19 @@ export function drawSchoolSportsGround(
     ctx.fillRect(walkway.uMin - 1.2, walkway.vMin - 1.2, ww + 2.4, wh + 2.4);
     ctx.fillStyle = '#ddd6c7';
     ctx.fillRect(walkway.uMin, walkway.vMin, ww, wh);
+    // Subtle stone slab joints across wider schoolyard plazas
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.14)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let u = walkway.uMin + 12; u < walkway.uMax - 4; u += 12) {
+      ctx.moveTo(u, walkway.vMin);
+      ctx.lineTo(u, walkway.vMax);
+    }
+    for (let v = walkway.vMin + 12; v < walkway.vMax - 4; v += 12) {
+      ctx.moveTo(walkway.uMin, v);
+      ctx.lineTo(walkway.uMax, v);
+    }
+    ctx.stroke();
   }
 
   // 2. Narrow paved apron framing the fenced pitch

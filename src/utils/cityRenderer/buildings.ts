@@ -1160,9 +1160,9 @@ function drawResidentialGarage3DVector(
 
 /**
  * Draws the 1-story terracotta brick Elementary School (`typ: 'szkola_podstawowa'`)
- * with cartoon-crisp outlines, 2 rows of bright mullioned school windows, cream stringcourse
- * molding, mansard/hipped dark-burgundy roof, street-facing double entrance with steps, canopy,
- * school clock, and roof flagpole.
+ * with cartoon-crisp outlines, dynamically scaled rows of bright mullioned school windows,
+ * cream stringcourse molding, mansard/hipped dark-burgundy roof with ridge skylights (no flag),
+ * and street-facing double entrance with steps, canopy, signboard, and school clock.
  */
 function drawElementarySchool3DVector(
   ctx: CanvasRenderingContext2D,
@@ -1171,6 +1171,8 @@ function drawElementarySchool3DVector(
   invScale: number
 ) {
   const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
   const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
     x: a.x + (c.x - a.x) * t,
     y: a.y + (c.y - a.y) * t,
@@ -1181,7 +1183,7 @@ function drawElementarySchool3DVector(
   drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#a34a31', '#1e293b', 1.1 * invScale);
 
   // Light stone foundation plinth
-  const plinthH = 4.2;
+  const plinthH = 4.4;
   const plL = isoPtZ(u0, v0, plinthH);
   const plF = isoPtZ(u1, v0, plinthH);
   const plR = isoPtZ(u1, v1, plinthH);
@@ -1205,7 +1207,7 @@ function drawElementarySchool3DVector(
 
   // Cream horizontal stringcourse molding separating ground floor & 1st floor
   const beltZ0 = h * 0.49;
-  const beltZ1 = beltZ0 + 2.2;
+  const beltZ1 = beltZ0 + 2.3;
   const btL0 = isoPtZ(u0, v0, beltZ0);
   const btF0 = isoPtZ(u1, v0, beltZ0);
   const btR0 = isoPtZ(u1, v1, beltZ0);
@@ -1217,10 +1219,13 @@ function drawElementarySchool3DVector(
 
   // Determine which visible front face holds the main street-facing entrance
   const entranceOnRight = b.streetSide === 'uMax';
+  const entranceWallLen = entranceOnRight ? lenV : lenU;
+  const entHalfFrac = Math.min(0.14, Math.max(0.08, 10.5 / Math.max(24, entranceWallLen)));
 
-  // Helper to draw rows of bright mullioned school windows on either visible wall
+  // Dynamically scale window column counts to actual wall lengths
   const drawSchoolWindows = (isRightWall: boolean, skipCenterGround: boolean) => {
-    const cols = isRightWall ? 4 : 5;
+    const wallLen = isRightWall ? lenV : lenU;
+    const cols = Math.max(4, Math.min(12, Math.round(wallLen / 11.2)));
     const rows = [
       { z0: plinthH + 2.6, z1: beltZ0 - 2.6 },
       { z0: beltZ1 + 2.6, z1: h - 3.6 },
@@ -1228,21 +1233,23 @@ function drawElementarySchool3DVector(
     for (let r = 0; r < rows.length; r++) {
       const { z0, z1 } = rows[r];
       for (let c = 0; c < cols; c++) {
-        if (skipCenterGround && r === 0 && Math.abs(c - (cols - 1) * 0.5) < 0.75) continue;
-        const f0 = 0.08 + (c / cols) * 0.84;
-        const f1 = f0 + (0.84 / cols) * 0.62;
+        const f0 = 0.05 + (c / cols) * 0.9;
+        const f1 = f0 + (0.9 / cols) * 0.64;
+        const fMid = (f0 + f1) * 0.5;
+        if (skipCenterGround && r === 0 && Math.abs(fMid - 0.5) < entHalfFrac + 0.03) continue;
+
         const w0 = isRightWall
-          ? isoPtZ(u1, v0 + (v1 - v0) * f0, z0)
-          : isoPtZ(u0 + (u1 - u0) * f0, v0, z0);
+          ? isoPtZ(u1, v0 + lenV * f0, z0)
+          : isoPtZ(u0 + lenU * f0, v0, z0);
         const w1 = isRightWall
-          ? isoPtZ(u1, v0 + (v1 - v0) * f1, z0)
-          : isoPtZ(u0 + (u1 - u0) * f1, v0, z0);
+          ? isoPtZ(u1, v0 + lenV * f1, z0)
+          : isoPtZ(u0 + lenU * f1, v0, z0);
         const w2 = isRightWall
-          ? isoPtZ(u1, v0 + (v1 - v0) * f1, z1)
-          : isoPtZ(u0 + (u1 - u0) * f1, v0, z1);
+          ? isoPtZ(u1, v0 + lenV * f1, z1)
+          : isoPtZ(u0 + lenU * f1, v0, z1);
         const w3 = isRightWall
-          ? isoPtZ(u1, v0 + (v1 - v0) * f0, z1)
-          : isoPtZ(u0 + (u1 - u0) * f0, v0, z1);
+          ? isoPtZ(u1, v0 + lenV * f0, z1)
+          : isoPtZ(u0 + lenU * f0, v0, z1);
 
         drawIsoQuad(
           ctx,
@@ -1281,20 +1288,20 @@ function drawElementarySchool3DVector(
 
   // 2. Main double entrance with steps, canopy, signboard & school clock on street-facing front wall
   const drawEntrance = (onRight: boolean) => {
-    const f0 = 0.39;
-    const f1 = 0.61;
+    const f0 = 0.5 - entHalfFrac;
+    const f1 = 0.5 + entHalfFrac;
     const doorZ0 = 1.6;
     const doorZ1 = beltZ0 - 1.2;
     const ptOnWall = (f: number, z: number, out = 0) =>
       onRight
-        ? isoPtZ(u1 + out, v0 + (v1 - v0) * f, z)
-        : isoPtZ(u0 + (u1 - u0) * f, v0 - out, z);
+        ? isoPtZ(u1 + out, v0 + lenV * f, z)
+        : isoPtZ(u0 + lenU * f, v0 - out, z);
 
     // 2 stone entrance steps protruding outward
-    const st0 = ptOnWall(f0 - 0.03, 0, 0);
-    const st1 = ptOnWall(f1 + 0.03, 0, 0);
-    const st2 = ptOnWall(f1 + 0.03, 0, 3.2);
-    const st3 = ptOnWall(f0 - 0.03, 0, 3.2);
+    const st0 = ptOnWall(f0 - 0.02, 0, 0);
+    const st1 = ptOnWall(f1 + 0.02, 0, 0);
+    const st2 = ptOnWall(f1 + 0.02, 0, 3.6);
+    const st3 = ptOnWall(f0 - 0.02, 0, 3.6);
     drawIsoQuad(ctx, [st0, st1, st2, st3], '#e2e8f0', '#1e293b', 0.85 * invScale);
 
     // Double timber-and-glass school doors
@@ -1315,17 +1322,17 @@ function drawElementarySchool3DVector(
     ctx.stroke();
 
     // Protruding entrance canopy
-    const cn0 = ptOnWall(f0 - 0.04, doorZ1 + 0.6, 0);
-    const cn1 = ptOnWall(f1 + 0.04, doorZ1 + 0.6, 0);
-    const cn2 = ptOnWall(f1 + 0.04, doorZ1 - 0.6, 3.8);
-    const cn3 = ptOnWall(f0 - 0.04, doorZ1 - 0.6, 3.8);
+    const cn0 = ptOnWall(f0 - 0.025, doorZ1 + 0.6, 0);
+    const cn1 = ptOnWall(f1 + 0.025, doorZ1 + 0.6, 0);
+    const cn2 = ptOnWall(f1 + 0.025, doorZ1 - 0.6, 4.2);
+    const cn3 = ptOnWall(f0 - 0.025, doorZ1 - 0.6, 4.2);
     drawIsoQuad(ctx, [cn0, cn1, cn2, cn3], '#475569', '#1e293b', 0.9 * invScale);
 
     // Cream school plaque above the entrance + round school clock
-    const sg0 = ptOnWall(f0 - 0.02, beltZ0 + 0.3, 0.2);
-    const sg1 = ptOnWall(f1 + 0.02, beltZ0 + 0.3, 0.2);
-    const sg2 = ptOnWall(f1 + 0.02, beltZ1 + 1.8, 0.2);
-    const sg3 = ptOnWall(f0 - 0.02, beltZ1 + 1.8, 0.2);
+    const sg0 = ptOnWall(f0 - 0.015, beltZ0 + 0.3, 0.2);
+    const sg1 = ptOnWall(f1 + 0.015, beltZ0 + 0.3, 0.2);
+    const sg2 = ptOnWall(f1 + 0.015, beltZ1 + 1.9, 0.2);
+    const sg3 = ptOnWall(f0 - 0.015, beltZ1 + 1.9, 0.2);
     drawIsoQuad(ctx, [sg0, sg1, sg2, sg3], '#fef3c7', '#1e293b', 0.8 * invScale);
 
     const clockPt = ptOnWall(0.5, h - 1.5, 0.4);
@@ -1333,29 +1340,29 @@ function drawElementarySchool3DVector(
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 0.9 * invScale;
     ctx.beginPath();
-    ctx.arc(clockPt.x, clockPt.y, 2.5, 0, Math.PI * 2);
+    ctx.arc(clockPt.x, clockPt.y, 2.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(clockPt.x, clockPt.y);
-    ctx.lineTo(clockPt.x, clockPt.y - 1.5);
+    ctx.lineTo(clockPt.x, clockPt.y - 1.6);
     ctx.moveTo(clockPt.x, clockPt.y);
-    ctx.lineTo(clockPt.x + 1.2, clockPt.y + 0.4);
+    ctx.lineTo(clockPt.x + 1.3, clockPt.y + 0.4);
     ctx.stroke();
   };
 
   drawEntrance(entranceOnRight);
 
-  // 3. Mansard / hipped dark burgundy-graphite roof with bright cornice trim
-  const ov = 1.2;
+  // 3. Clean mansard / hipped dark burgundy-graphite roof with bright cornice trim & subtle ridge skylights
+  const ov = 1.4;
   const eBack = isoPtZ(u0 - ov, v1 + ov, h);
   const eRight = isoPtZ(u1 + ov, v1 + ov, h);
   const eFront = isoPtZ(u1 + ov, v0 - ov, h);
   const eLeft = isoPtZ(u0 - ov, v0 - ov, h);
 
-  const insetU = (u1 - u0) * 0.22;
-  const insetV = (v1 - v0) * 0.22;
-  const peakH = h + 11;
+  const insetU = Math.min(18, lenU * 0.2);
+  const insetV = Math.min(16, lenV * 0.22);
+  const peakH = h + 11.5;
   const kBack = isoPtZ(u0 + insetU, v1 - insetV, peakH);
   const kRight = isoPtZ(u1 - insetU, v1 - insetV, peakH);
   const kFront = isoPtZ(u1 - insetU, v0 + insetV, peakH);
@@ -1368,32 +1375,36 @@ function drawElementarySchool3DVector(
   drawIsoQuad(ctx, [eBack, eLeft, kLeft, kBack], '#5a2b33', '#1e293b', 0.9 * invScale);
   drawIsoQuad(ctx, [eLeft, eFront, kFront, kLeft], '#6e353e', '#1e293b', 0.95 * invScale);
   drawIsoQuad(ctx, [eFront, eRight, kRight, kFront], '#52262d', '#1e293b', 0.95 * invScale);
-  // Flat crown ridge deck
+  // Clean flat crown ridge deck with subtle skylights (no flag)
   drawIsoQuad(ctx, [kBack, kRight, kFront, kLeft], '#7c3f49', '#1e293b', 0.95 * invScale);
 
-  // 4. Roof flagpole with crisp white-red pennant
-  const poleBase = isoPtZ((u0 + u1) * 0.5, (v0 + v1) * 0.5, peakH);
-  const poleTop = { x: poleBase.x, y: poleBase.y - 12 };
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.2 * invScale;
-  ctx.beginPath();
-  ctx.moveTo(poleBase.x, poleBase.y);
-  ctx.lineTo(poleTop.x, poleTop.y);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(poleTop.x, poleTop.y, 7.5, 2.3);
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(poleTop.x, poleTop.y + 2.3, 7.5, 2.3);
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 0.7 * invScale;
-  ctx.strokeRect(poleTop.x, poleTop.y, 7.5, 4.6);
+  const alongU = lenU >= lenV;
+  const skylightCount = Math.max(2, Math.min(3, Math.round(Math.max(lenU, lenV) / 38)));
+  const deckU0 = u0 + insetU + 4;
+  const deckU1 = u1 - insetU - 4;
+  const deckV0 = v0 + insetV + 4;
+  const deckV1 = v1 - insetV - 4;
+  if (deckU1 > deckU0 + 6 && deckV1 > deckV0 + 6) {
+    for (let si = 0; si < skylightCount; si++) {
+      const f = (si + 0.5) / skylightCount;
+      const su = alongU ? deckU0 + (deckU1 - deckU0) * f : (deckU0 + deckU1) * 0.5;
+      const sv = alongU ? (deckV0 + deckV1) * 0.5 : deckV0 + (deckV1 - deckV0) * f;
+      const halfS = alongU ? 5.0 : 3.2;
+      const halfT = alongU ? 3.2 : 5.0;
+      const sB = isoPtZ(su - halfS, sv + halfT, peakH + 1.4);
+      const sR = isoPtZ(su + halfS, sv + halfT, peakH + 1.4);
+      const sF = isoPtZ(su + halfS, sv - halfT, peakH + 1.4);
+      const sL = isoPtZ(su - halfS, sv - halfT, peakH + 1.4);
+      drawIsoQuad(ctx, [sB, sR, sF, sL], '#bae6fd', '#1e293b', 0.8 * invScale);
+    }
+  }
 }
 
 /**
- * Draws the 2-story modern-classic High School (`typ: 'liceum'`) with 3 window floors,
- * warm cream-sandstone facade, dark stone plinth, contrasting navy entrance/stairwell risalit,
- * glazed main entrance with canopy & steps, and flat roof with attic parapet & skylights.
+ * Draws the 2-story modern-classic High School (`typ: 'liceum'`) with dynamically scaled
+ * 3-floor window bays, warm cream-sandstone facade, dark stone plinth, contrasting navy
+ * entrance/stairwell risalit, wide glazed entrance with canopy & steps, and flat roof with
+ * attic parapet & skylights.
  */
 function drawHighSchool3DVector(
   ctx: CanvasRenderingContext2D,
@@ -1402,6 +1413,8 @@ function drawHighSchool3DVector(
   invScale: number
 ) {
   const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
   const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
     x: a.x + (c.x - a.x) * t,
     y: a.y + (c.y - a.y) * t,
@@ -1412,7 +1425,7 @@ function drawHighSchool3DVector(
   drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#d2c7b4', '#1e293b', 1.1 * invScale);
 
   // Contrasting dark stone ground plinth
-  const plinthH = 5.5;
+  const plinthH = 5.8;
   const plL = isoPtZ(u0, v0, plinthH);
   const plF = isoPtZ(u1, v0, plinthH);
   const plR = isoPtZ(u1, v1, plinthH);
@@ -1435,8 +1448,10 @@ function drawHighSchool3DVector(
   ctx.stroke();
 
   // Contrasting vertical dark-navy entrance & stairwell risalit centered on the front wall (v0)
-  const risU0 = u0 + (u1 - u0) * 0.36;
-  const risU1 = u0 + (u1 - u0) * 0.64;
+  const midU = (u0 + u1) * 0.5;
+  const risHalfW = Math.min(lenU * 0.16, 15.5);
+  const risU0 = midU - risHalfW;
+  const risU1 = midU + risHalfW;
   const rs0 = isoPtZ(risU0, v0, 0);
   const rs1 = isoPtZ(risU1, v0, 0);
   const rs2 = isoPtZ(risU1, v0, h);
@@ -1445,108 +1460,124 @@ function drawHighSchool3DVector(
 
   // Tall vertical glazed stairwell panels on upper floors of the navy risalit
   for (const [f0, f1] of [
-    [0.14, 0.44],
-    [0.56, 0.86],
+    [0.12, 0.44],
+    [0.56, 0.88],
   ] as const) {
     const gu0 = risU0 + (risU1 - risU0) * f0;
     const gu1 = risU0 + (risU1 - risU0) * f1;
-    const g0 = isoPtZ(gu0, v0, h * 0.38);
-    const g1 = isoPtZ(gu1, v0, h * 0.38);
-    const g2 = isoPtZ(gu1, v0, h - 5.0);
-    const g3 = isoPtZ(gu0, v0, h - 5.0);
+    const g0 = isoPtZ(gu0, v0, h * 0.37);
+    const g1 = isoPtZ(gu1, v0, h * 0.37);
+    const g2 = isoPtZ(gu1, v0, h - 5.2);
+    const g3 = isoPtZ(gu0, v0, h - 5.2);
     drawIsoQuad(ctx, [g0, g1, g2, g3], '#7dd3fc', '#0f172a', 0.8 * invScale);
   }
 
-  // 2. 3 rows of clean classroom windows on left wings and right side wall
+  // 2. Dynamically scaled 3-story classroom windows on both wings of front wall (v0) & side wall (u1)
   const floorBands: ReadonlyArray<[number, number]> = [
-    [plinthH + 2.6, h * 0.35 - 2.4],
-    [h * 0.35 + 2.8, h * 0.67 - 2.4],
-    [h * 0.67 + 2.8, h - 4.4],
+    [plinthH + 2.8, h * 0.35 - 2.4],
+    [h * 0.35 + 3.0, h * 0.67 - 2.4],
+    [h * 0.67 + 3.0, h - 4.6],
   ];
 
-  // Left wall (v0): 2 classroom window bays on left wing, 2 on right wing
-  const wingCols = [0.06, 0.2, 0.69, 0.83];
-  for (const [z0, z1] of floorBands) {
-    for (const f0 of wingCols) {
-      const f1 = f0 + 0.11;
-      const w0 = isoPtZ(u0 + (u1 - u0) * f0, v0, z0);
-      const w1 = isoPtZ(u0 + (u1 - u0) * f1, v0, z0);
-      const w2 = isoPtZ(u0 + (u1 - u0) * f1, v0, z1);
-      const w3 = isoPtZ(u0 + (u1 - u0) * f0, v0, z1);
-      drawIsoQuad(ctx, [w0, w1, w2, w3], '#bae6fd', '#1e293b', 0.8 * invScale);
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 0.65 * invScale;
-      ctx.beginPath();
-      const m0 = lerp2(w0, w1, 0.5);
-      const m1 = lerp2(w3, w2, 0.5);
-      ctx.moveTo(m0.x, m0.y);
-      ctx.lineTo(m1.x, m1.y);
-      ctx.stroke();
+  const drawFrontWingWindows = (wU0: number, wU1: number) => {
+    const wingLen = wU1 - wU0;
+    const cols = Math.max(2, Math.min(6, Math.round(wingLen / 11.2)));
+    for (const [z0, z1] of floorBands) {
+      for (let c = 0; c < cols; c++) {
+        const f0 = 0.07 + (c / cols) * 0.86;
+        const f1 = f0 + (0.86 / cols) * 0.66;
+        const wu0 = wU0 + wingLen * f0;
+        const wu1 = wU0 + wingLen * f1;
+        const w0 = isoPtZ(wu0, v0, z0);
+        const w1 = isoPtZ(wu1, v0, z0);
+        const w2 = isoPtZ(wu1, v0, z1);
+        const w3 = isoPtZ(wu0, v0, z1);
+        drawIsoQuad(ctx, [w0, w1, w2, w3], '#bae6fd', '#1e293b', 0.8 * invScale);
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        const m0 = lerp2(w0, w1, 0.5);
+        const m1 = lerp2(w3, w2, 0.5);
+        ctx.moveTo(m0.x, m0.y);
+        ctx.lineTo(m1.x, m1.y);
+        ctx.stroke();
+      }
     }
-  }
+  };
 
-  // Right wall (u1): 4 classroom window bays × 3 floors
+  drawFrontWingWindows(u0 + 2.5, risU0 - 2.5);
+  drawFrontWingWindows(risU1 + 2.5, u1 - 2.5);
+
+  // Right side wall (u1): dynamic window count × 3 floors
+  const sideCols = Math.max(4, Math.min(10, Math.round(lenV / 11.2)));
   for (const [z0, z1] of floorBands) {
-    for (let c = 0; c < 4; c++) {
-      const f0 = 0.08 + c * 0.22;
-      const f1 = f0 + 0.15;
-      const w0 = isoPtZ(u1, v0 + (v1 - v0) * f0, z0);
-      const w1 = isoPtZ(u1, v0 + (v1 - v0) * f1, z0);
-      const w2 = isoPtZ(u1, v0 + (v1 - v0) * f1, z1);
-      const w3 = isoPtZ(u1, v0 + (v1 - v0) * f0, z1);
+    for (let c = 0; c < sideCols; c++) {
+      const f0 = 0.06 + (c / sideCols) * 0.88;
+      const f1 = f0 + (0.88 / sideCols) * 0.65;
+      const w0 = isoPtZ(u1, v0 + lenV * f0, z0);
+      const w1 = isoPtZ(u1, v0 + lenV * f1, z0);
+      const w2 = isoPtZ(u1, v0 + lenV * f1, z1);
+      const w3 = isoPtZ(u1, v0 + lenV * f0, z1);
       drawIsoQuad(ctx, [w0, w1, w2, w3], '#7dd3fc', '#1e293b', 0.8 * invScale);
     }
   }
 
-  // 3. Wide glazed main entrance, concrete steps, modern dark canopy & nameplate on v0
-  const st0 = isoPtZ(risU0 - 1.2, v0, 0);
-  const st1 = isoPtZ(risU1 + 1.2, v0, 0);
-  const st2 = isoPtZ(risU1 + 1.2, v0 - 3.8, 0);
-  const st3 = isoPtZ(risU0 - 1.2, v0 - 3.8, 0);
+  // 3. Wide glazed main entrance, concrete steps, modern dark canopy & school nameplate on v0
+  const st0 = isoPtZ(risU0 - 1.6, v0, 0);
+  const st1 = isoPtZ(risU1 + 1.6, v0, 0);
+  const st2 = isoPtZ(risU1 + 1.6, v0 - 4.4, 0);
+  const st3 = isoPtZ(risU0 - 1.6, v0 - 4.4, 0);
   drawIsoQuad(ctx, [st0, st1, st2, st3], '#cbd5e1', '#1e293b', 0.85 * invScale);
 
   const entZ0 = 1.8;
   const entZ1 = h * 0.31;
-  const e0 = isoPtZ(risU0 + 1.8, v0, entZ0);
-  const e1 = isoPtZ(risU1 - 1.8, v0, entZ0);
-  const e2 = isoPtZ(risU1 - 1.8, v0, entZ1);
-  const e3 = isoPtZ(risU0 + 1.8, v0, entZ1);
+  const e0 = isoPtZ(risU0 + 2.0, v0, entZ0);
+  const e1 = isoPtZ(risU1 - 2.0, v0, entZ0);
+  const e2 = isoPtZ(risU1 - 2.0, v0, entZ1);
+  const e3 = isoPtZ(risU0 + 2.0, v0, entZ1);
   drawIsoQuad(ctx, [e0, e1, e2, e3], '#38bdf8', '#0f172a', 0.95 * invScale);
 
   // Modern cantilevered dark-slate entrance canopy
-  const cp0 = isoPtZ(risU0 - 1.0, v0, entZ1 + 0.8);
-  const cp1 = isoPtZ(risU1 + 1.0, v0, entZ1 + 0.8);
-  const cp2 = isoPtZ(risU1 + 1.0, v0 - 4.4, entZ1 + 0.4);
-  const cp3 = isoPtZ(risU0 - 1.0, v0 - 4.4, entZ1 + 0.4);
+  const cp0 = isoPtZ(risU0 - 1.4, v0, entZ1 + 0.8);
+  const cp1 = isoPtZ(risU1 + 1.4, v0, entZ1 + 0.8);
+  const cp2 = isoPtZ(risU1 + 1.4, v0 - 5.0, entZ1 + 0.4);
+  const cp3 = isoPtZ(risU0 - 1.4, v0 - 5.0, entZ1 + 0.4);
   drawIsoQuad(ctx, [cp0, cp1, cp2, cp3], '#334155', '#0f172a', 0.95 * invScale);
 
   // School nameplate banner above canopy
-  const plq0 = isoPtZ(risU0 + 0.8, v0 - 0.3, entZ1 + 1.5);
-  const plq1 = isoPtZ(risU1 - 0.8, v0 - 0.3, entZ1 + 1.5);
-  const plq2 = isoPtZ(risU1 - 0.8, v0 - 0.3, entZ1 + 4.4);
-  const plq3 = isoPtZ(risU0 + 0.8, v0 - 0.3, entZ1 + 4.4);
+  const plq0 = isoPtZ(risU0 + 1.0, v0 - 0.3, entZ1 + 1.6);
+  const plq1 = isoPtZ(risU1 - 1.0, v0 - 0.3, entZ1 + 1.6);
+  const plq2 = isoPtZ(risU1 - 1.0, v0 - 0.3, entZ1 + 4.8);
+  const plq3 = isoPtZ(risU0 + 1.0, v0 - 0.3, entZ1 + 4.8);
   drawIsoQuad(ctx, [plq0, plq1, plq2, plq3], '#f8fafc', '#0f172a', 0.8 * invScale);
 
-  // 4. Flat roof with light parapet attic trim & 2 roof skylights
+  // 4. Flat roof with light parapet attic trim & dynamically spaced skylights
   drawIsoQuad(ctx, [p.tBack, p.tRight, p.tFront, p.tLeft], '#e2ddd2', '#1e293b', 1.15 * invScale);
-  const rPad = 3.0;
+  const rPad = 3.4;
   const rdB = isoPtZ(u0 + rPad, v1 - rPad, h);
   const rdR = isoPtZ(u1 - rPad, v1 - rPad, h);
   const rdF = isoPtZ(u1 - rPad, v0 + rPad, h);
   const rdL = isoPtZ(u0 + rPad, v0 + rPad, h);
   drawIsoQuad(ctx, [rdB, rdR, rdF, rdL], '#64748b', '#1e293b', 0.9 * invScale);
 
-  // 2 bright isometric glass skylights on roof deck
+  // Dynamically scaled glass skylights along the main roof axis
+  const roofAlongU = lenU >= lenV;
+  const skyCount = Math.max(2, Math.min(4, Math.round(Math.max(lenU, lenV) / 34)));
+  const skyMidU = (u0 + u1) * 0.5;
   const skyMidV = (v0 + v1) * 0.5;
-  for (const frac of [0.28, 0.72]) {
-    const su = u0 + (u1 - u0) * frac;
-    const skB = isoPtZ(su - 5, skyMidV + 4, h + 2.8);
-    const skR = isoPtZ(su + 5, skyMidV + 4, h + 2.8);
-    const skF = isoPtZ(su + 5, skyMidV - 4, h + 2.8);
-    const skL = isoPtZ(su - 5, skyMidV - 4, h + 2.8);
-    const sbL = isoPtZ(su - 5, skyMidV - 4, h);
-    const sbF = isoPtZ(su + 5, skyMidV - 4, h);
-    const sbR = isoPtZ(su + 5, skyMidV + 4, h);
+  for (let si = 0; si < skyCount; si++) {
+    const f = (si + 0.5) / skyCount;
+    const su = roofAlongU ? u0 + rPad + 6 + (lenU - (rPad + 6) * 2) * f : skyMidU;
+    const sv = roofAlongU ? skyMidV : v0 + rPad + 6 + (lenV - (rPad + 6) * 2) * f;
+    const halfU = roofAlongU ? 6.5 : 4.8;
+    const halfV = roofAlongU ? 4.8 : 6.5;
+    const skB = isoPtZ(su - halfU, sv + halfV, h + 3.0);
+    const skR = isoPtZ(su + halfU, sv + halfV, h + 3.0);
+    const skF = isoPtZ(su + halfU, sv - halfV, h + 3.0);
+    const skL = isoPtZ(su - halfU, sv - halfV, h + 3.0);
+    const sbL = isoPtZ(su - halfU, sv - halfV, h);
+    const sbF = isoPtZ(su + halfU, sv - halfV, h);
+    const sbR = isoPtZ(su + halfU, sv + halfV, h);
     drawIsoQuad(ctx, [sbL, sbF, skF, skL], '#334155', '#1e293b', 0.75 * invScale);
     drawIsoQuad(ctx, [sbF, sbR, skR, skF], '#1e293b', '#0f172a', 0.75 * invScale);
     drawIsoQuad(ctx, [skB, skR, skF, skL], '#bae6fd', '#1e293b', 0.85 * invScale);
@@ -2857,10 +2888,10 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     minY = Math.min(minY, anchor.y - prop.height - 20);
     maxY = Math.max(maxY, anchor.y + 16);
   } else if (prop.propKind === 'footballGoal') {
-    minX = Math.min(minX, anchor.x - 18);
-    maxX = Math.max(maxX, anchor.x + 18);
-    minY = Math.min(minY, anchor.y - prop.height - 12);
-    maxY = Math.max(maxY, anchor.y + 12);
+    minX = Math.min(minX, anchor.x - 20);
+    maxX = Math.max(maxX, anchor.x + 20);
+    minY = Math.min(minY, anchor.y - prop.height - 14);
+    maxY = Math.max(maxY, anchor.y + 14);
   } else if (prop.propKind === 'basketballHoop') {
     minX = Math.min(minX, anchor.x - 16);
     maxX = Math.max(maxX, anchor.x + 16);
