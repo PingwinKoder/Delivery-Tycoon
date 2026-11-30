@@ -35,9 +35,10 @@
   }
 }
 
-.animate-expiring-task {
+.expiring-task-row {
   background-color: rgba(239, 68, 68, 0.11);
   border-color: rgba(239, 68, 68, 0.45);
+  animation: none;
 }
 
 /* Dark custom scrollbars across all modals and panels */

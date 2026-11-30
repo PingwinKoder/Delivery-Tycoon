@@ -3753,6 +3753,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
   for (const q of CITY_QUARTERS) {
     if (q.kind !== 'houses') continue;
+    const distFromCenter = Math.hypot((q.uMin + q.uMax) * 0.5, (q.vMin + q.vMax) * 0.5);
+    const isInnerHouseQuarter = !q.isOuterBand && distFromCenter < 950;
+    const minSpacing = isInnerHouseQuarter ? 18 : 12;
+    const skipThreshold = isInnerHouseQuarter ? 0.56 : 0.14;
 
     let benchesInQuarter = 0;
     for (let u = q.uMin + 6; u <= q.uMax - 6; u += 14) {
@@ -3769,10 +3773,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         if (overlapsAnyParking(probeBox, 2.5)) continue;
         if (parcelLockerSlots.some((s) => rectsOverlap(s, probeBox, 2.5))) continue;
         if (garageDriveways.some((dw) => rectsOverlap(dw, probeBox, 1.5))) continue;
-        if (hasNearbySpatialProp(ju, jv, 12)) continue;
+        if (hasNearbySpatialProp(ju, jv, minSpacing)) continue;
 
         const roll = nextResRand();
-        if (roll < 0.14) continue;
+        if (roll < skipThreshold) continue;
 
         // Place an occasional pocket bench only on roomier green clearings (pad = 4 from buildings & fences)
         if (
@@ -3834,7 +3838,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
                 { u: yard.uMax - pad, v: yard.vMax - pad },
               ];
 
-    const maxYardTrees = nextResRand() < 0.55 ? 2 : 1;
+    const yardDist = Math.hypot((yard.uMin + yard.uMax) * 0.5, (yard.vMin + yard.vMax) * 0.5);
+    const maxYardTrees =
+      yardDist < 950
+        ? nextResRand() < 0.5
+          ? 1
+          : 0
+        : nextResRand() < 0.55
+          ? 2
+          : 1;
     let placedInYard = 0;
 
     for (const corner of corners) {

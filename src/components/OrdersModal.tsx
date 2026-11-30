@@ -792,7 +792,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                         <li
                           key={`${selectedDay.weekdayIndex}-${task.taskId}`}
                           className={`rounded-md border py-0.5 px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm min-w-0 ${isExpiring
-                            ? 'animate-expiring-task'
+                            ? 'expiring-task-row'
                             : 'bg-[#182030] border-slate-700/85'
                             }`}
                         >

@@ -1048,10 +1048,10 @@ function drawResidentialGarage3DVector(
   ctx.closePath();
   ctx.fill();
 
-  // Sectional garage door ONLY when facing a visible front wall (+v = left lower wall, +u = right lower wall).
-  // Garages facing upper streets (uMin / vMin) show clean back/side walls with no door on the rear face.
-  if (b.streetSide === 'vMax' || b.streetSide === 'uMax') {
-    const doorOnLeft = b.streetSide === 'vMax';
+  // Sectional garage door ONLY when facing a visible front wall (vMin = left lower wall, uMax = right lower wall).
+  // Garages facing upper streets (uMin / vMax) show clean back/side walls with no door on the rear face.
+  if (b.streetSide === 'vMin' || b.streetSide === 'uMax') {
+    const doorOnLeft = b.streetSide === 'vMin';
     const d0 = doorOnLeft ? p.bLeft : p.bFront;
     const d1 = doorOnLeft ? p.bFront : p.bRight;
     const t0 = doorOnLeft ? p.tLeft : p.tFront;
