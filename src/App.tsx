@@ -98,7 +98,6 @@ import {
   type GameSettings,
   isMobileTouchDevice,
   loadGameSettings,
-  requestMobileFullscreen,
   saveGameSettings,
 } from './utils/settingsSystem';
 
@@ -345,7 +344,14 @@ export function App() {
   const [cameraTransition, setCameraTransition] = useState<'to-game' | 'to-menu' | null>(null);
   const [hudVisible, setHudVisible] = useState<boolean>(false);
   const [mapReady, setMapReady] = useState<boolean>(false);
+  const [atlasReady, setAtlasReady] = useState<boolean>(false);
   const [startDataReady, setStartDataReady] = useState<boolean>(false);
+  const [stylesReady, setStylesReady] = useState<boolean>(() =>
+    typeof document !== 'undefined'
+      ? document.readyState === 'complete' && document.styleSheets.length > 0
+      : false
+  );
+  const splashProgressRef = useRef<number>(15);
   const [sessionEpoch, setSessionEpoch] = useState<number>(0);
 
   const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
@@ -425,6 +431,20 @@ export function App() {
     introRafIdsRef.current = [raf1];
   }, [clearIntroRafs]);
 
+  const updateSplashProgress = useCallback((pct: number) => {
+    const next = Math.max(splashProgressRef.current, Math.min(100, Math.round(pct)));
+    splashProgressRef.current = next;
+    const bar = document.getElementById('app-splash-bar');
+    const pctEl = document.getElementById('app-splash-pct');
+    if (bar) bar.style.width = `${next}%`;
+    if (pctEl) pctEl.textContent = `${next}%`;
+  }, []);
+
+  const handleAtlasReady = useCallback(() => {
+    setAtlasReady(true);
+    updateSplashProgress(75);
+  }, [updateSplashProgress]);
+
   const handleMapReady = useCallback(() => {
     setMapReady(true);
   }, []);
@@ -434,6 +454,33 @@ export function App() {
     setSaveSlots(getAllSaveSlots());
     setSettings(loadGameSettings());
     setStartDataReady(true);
+    updateSplashProgress(40);
+  }, [updateSplashProgress]);
+
+  // Confirm document & stylesheets have fully loaded before revealing UI
+  useEffect(() => {
+    const checkLoaded = () => {
+      if (document.readyState === 'complete' && document.styleSheets.length > 0) {
+        setStylesReady(true);
+        return true;
+      }
+      return false;
+    };
+    if (checkLoaded()) return;
+
+    const onLoad = () => {
+      setStylesReady(true);
+    };
+    window.addEventListener('load', onLoad, { once: true });
+    const poll = window.setInterval(() => {
+      if (checkLoaded()) {
+        window.clearInterval(poll);
+      }
+    }, 60);
+    return () => {
+      window.removeEventListener('load', onLoad);
+      window.clearInterval(poll);
+    };
   }, []);
 
   // Keep mobile vs PC detection synced on resize / orientation change for FPS cap selection
@@ -445,44 +492,40 @@ export function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Automatically enforce fullscreen mode on mobile devices upon user touch/pointer interaction
+  // Keep the HTML splash screen visible until saves/settings, sprite atlas, first full map frame,
+  // and document stylesheets are all ready, then hold 100% briefly before fading out cleanly
   useEffect(() => {
-    const handleMobileInteraction = () => {
-      if (isMobileTouchDevice()) {
-        requestMobileFullscreen();
-      }
-    };
+    if (atlasReady && !mapReady) {
+      updateSplashProgress(75);
+    }
+    if (!mapReady || !startDataReady || !stylesReady) return;
+    updateSplashProgress(100);
 
-    window.addEventListener('pointerdown', handleMobileInteraction, { passive: true });
-    window.addEventListener('touchend', handleMobileInteraction, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', handleMobileInteraction);
-      window.removeEventListener('touchend', handleMobileInteraction);
-    };
-  }, []);
-
-  // Keep the HTML splash screen visible until BOTH MapCanvas rendered its first full frame
-  // AND StartScreenModal save slots / settings are hydrated
-  useEffect(() => {
-    if (!mapReady || !startDataReady) return;
     const splash = document.getElementById('app-splash');
     if (!splash) return;
 
+    let raf1: number | null = null;
+    let raf2: number | null = null;
     let removeTimer: number | null = null;
-    const rafId = window.requestAnimationFrame(() => {
-      splash.classList.add('is-hidden');
-      removeTimer = window.setTimeout(() => {
-        splash.remove();
-      }, 440);
-    });
+
+    const holdTimer = window.setTimeout(() => {
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          splash.classList.add('is-hidden');
+          removeTimer = window.setTimeout(() => {
+            splash.remove();
+          }, 440);
+        });
+      });
+    }, 350);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      if (removeTimer !== null) {
-        window.clearTimeout(removeTimer);
-      }
+      window.clearTimeout(holdTimer);
+      if (raf1 !== null) window.cancelAnimationFrame(raf1);
+      if (raf2 !== null) window.cancelAnimationFrame(raf2);
+      if (removeTimer !== null) window.clearTimeout(removeTimer);
     };
-  }, [mapReady, startDataReady]);
+  }, [atlasReady, mapReady, startDataReady, stylesReady, updateSplashProgress]);
 
   const handleIntroFlyInComplete = useCallback(() => {
     setStartScreenMounted(false);
@@ -1405,6 +1448,7 @@ export function App() {
         quickBoxPlacementMode={quickBoxPlacementMode}
         onSelectQuickBoxSlot={handleSelectQuickBoxSlot}
         onFpsChange={setFps}
+        onAtlasReady={handleAtlasReady}
         onMapReady={handleMapReady}
         onIntroFlyInComplete={handleIntroFlyInComplete}
         onOutroFlyOutComplete={handleOutroFlyOutComplete}

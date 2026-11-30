@@ -31,6 +31,8 @@
         margin: 0;
         padding: 0;
         overflow: hidden;
+        background-color: #0f172a;
+        color: #f1f5f9;
       }
       #app-splash {
         position: fixed;
@@ -51,14 +53,6 @@
         opacity: 0;
         pointer-events: none;
       }
-      .app-splash-spinner {
-        width: 34px;
-        height: 34px;
-        border-radius: 9999px;
-        border: 3px solid rgba(148, 163, 184, 0.25);
-        border-top-color: #f97316;
-        animation: app-splash-spin 0.8s linear infinite;
-      }
       .app-splash-title {
         font-size: 20px;
         font-weight: 800;
@@ -66,25 +60,60 @@
         color: #f8fafc;
         margin: 0;
       }
-      .app-splash-label {
+      .app-splash-progress-wrap {
+        width: 220px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .app-splash-track {
+        width: 100%;
+        height: 8px;
+        border-radius: 9999px;
+        background-color: #1e293b;
+        overflow: hidden;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .app-splash-bar {
+        width: 15%;
+        height: 100%;
+        border-radius: 9999px;
+        background-color: #f97316;
+        transition: width 180ms ease-out;
+      }
+      .app-splash-meta {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         font-size: 12px;
         font-weight: 500;
         color: #94a3b8;
+      }
+      .app-splash-label {
         margin: 0;
       }
-      @keyframes app-splash-spin {
-        to {
-          transform: rotate(360deg);
-        }
+      .app-splash-pct {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: #f8fafc;
       }
     </style>
   </head>
   <body>
     <div id="root"></div>
     <div id="app-splash" role="status" aria-live="polite" aria-label="Ładowanie miasta">
-      <div class="app-splash-spinner" aria-hidden="true"></div>
       <p class="app-splash-title">Delivery Tycoon</p>
-      <p class="app-splash-label">Ładowanie miasta...</p>
+      <div class="app-splash-progress-wrap">
+        <div class="app-splash-track" aria-hidden="true">
+          <div id="app-splash-bar" class="app-splash-bar" style="width: 15%"></div>
+        </div>
+        <div class="app-splash-meta">
+          <span class="app-splash-label">Ładowanie miasta...</span>
+          <span id="app-splash-pct" class="app-splash-pct">15%</span>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
     <script>

@@ -1529,44 +1529,89 @@ export function mergeEntitiesIntoBackToFrontOrder<
   buildingsBackToFront: TBuilding[],
   entities: DepthSortedEntity[]
 ): Array<DepthSceneItem<TBuilding>> {
-  let list: Array<DepthSceneItem<TBuilding>> = buildingsBackToFront.map((item) => ({
-    kind: 'building',
-    item,
-  }));
+  const n = buildingsBackToFront.length;
+  const list: Array<DepthSceneItem<TBuilding>> = new Array(n);
+  for (let i = 0; i < n; i++) {
+    list[i] = { kind: 'building', item: buildingsBackToFront[i] };
+  }
 
   if (entities.length === 0) return list;
 
   // Sort entities back-to-front by isometric depth before inserting sequentially
-  const sortedEntities = [...entities].sort(
-    (a, b) => a.uMin + a.uMax - (a.vMin + a.vMax) - (b.uMin + b.uMax - (b.vMin + b.vMax))
-  );
+  const sortedEntities =
+    entities.length === 1
+      ? entities
+      : [...entities].sort(
+          (a, b) => a.uMin + a.uMax - (a.vMin + a.vMax) - (b.uMin + b.uMax - (b.vMin + b.vMax))
+        );
 
-  const getBox = (entry: DepthSceneItem<TBuilding>) =>
-    entry.kind === 'building' ? entry.item : entry.entity;
+  const eps = 1e-3;
 
-  for (const entity of sortedEntities) {
-    const before: Array<DepthSceneItem<TBuilding>> = [];
-    const after: Array<DepthSceneItem<TBuilding>> = [];
+  for (let ei = 0; ei < sortedEntities.length; ei++) {
+    const entity = sortedEntities[ei];
+    const eXMin = entity.uMin + entity.vMin;
+    const eXMax = entity.uMax + entity.vMax;
+    const entityDepth = entity.uMin + entity.uMax - (entity.vMin + entity.vMax);
+    const len = list.length;
 
-    for (const entry of list) {
-      const box = getBox(entry);
-      let mustFollowEntity = isBoxBehind(entity, box);
-      if (!mustFollowEntity && after.length > 0) {
-        for (const prevAfter of after) {
-          if (isBoxBehind(getBox(prevAfter), box)) {
-            mustFollowEntity = true;
-            break;
-          }
+    // Single linear O(N) scan with fast X-projection overlap filter (no nested O(N^2) pass)
+    let lastMustBeBefore = -1;
+    let firstMustBeAfter = len;
+    let lastDepthBefore = -1;
+
+    for (let i = 0; i < len; i++) {
+      const entry = list[i];
+      const box = entry.kind === 'building' ? entry.item : entry.entity;
+      const overlapsX = box.uMax + box.vMax > eXMin + eps && eXMax > box.uMin + box.vMin + eps;
+
+      if (overlapsX) {
+        const entityBehindBox =
+          (entity.uMax <= box.uMin + eps || entity.vMin >= box.vMax - eps) &&
+          !(box.uMax <= entity.uMin + eps || box.vMin >= entity.vMax - eps);
+        if (entityBehindBox) {
+          if (i < firstMustBeAfter) firstMustBeAfter = i;
+          continue;
+        }
+        const boxBehindEntity =
+          (box.uMax <= entity.uMin + eps || box.vMin >= entity.vMax - eps) &&
+          !(entity.uMax <= box.uMin + eps || entity.vMin >= box.vMax - eps);
+        if (boxBehindEntity) {
+          lastMustBeBefore = i;
         }
       }
-      if (mustFollowEntity) {
-        after.push(entry);
-      } else {
-        before.push(entry);
+
+      if (i < firstMustBeAfter) {
+        const boxDepth = box.uMin + box.uMax - (box.vMin + box.vMax);
+        if (boxDepth <= entityDepth) {
+          lastDepthBefore = i;
+        }
       }
     }
 
-    list = [...before, { kind: 'entity', entity }, ...after];
+    if (lastMustBeBefore < firstMustBeAfter) {
+      const insertIdx = Math.min(firstMustBeAfter, Math.max(lastMustBeBefore, lastDepthBefore) + 1);
+      list.splice(insertIdx, 0, { kind: 'entity', entity });
+    } else {
+      // Rare topological tie span: partition only the narrow [firstMustBeAfter..lastMustBeBefore] window in O(W)
+      const sliceBefore: Array<DepthSceneItem<TBuilding>> = [];
+      const sliceAfter: Array<DepthSceneItem<TBuilding>> = [];
+      for (let i = firstMustBeAfter; i <= lastMustBeBefore; i++) {
+        const entry = list[i];
+        const box = entry.kind === 'building' ? entry.item : entry.entity;
+        if (isBoxBehind(entity, box)) {
+          sliceAfter.push(entry);
+        } else {
+          sliceBefore.push(entry);
+        }
+      }
+      list.splice(
+        firstMustBeAfter,
+        lastMustBeBefore - firstMustBeAfter + 1,
+        ...sliceBefore,
+        { kind: 'entity', entity },
+        ...sliceAfter
+      );
+    }
   }
 
   return list;
@@ -3696,9 +3741,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           continue;
         }
         if (isPointOnParkPathOrPlaza(ju, jv, 8.5)) continue;
-        if (placedParkTrees.some((t) => Math.hypot(t.u - ju, t.v - jv) < 21)) continue;
-        // Skip ~20% for airy natural park clearings
-        if (nextParkRand() < 0.2) continue;
+        if (placedParkTrees.some((t) => Math.hypot(t.u - ju, t.v - jv) < 23)) continue;
+        // Skip ~34% for airy natural park clearings
+        if (nextParkRand() < 0.34) continue;
 
         const isConifer = nextParkRand() < 0.32;
         const crownRadius = isConifer ? 8.0 + nextParkRand() * 2.4 : 8.8 + nextParkRand() * 3.2;
@@ -3755,8 +3800,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     if (q.kind !== 'houses') continue;
     const distFromCenter = Math.hypot((q.uMin + q.uMax) * 0.5, (q.vMin + q.vMax) * 0.5);
     const isInnerHouseQuarter = !q.isOuterBand && distFromCenter < 950;
-    const minSpacing = isInnerHouseQuarter ? 18 : 12;
-    const skipThreshold = isInnerHouseQuarter ? 0.56 : 0.14;
+    const minSpacing = isInnerHouseQuarter ? 20 : 14;
+    const skipThreshold = isInnerHouseQuarter ? 0.63 : 0.3;
 
     let benchesInQuarter = 0;
     for (let u = q.uMin + 6; u <= q.uMax - 6; u += 14) {
@@ -3894,13 +3939,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   const forestVMin = Math.floor(Math.min(...mapIsoCorners.map((p) => p.v)));
   const forestVMax = Math.ceil(Math.max(...mapIsoCorners.map((p) => p.v)));
 
-  for (let u = forestUMin; u <= forestUMax; u += 18) {
-    for (let v = forestVMin; v <= forestVMax; v += 18) {
+  for (let u = forestUMin; u <= forestUMax; u += 20) {
+    for (let v = forestVMin; v <= forestVMax; v += 20) {
       const ju = u + (nextForestRand() - 0.5) * 14;
       const jv = v + (nextForestRand() - 0.5) * 14;
 
-      // Natural glades / clearings (~17% skipped so groves feel organic rather than a rigid grid)
-      if (nextForestRand() < 0.17) continue;
+      // Natural glades / clearings (~30% skipped so groves feel organic rather than a rigid grid)
+      if (nextForestRand() < 0.3) continue;
 
       // Fast canvas-edge rejection before obstacle checks
       const screenPt = isoToCanvas(ju, jv);
@@ -3917,7 +3962,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
       if (inInnerQuarter) continue;
 
-      if (hasNearbySpatialProp(ju, jv, 14.5)) continue;
+      if (hasNearbySpatialProp(ju, jv, 16.5)) continue;
 
       const probeBox = { uMin: ju - 4, uMax: ju + 4, vMin: jv - 4, vMax: jv + 4 };
       if (!isBuildingVisibleInMap(probeBox.uMin, probeBox.uMax, probeBox.vMin, probeBox.vMax, 44)) continue;

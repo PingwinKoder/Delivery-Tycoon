@@ -174,6 +174,7 @@ interface MapCanvasProps {
   quickBoxPlacementMode?: boolean;
   onSelectQuickBoxSlot?: (slotId: string) => void;
   onFpsChange?: (fps: number) => void;
+  onAtlasReady?: () => void;
   onMapReady?: () => void;
   onIntroFlyInComplete?: () => void;
   onOutroFlyOutComplete?: () => void;
@@ -205,7 +206,7 @@ interface MapCanvasProps {
 
 const MAP_SIZE: Size = { width: MAP_WIDTH, height: MAP_HEIGHT };
 const FPS_SAMPLE_WINDOW_MS = 500;
-const MAX_MOBILE_CANVAS_DPR = 1.5;
+const MAX_MOBILE_CANVAS_DPR = 1.25;
 const MAX_DESKTOP_CANVAS_DPR = 2;
 const DEFAULT_ACTIVE_VEHICLE: ActiveVehicleSelection = { type: 'bike', index: 1 };
 const CAMERA_INTRO_DURATION_MS = 2500;
@@ -340,6 +341,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   quickBoxPlacementMode = false,
   onSelectQuickBoxSlot,
   onFpsChange,
+  onAtlasReady,
   onMapReady,
   onIntroFlyInComplete,
   onOutroFlyOutComplete,
@@ -424,7 +426,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
-    onMapReady,
+    onAtlasReady,
+  onMapReady,
     onIntroFlyInComplete,
     onOutroFlyOutComplete,
     onCourierAtBaseChange,
@@ -459,7 +462,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
-    onMapReady,
+    onAtlasReady,
+  onMapReady,
     onIntroFlyInComplete,
     onOutroFlyOutComplete,
     onCourierAtBaseChange,
@@ -955,6 +959,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             undefined,
             sceneSpriteAtlasRef.current
           );
+        }
+        if (!hasNotifiedAtlasReady) {
+          hasNotifiedAtlasReady = true;
+          propsRef.current.onAtlasReady?.();
         }
       }
     };
@@ -2762,6 +2770,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       rafId = requestAnimationFrame(drawScene);
     };
 
+    let hasNotifiedAtlasReady = false;
     let hasNotifiedMapReady = false;
     let mapReadyRafId: number | null = null;
 
