@@ -1,5 +1,6 @@
 import type { Building } from '../../types/building';
 import {
+  PROCEDURAL_URBAN_PROPS,
   SPRITE_ATLAS_GUTTER,
   SPRITE_ATLAS_MAX_SIZE,
   type BuildingPrismPoints,
@@ -115,6 +116,42 @@ export function renderBuildingFootprints(
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     }
+  }
+
+  // Also draw simplified 2D footprints for market stalls & food booths in footprintOnly mode
+  for (const prop of PROCEDURAL_URBAN_PROPS) {
+    if (prop.propKind !== 'marketStall' && prop.propKind !== 'foodBooth') continue;
+    if (
+      viewBounds &&
+      (prop.maxX < viewBounds.minX ||
+        prop.minX > viewBounds.maxX ||
+        prop.maxY < viewBounds.minY ||
+        prop.minY > viewBounds.maxY)
+    ) {
+      continue;
+    }
+    const pBack = isoToCanvas(prop.uMin, prop.vMin);
+    const pRight = isoToCanvas(prop.uMax, prop.vMin);
+    const pFront = isoToCanvas(prop.uMax, prop.vMax);
+    const pLeft = isoToCanvas(prop.uMin, prop.vMax);
+
+    ctx.beginPath();
+    ctx.moveTo(pBack.x, pBack.y);
+    ctx.lineTo(pRight.x, pRight.y);
+    ctx.lineTo(pFront.x, pFront.y);
+    ctx.lineTo(pLeft.x, pLeft.y);
+    ctx.closePath();
+
+    ctx.fillStyle =
+      prop.propKind === 'foodBooth'
+        ? prop.boothType === 'ice_cream'
+          ? 'rgba(244, 114, 182, 0.55)'
+          : 'rgba(250, 204, 21, 0.58)'
+        : 'rgba(234, 88, 12, 0.45)';
+    ctx.fill();
+    ctx.lineWidth = 1.4 * invScale;
+    ctx.strokeStyle = '#1e293b';
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -1608,6 +1645,199 @@ function drawUrbanProp3D(
     return;
   }
 
+  if (prop.propKind === 'marketStall') {
+    const awningPalettes: ReadonlyArray<{ main: string; stripe: string; crate1: string; crate2: string }> = [
+      { main: '#dc2626', stripe: '#f8fafc', crate1: '#ef4444', crate2: '#22c55e' },
+      { main: '#ea580c', stripe: '#fef3c7', crate1: '#f97316', crate2: '#eab308' },
+      { main: '#16a34a', stripe: '#f8fafc', crate1: '#4ade80', crate2: '#facc15' },
+      { main: '#2563eb', stripe: '#f8fafc', crate1: '#ec4899', crate2: '#a855f7' },
+    ];
+    const pal = awningPalettes[prop.variant % awningPalettes.length];
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const counterH = 5.5;
+    const roofH = prop.height;
+
+    ctx.save();
+    // Soft ground shadow
+    const sBack = isoToCanvas(u0, v0);
+    const sRight = isoToCanvas(u1, v0);
+    const sFront = isoToCanvas(u1, v1);
+    const sLeft = isoToCanvas(u0, v1);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(sBack.x + 2.5, sBack.y + 1.5);
+    ctx.lineTo(sRight.x + 2.5, sRight.y + 1.5);
+    ctx.lineTo(sFront.x + 2.5, sFront.y + 1.5);
+    ctx.lineTo(sLeft.x + 2.5, sLeft.y + 1.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wooden counter base (left + right visible faces + top)
+    const cL0 = isoPtZ(u0, v1, 0);
+    const cF0 = isoPtZ(u1, v1, 0);
+    const cR0 = isoPtZ(u1, v0, 0);
+    const cB1 = isoPtZ(u0, v0, counterH);
+    const cL1 = isoPtZ(u0, v1, counterH);
+    const cF1 = isoPtZ(u1, v1, counterH);
+    const cR1 = isoPtZ(u1, v0, counterH);
+
+    drawIsoQuad(ctx, [cL0, cF0, cF1, cL1], '#9a6b43', '#1e293b', 0.9 * invScale);
+    drawIsoQuad(ctx, [cF0, cR0, cR1, cF1], '#7c5333', '#1e293b', 0.9 * invScale);
+    drawIsoQuad(ctx, [cB1, cR1, cF1, cL1], '#c79663', '#1e293b', 0.85 * invScale);
+
+    // Colorful produce / flower crates on the wooden counter
+    const midU = (u0 + u1) * 0.5;
+    const midV = (v0 + v1) * 0.5;
+    const crateA = isoPtZ(u0 + (midU - u0) * 0.55, midV, counterH + 1.8);
+    const crateB = isoPtZ(midU + (u1 - midU) * 0.45, midV, counterH + 1.8);
+    ctx.fillStyle = pal.crate1;
+    ctx.beginPath();
+    ctx.arc(crateA.x, crateA.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pal.crate2;
+    ctx.beginPath();
+    ctx.arc(crateB.x, crateB.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4 slim wooden support poles
+    const corners: Array<[number, number]> = [
+      [u0 + 0.6, v0 + 0.6],
+      [u1 - 0.6, v0 + 0.6],
+      [u0 + 0.6, v1 - 0.6],
+      [u1 - 0.6, v1 - 0.6],
+    ];
+    ctx.strokeStyle = '#3f2a1d';
+    ctx.lineWidth = 1.25 * invScale;
+    for (const [cu, cv] of corners) {
+      const bot = isoPtZ(cu, cv, counterH);
+      const top = isoPtZ(cu, cv, roofH - 1.5);
+      ctx.beginPath();
+      ctx.moveTo(bot.x, bot.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+    }
+
+    // Striped pitched awning canopy
+    const aBack = isoPtZ(u0 - 0.8, v0 - 0.8, roofH + 1.5);
+    const aRight = isoPtZ(u1 + 0.8, v0 - 0.8, roofH + 1.5);
+    const aFront = isoPtZ(u1 + 0.8, v1 + 0.8, roofH - 1.5);
+    const aLeft = isoPtZ(u0 - 0.8, v1 + 0.8, roofH - 1.5);
+    drawIsoQuad(ctx, [aBack, aRight, aFront, aLeft], pal.main, '#1e293b', 1.0 * invScale);
+
+    // 3 alternating awning stripes across the canopy
+    const stripes = 5;
+    for (let s = 0; s < stripes; s += 2) {
+      const t0 = s / stripes;
+      const t1 = (s + 1) / stripes;
+      const lerp = (p1: { x: number; y: number }, p2: { x: number; y: number }, t: number) => ({
+        x: p1.x + (p2.x - p1.x) * t,
+        y: p1.y + (p2.y - p1.y) * t,
+      });
+      drawIsoQuad(
+        ctx,
+        [lerp(aBack, aRight, t0), lerp(aBack, aRight, t1), lerp(aLeft, aFront, t1), lerp(aLeft, aFront, t0)],
+        pal.stripe
+      );
+    }
+
+    // Re-stroke crisp awning outline
+    drawIsoQuad(ctx, [aBack, aRight, aFront, aLeft], undefined, '#1e293b', 1.0 * invScale);
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'foodBooth') {
+    const isIceCream = prop.boothType === 'ice_cream';
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const h = prop.height;
+
+    const wallLeft = isIceCream ? '#fce7f3' : '#fef08a';
+    const wallRight = isIceCream ? '#fbcfe8' : '#fde047';
+    const roofCol = isIceCream ? '#f472b6' : '#ef4444';
+    const trimCol = isIceCream ? '#db2777' : '#b91c1c';
+
+    ctx.save();
+    // Ground shadow
+    const sBack = isoToCanvas(u0, v0);
+    const sRight = isoToCanvas(u1, v0);
+    const sFront = isoToCanvas(u1, v1);
+    const sLeft = isoToCanvas(u0, v1);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(sBack.x + 3, sBack.y + 1.8);
+    ctx.lineTo(sRight.x + 3, sRight.y + 1.8);
+    ctx.lineTo(sFront.x + 3, sFront.y + 1.8);
+    ctx.lineTo(sLeft.x + 3, sLeft.y + 1.8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Kiosk prism walls & roof
+    const bL = isoPtZ(u0, v1, 0);
+    const bF = isoPtZ(u1, v1, 0);
+    const bR = isoPtZ(u1, v0, 0);
+    const tB = isoPtZ(u0, v0, h);
+    const tL = isoPtZ(u0, v1, h);
+    const tF = isoPtZ(u1, v1, h);
+    const tR = isoPtZ(u1, v0, h);
+
+    drawIsoQuad(ctx, [bL, bF, tF, tL], wallLeft, '#1e293b', 1.0 * invScale);
+    drawIsoQuad(ctx, [bF, bR, tR, tF], wallRight, '#1e293b', 1.0 * invScale);
+    drawIsoQuad(ctx, [tB, tR, tF, tL], roofCol, '#1e293b', 1.05 * invScale);
+
+    // Serving window & counter ledge on left front wall
+    const w0 = isoPtZ(u0 + 2.2, v1, 6.2);
+    const w1 = isoPtZ(u1 - 2.2, v1, 6.2);
+    const w2 = isoPtZ(u1 - 2.2, v1, h - 4.2);
+    const w3 = isoPtZ(u0 + 2.2, v1, h - 4.2);
+    drawIsoQuad(ctx, [w0, w1, w2, w3], '#1e293b', trimCol, 0.9 * invScale);
+
+    // Roof icon sign (ice-cream cone or hot-dog)
+    const signCenter = isoPtZ((u0 + u1) * 0.5, (v0 + v1) * 0.5, h + 1.2);
+    if (isIceCream) {
+      // Waffle cone + pink scoop
+      ctx.fillStyle = '#d97706';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(signCenter.x - 2.6, signCenter.y - 4.5);
+      ctx.lineTo(signCenter.x + 2.6, signCenter.y - 4.5);
+      ctx.lineTo(signCenter.x, signCenter.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f9a8d4';
+      ctx.beginPath();
+      ctx.arc(signCenter.x, signCenter.y - 6.0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Hot-dog bun + sausage + mustard zig-zag
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(signCenter.x, signCenter.y - 3.6, 5.2, 2.5, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.ellipse(signCenter.x, signCenter.y - 4.1, 4.4, 1.35, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   // Park street lamp
   const c = isoToCanvas(prop.u, prop.v);
   const h = prop.height;
@@ -1769,6 +1999,10 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `bench:${prop.axis}:${prop.facingSign}`;
     case 'fountain':
       return `fountain:${Math.round(prop.radius)}`;
+    case 'marketStall':
+      return `stall:${prop.axis}:${prop.variant}`;
+    case 'foodBooth':
+      return `booth:${prop.boothType}`;
   }
 }
 
@@ -1798,6 +2032,11 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, p1.x, p2.x) + 4;
     minY = Math.min(minY, p1.y, p2.y) - prop.height - 6;
     maxY = Math.max(maxY, p1.y, p2.y) + 6;
+  } else if (prop.propKind === 'marketStall' || prop.propKind === 'foodBooth') {
+    minX = Math.min(minX, anchor.x - 20);
+    maxX = Math.max(maxX, anchor.x + 22);
+    minY = Math.min(minY, anchor.y - prop.height - 16);
+    maxY = Math.max(maxY, anchor.y + 14);
   }
 
   minX = Math.floor(minX);

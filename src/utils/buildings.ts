@@ -979,6 +979,20 @@ export interface GarageDrivewaySpec {
   vMax: number;
 }
 
+export interface MarketSquareLayoutSpec {
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  plazaUMin: number;
+  plazaUMax: number;
+  plazaVMin: number;
+  plazaVMax: number;
+  centerU: number;
+  centerV: number;
+  pathWidth: number;
+}
+
 export type UrbanProp3D =
   | {
       propKind: 'fountain';
@@ -1068,6 +1082,43 @@ export type UrbanProp3D =
       id: string;
       u: number;
       v: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'marketStall';
+      id: string;
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      variant: number;
+      width: number;
+      depth: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'foodBooth';
+      id: string;
+      u: number;
+      v: number;
+      boothType: 'ice_cream' | 'hot_dog';
+      width: number;
+      depth: number;
       height: number;
       uMin: number;
       uMax: number;
@@ -1742,6 +1793,7 @@ export interface ProceduralCityStructures {
   houseYards: HouseYardFence[];
   serviceFacilities: ServiceFacilitySpec[];
   parkLayout: ParkLayoutSpec | null;
+  marketSquareLayout: MarketSquareLayoutSpec | null;
   garageDriveways: GarageDrivewaySpec[];
   urbanProps: UrbanProp3D[];
 }
@@ -3318,6 +3370,16 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
   for (const q of CITY_QUARTERS) {
     if (q.kind !== 'houses' || q.isOuterBand) continue;
+    const housesInQuarter = raw.filter(
+      (b) =>
+        b.typ === 'dom' &&
+        b.uMin >= q.uMin &&
+        b.uMax <= q.uMax &&
+        b.vMin >= q.vMin &&
+        b.vMax <= q.vMax
+    ).length;
+    if (housesInQuarter <= 0) continue;
+    let placedInQuarter = 0;
 
     const strips: GarageStrip[] = [];
     // Check all 4 quarter edges, adding strips strictly where an active street runs along the edge
@@ -3378,18 +3440,19 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
 
     for (const strip of strips) {
+      if (placedInQuarter >= housesInQuarter) break;
       if (strip.spanMax - strip.spanMin < GARAGE_BAY_WIDTH) continue;
       let pos = strip.spanMin;
-      while (pos + GARAGE_BAY_WIDTH <= strip.spanMax) {
+      while (pos + GARAGE_BAY_WIDTH <= strip.spanMax && placedInQuarter < housesInQuarter) {
         const firstBox = makeGarageBayBox(strip, pos);
         if (!canPlaceGarageBay(firstBox)) {
           pos += 2;
           continue;
         }
 
-        // Extend into a contiguous wall-to-wall garage row (up to 6 bays) if the gap is wide enough
+        // Extend into a contiguous wall-to-wall garage row (up to 4 bays) within the quarter house cap
         const rowBoxes = [firstBox];
-        while (rowBoxes.length < 6) {
+        while (rowBoxes.length < 4 && placedInQuarter + rowBoxes.length < housesInQuarter) {
           const nextPos = pos + rowBoxes.length * GARAGE_BAY_WIDTH;
           if (nextPos + GARAGE_BAY_WIDTH > strip.spanMax) break;
           const nextBox = makeGarageBayBox(strip, nextPos);
@@ -3400,6 +3463,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const rowColorVariant = garageRowSeq++ % 4;
         let placedCount = 0;
         for (const box of rowBoxes) {
+          if (placedInQuarter >= housesInQuarter) break;
           const placedGarage = tryPush({
             id: `b_garaz_${++garageSeq}`,
             typ: 'garaz',
@@ -3417,6 +3481,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           });
           if (!placedGarage) break;
           placedCount++;
+          placedInQuarter++;
 
           const dw: GarageDrivewaySpec =
             strip.streetSide === 'vMin'
@@ -3440,6 +3505,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // ---------------------------------------------------------------------------
   const urbanProps: UrbanProp3D[] = [];
   let parkLayout: ParkLayoutSpec | null = null;
+  let marketSquareLayout: MarketSquareLayoutSpec | null = null;
   let propSeq = 0;
 
   const makeTreeProp = (
@@ -3823,12 +3889,12 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const roll = nextResRand();
         if (roll < skipThreshold) continue;
 
-        // Place an occasional pocket bench only on roomier green clearings (pad = 4 from buildings & fences)
+        // Place pocket benches on green clearings (up to 4 per house quarter, pad = 3.5 from buildings & fences)
         if (
-          benchesInQuarter < 2 &&
-          roll > 0.9 &&
-          !raw.some((b) => rectsOverlap(b, probeBox, 4)) &&
-          !houseYards.some((hy) => rectsOverlap(hy, probeBox, 4))
+          benchesInQuarter < 4 &&
+          roll > 0.8 &&
+          !raw.some((b) => rectsOverlap(b, probeBox, 3.5)) &&
+          !houseYards.some((hy) => rectsOverlap(hy, probeBox, 3.5))
         ) {
           const axis = nextResRand() < 0.5 ? 'u' : 'v';
           const facing: 1 | -1 = nextResRand() < 0.5 ? 1 : -1;
@@ -3993,6 +4059,210 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
+  // 9. Kameralny ryneczek miejski w kwartale q_1_6 (plac targowy, stragany, budki z lodami/hot-dogami, ławki, latarnie, zieleń)
+  const marketQuarter = CITY_QUARTERS.find((q) => q.id === 'q_1_6');
+  if (marketQuarter) {
+    const mqU0 = marketQuarter.uMin;
+    const mqU1 = marketQuarter.uMax;
+    const mqV0 = marketQuarter.vMin;
+    const mqV1 = marketQuarter.vMax;
+    const mqW = mqU1 - mqU0;
+    const mqH = mqV1 - mqV0;
+    const centerU = (mqU0 + mqU1) * 0.5;
+    const centerV = (mqV0 + mqV1) * 0.5;
+    const plazaInsetU = Math.min(34, mqW * 0.22);
+    const plazaInsetV = Math.min(34, mqH * 0.22);
+    const plazaUMin = round1(mqU0 + plazaInsetU);
+    const plazaUMax = round1(mqU1 - plazaInsetU);
+    const plazaVMin = round1(mqV0 + plazaInsetV);
+    const plazaVMax = round1(mqV1 - plazaInsetV);
+    const pathWidth = 14;
+
+    marketSquareLayout = {
+      uMin: mqU0,
+      uMax: mqU1,
+      vMin: mqV0,
+      vMax: mqV1,
+      plazaUMin,
+      plazaUMax,
+      plazaVMin,
+      plazaVMax,
+      centerU,
+      centerV,
+      pathWidth,
+    };
+
+    const placedMarketBoxes: Array<{ uMin: number; uMax: number; vMin: number; vMax: number }> = [];
+    const isMarketSpotClear = (
+      box: { uMin: number; uMax: number; vMin: number; vMax: number },
+      obstaclePad = 8
+    ): boolean => {
+      if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, 24)) return false;
+      if (rectOverlapsActiveStreet(box.uMin, box.uMax, box.vMin, box.vMax)) return false;
+      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 12)) return false;
+      if (raw.some((b) => rectsOverlap(b, box, obstaclePad))) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, obstaclePad))) return false;
+      if (placedMarketBoxes.some((mb) => rectsOverlap(mb, box, 3))) return false;
+      return true;
+    };
+
+    const makeMarketStallProp = (u: number, v: number, axis: 'u' | 'v', variant: number): UrbanProp3D => {
+      const width = 13;
+      const depth = 8;
+      const height = 15;
+      const halfU = (axis === 'u' ? width : depth) * 0.5;
+      const halfV = (axis === 'u' ? depth : width) * 0.5;
+      const c = isoToCanvas(u, v);
+      return {
+        propKind: 'marketStall',
+        id: `prop_stall_${++propSeq}`,
+        u: round1(u),
+        v: round1(v),
+        axis,
+        variant,
+        width,
+        depth,
+        height,
+        uMin: round1(u - halfU),
+        uMax: round1(u + halfU),
+        vMin: round1(v - halfV),
+        vMax: round1(v + halfV),
+        minX: c.x - 16,
+        maxX: c.x + 18,
+        minY: c.y - height - 10,
+        maxY: c.y + 12,
+      };
+    };
+
+    const makeFoodBoothProp = (u: number, v: number, boothType: 'ice_cream' | 'hot_dog'): UrbanProp3D => {
+      const width = 15;
+      const depth = 11;
+      const height = 18;
+      const halfU = width * 0.5;
+      const halfV = depth * 0.5;
+      const c = isoToCanvas(u, v);
+      return {
+        propKind: 'foodBooth',
+        id: `prop_booth_${++propSeq}`,
+        u: round1(u),
+        v: round1(v),
+        boothType,
+        width,
+        depth,
+        height,
+        uMin: round1(u - halfU),
+        uMax: round1(u + halfU),
+        vMin: round1(v - halfV),
+        vMax: round1(v + halfV),
+        minX: c.x - 18,
+        maxX: c.x + 20,
+        minY: c.y - height - 16,
+        maxY: c.y + 14,
+      };
+    };
+
+    // 9a. 2 parallel rows of market stalls (8–10 stalls) along the central plaza promenade
+    const stallRowOffsetsV = [centerV - 14, centerV + 14];
+    const stallStepU = 18;
+    const stallStartU = Math.max(plazaUMin + 12, centerU - 36);
+    const stallEndU = Math.min(plazaUMax - 12, centerU + 36);
+    let stallCount = 0;
+    for (let rIdx = 0; rIdx < stallRowOffsetsV.length; rIdx++) {
+      const sv = stallRowOffsetsV[rIdx];
+      if (sv - 6 < plazaVMin || sv + 6 > plazaVMax) continue;
+      for (let su = stallStartU; su <= stallEndU && stallCount < 10; su += stallStepU) {
+        // Leave central cross-walkway clear
+        if (Math.abs(su - centerU) < 9) continue;
+        const box = { uMin: su - 6.5, uMax: su + 6.5, vMin: sv - 4, vMax: sv + 4 };
+        if (!isMarketSpotClear(box, 8)) continue;
+        placedMarketBoxes.push(box);
+        urbanProps.push(makeMarketStallProp(su, sv, 'u', (stallCount + rIdx) % 4));
+        stallCount++;
+      }
+    }
+
+    // 9b. 2–3 food booths (ice cream & hot-dog) near the main plaza entrances
+    const boothCandidates: Array<{ u: number; v: number; type: 'ice_cream' | 'hot_dog' }> = [
+      { u: plazaUMin + 14, v: plazaVMin + 12, type: 'ice_cream' },
+      { u: plazaUMax - 14, v: plazaVMin + 12, type: 'hot_dog' },
+      { u: plazaUMin + 14, v: plazaVMax - 12, type: 'hot_dog' },
+    ];
+    for (const bc of boothCandidates) {
+      const box = { uMin: bc.u - 7.5, uMax: bc.u + 7.5, vMin: bc.v - 5.5, vMax: bc.v + 5.5 };
+      if (!isMarketSpotClear(box, 8)) continue;
+      placedMarketBoxes.push(box);
+      urbanProps.push(makeFoodBoothProp(bc.u, bc.v, bc.type));
+    }
+
+    // 9c. 4 lamps at the 4 corners of the central plaza
+    const lampCandidates = [
+      { u: plazaUMin + 3, v: plazaVMin + 3 },
+      { u: plazaUMax - 3, v: plazaVMin + 3 },
+      { u: plazaUMin + 3, v: plazaVMax - 3 },
+      { u: plazaUMax - 3, v: plazaVMax - 3 },
+    ];
+    for (const lc of lampCandidates) {
+      const box = { uMin: lc.u - 2, uMax: lc.u + 2, vMin: lc.v - 2, vMax: lc.v + 2 };
+      if (!isMarketSpotClear(box, 8)) continue;
+      placedMarketBoxes.push(box);
+      urbanProps.push(makeLampProp(lc.u, lc.v, 23));
+    }
+
+    // 9d. 4–6 benches along the plaza perimeter & walkways
+    const benchCandidates: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
+      { u: centerU - 18, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU + 18, v: plazaVMin + 4, axis: 'u', facing: 1 },
+      { u: centerU - 18, v: plazaVMax - 4, axis: 'u', facing: -1 },
+      { u: centerU + 18, v: plazaVMax - 4, axis: 'u', facing: -1 },
+      { u: plazaUMin + 4, v: centerV - 14, axis: 'v', facing: 1 },
+      { u: plazaUMax - 4, v: centerV + 14, axis: 'v', facing: -1 },
+    ];
+    for (const bc of benchCandidates) {
+      const box = { uMin: bc.u - 4, uMax: bc.u + 4, vMin: bc.v - 4, vMax: bc.v + 4 };
+      if (!isMarketSpotClear(box, 8)) continue;
+      placedMarketBoxes.push(box);
+      urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+    }
+
+    // 9e. 8–12 decorative trees on the green corner lawns around the market plaza
+    const cornerZones = [
+      { u0: mqU0 + 10, u1: plazaUMin - 5, v0: mqV0 + 10, v1: plazaVMin - 5 },
+      { u0: plazaUMax + 5, u1: mqU1 - 10, v0: mqV0 + 10, v1: plazaVMin - 5 },
+      { u0: mqU0 + 10, u1: plazaUMin - 5, v0: plazaVMax + 5, v1: mqV1 - 10 },
+      { u0: plazaUMax + 5, u1: mqU1 - 10, v0: plazaVMax + 5, v1: mqV1 - 10 },
+    ];
+    let marketTreesPlaced = 0;
+    for (let zi = 0; zi < cornerZones.length && marketTreesPlaced < 12; zi++) {
+      const cz = cornerZones[zi];
+      if (cz.u1 - cz.u0 < 6 || cz.v1 - cz.v0 < 6) continue;
+      const pts = [
+        { u: (cz.u0 + cz.u1) * 0.5, v: (cz.v0 + cz.v1) * 0.5 },
+        { u: cz.u0 + (cz.u1 - cz.u0) * 0.25, v: cz.v0 + (cz.v1 - cz.v0) * 0.72 },
+        { u: cz.u0 + (cz.u1 - cz.u0) * 0.75, v: cz.v0 + (cz.v1 - cz.v0) * 0.28 },
+      ];
+      for (let pi = 0; pi < pts.length && marketTreesPlaced < 12; pi++) {
+        const pt = pts[pi];
+        const box = { uMin: pt.u - 4, uMax: pt.u + 4, vMin: pt.v - 4, vMax: pt.v + 4 };
+        if (!isMarketSpotClear(box, 8)) continue;
+        if (hasNearbySpatialProp(pt.u, pt.v, 14)) continue;
+        placedMarketBoxes.push(box);
+        recordSpatialProp(pt.u, pt.v);
+        const isConifer = (zi + pi) % 3 === 0;
+        urbanProps.push(
+          makeTreeProp(
+            pt.u,
+            pt.v,
+            isConifer ? 'conifer' : 'deciduous',
+            isConifer ? 8 : 9,
+            isConifer ? 33 : 30,
+            (zi + pi) % 4
+          )
+        );
+        marketTreesPlaced++;
+      }
+    }
+  }
+
   // 3. Assign realistic Polish street addresses to ALL buildings (including kiosks & houses on access roads)
   const roadById = new Map(ALL_ADDRESSABLE_ROADS.map((r) => [r.id, r]));
   const grouped = new Map<
@@ -4090,6 +4360,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     houseYards,
     serviceFacilities,
     parkLayout,
+    marketSquareLayout,
     garageDriveways,
     urbanProps,
   };
@@ -4648,6 +4919,8 @@ export const PROCEDURAL_HOUSE_YARDS: HouseYardFence[] = CITY_STRUCTURES.houseYar
 export const PROCEDURAL_SERVICE_FACILITIES: ServiceFacilitySpec[] =
   CITY_STRUCTURES.serviceFacilities;
 export const PROCEDURAL_PARK_LAYOUT: ParkLayoutSpec | null = CITY_STRUCTURES.parkLayout;
+export const PROCEDURAL_MARKET_SQUARE_LAYOUT: MarketSquareLayoutSpec | null =
+  CITY_STRUCTURES.marketSquareLayout;
 export const PROCEDURAL_GARAGE_DRIVEWAYS: GarageDrivewaySpec[] = CITY_STRUCTURES.garageDriveways;
 export const PROCEDURAL_URBAN_PROPS: UrbanProp3D[] = CITY_STRUCTURES.urbanProps;
 

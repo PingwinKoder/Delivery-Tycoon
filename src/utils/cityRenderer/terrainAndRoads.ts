@@ -6,6 +6,7 @@ import {
   type DeliveryZone,
   type GarageDrivewaySpec,
   type HouseYardFence,
+  type MarketSquareLayoutSpec,
   type ParcelLockerSlot,
   type ParkLayoutSpec,
   type ParkingLot,
@@ -991,6 +992,67 @@ export function drawCityParkGround(ctx: CanvasRenderingContext2D, park: ParkLayo
   ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
   ctx.lineWidth = 1.2;
   ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draws the cozy Market Square in q_1_6 (light stone cobblestone plaza with darker paver border,
+ * 4 walking paths connecting to surrounding sidewalks, and manicured corner green beds).
+ */
+export function drawMarketSquareGround(
+  ctx: CanvasRenderingContext2D,
+  ms: MarketSquareLayoutSpec
+) {
+  const {
+    uMin,
+    uMax,
+    vMin,
+    vMax,
+    plazaUMin,
+    plazaUMax,
+    plazaVMin,
+    plazaVMax,
+    centerU,
+    centerV,
+    pathWidth,
+  } = ms;
+  const hw = pathWidth * 0.5;
+  const pw = plazaUMax - plazaUMin;
+  const ph = plazaVMax - plazaVMin;
+
+  const traceSquareAndPaths = (extra: number) => {
+    // 4 connecting stone walkways to surrounding streets
+    ctx.fillRect(centerU - hw - extra, vMin - 2, (hw + extra) * 2, vMax - vMin + 4);
+    ctx.fillRect(uMin - 2, centerV - hw - extra, uMax - uMin + 4, (hw + extra) * 2);
+    // Central rectangular market plaza
+    ctx.fillRect(plazaUMin - extra, plazaVMin - extra, pw + extra * 2, ph + extra * 2);
+  };
+
+  ctx.save();
+
+  // Manicured green corner lawn beds around the market plaza
+  ctx.fillStyle = 'rgba(74, 155, 68, 0.24)';
+  ctx.fillRect(uMin + 2, vMin + 2, uMax - uMin - 4, vMax - vMin - 4);
+
+  // Thin dark ink outline (#1e293b) around plaza & walkways
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  traceSquareAndPaths(1.4);
+
+  // Decorative darker cobblestone border around the central plaza
+  ctx.fillStyle = '#c4b8a3';
+  traceSquareAndPaths(0);
+
+  // Warm light stone/cobblestone inner plaza surface
+  ctx.fillStyle = '#e5ddce';
+  ctx.fillRect(plazaUMin + 3.5, plazaVMin + 3.5, Math.max(2, pw - 7), Math.max(2, ph - 7));
+  ctx.fillRect(centerU - hw + 1.2, vMin - 1, (hw - 1.2) * 2, vMax - vMin + 2);
+  ctx.fillRect(uMin - 1, centerV - hw + 1.2, uMax - uMin + 2, (hw - 1.2) * 2);
+
+  // Subtle decorative inner cobblestone frame line
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
+  ctx.lineWidth = 1.0;
+  ctx.strokeRect(plazaUMin + 3.5, plazaVMin + 3.5, Math.max(2, pw - 7), Math.max(2, ph - 7));
 
   ctx.restore();
 }
