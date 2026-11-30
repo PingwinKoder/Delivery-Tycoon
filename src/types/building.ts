@@ -13,7 +13,8 @@ export type BuildingType =
   | 'garaz'
   | 'szkola_podstawowa'
   | 'liceum'
-  | 'kawiarnia';
+  | 'kawiarnia'
+  | 'przychodnia';
 
 export interface BuildingPalette {
   roof: string;
@@ -176,6 +177,12 @@ export const BUILDING_TYPE_META: Record<BuildingType, BuildingTypeMeta> = {
     shortLabel: 'Kawiarnia',
     description: 'Przytulna kawiarnia i pizzeria z drewnianym ogródkiem pod parasolami',
     badgeColor: '#d97706',
+  },
+  przychodnia: {
+    label: 'Przychodnia Zdrowia',
+    shortLabel: 'Przychodnia',
+    description: 'Nowoczesna przychodnia zdrowia z przyległym skwerem i siłownią plenerową',
+    badgeColor: '#0284c7',
   },
 };
 

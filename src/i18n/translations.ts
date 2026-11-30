@@ -1049,6 +1049,14 @@ const DYNAMIC_ORDER_TEXT_EN: Readonly<Record<string, string>> = {
   'Kawiarnia / Pizzeria': 'Cafe / Pizzeria',
   'Kawiarnia': 'Cafe',
 
+  // Medical Clinic & Service Pavilions
+  'Przychodnia Zdrowia': 'Medical Clinic',
+  'Przychodnia': 'Clinic',
+  'Piekarnia': 'Bakery',
+  'Apteka': 'Pharmacy',
+  'Punkt Nadawczy': 'Parcel Point',
+  'Kwiaciarnia': 'Florist',
+
   // Kiosk clients
   'Pawilon Usługowy Kropka': 'Dot Service Pavilion',
   'Kwiaciarnia i Upominki': 'Flowers & Gifts Shop',

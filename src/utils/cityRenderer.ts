@@ -10,6 +10,7 @@ import {
   PROCEDURAL_PLAYGROUND_SQUARES,
   PROCEDURAL_SCHOOL_GROUNDS,
   PROCEDURAL_SERVICE_FACILITIES,
+  PROCEDURAL_URBAN_PLAZAS,
 } from './buildings';
 import {
   BASE_DEPOT,
@@ -91,6 +92,7 @@ import {
   drawStreetMarkings,
   drawStreetSidewalkJoints,
   drawStreetStrip,
+  drawUrbanPlazaGround,
   renderStaticRoadGrid,
   renderStreetNames,
   updateViewportGroundCache,
@@ -258,6 +260,9 @@ export function renderProceduralCity(
   }
   for (const ct of PROCEDURAL_CAFE_TERRACES) {
     drawCafeTerraceGround(ctx, ct);
+  }
+  for (const up of PROCEDURAL_URBAN_PLAZAS) {
+    drawUrbanPlazaGround(ctx, up);
   }
   for (const dw of PROCEDURAL_GARAGE_DRIVEWAYS) {
     drawGarageDriveway(ctx, dw);

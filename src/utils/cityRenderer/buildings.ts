@@ -118,13 +118,17 @@ export function renderBuildingFootprints(
     }
   }
 
-  // Also draw simplified 2D footprints for market stalls, food booths, playground & cafe umbrellas in footprintOnly mode
+  // Also draw simplified 2D footprints for urban structures & props in footprintOnly mode
   for (const prop of PROCEDURAL_URBAN_PROPS) {
     if (
       prop.propKind !== 'marketStall' &&
       prop.propKind !== 'foodBooth' &&
       prop.propKind !== 'playgroundEquipment' &&
-      prop.propKind !== 'cafeUmbrellaTable'
+      prop.propKind !== 'cafeUmbrellaTable' &&
+      prop.propKind !== 'outdoorGymStation' &&
+      prop.propKind !== 'bikeRackProp' &&
+      prop.propKind !== 'woodenPergola' &&
+      prop.propKind !== 'busShelter'
     ) {
       continue;
     }
@@ -158,7 +162,15 @@ export function renderBuildingFootprints(
           ? 'rgba(56, 189, 248, 0.5)'
           : prop.propKind === 'cafeUmbrellaTable'
             ? 'rgba(220, 38, 38, 0.5)'
-            : 'rgba(234, 88, 12, 0.45)';
+            : prop.propKind === 'outdoorGymStation'
+              ? 'rgba(249, 115, 22, 0.55)'
+              : prop.propKind === 'bikeRackProp'
+                ? 'rgba(14, 165, 233, 0.5)'
+                : prop.propKind === 'woodenPergola'
+                  ? 'rgba(180, 83, 9, 0.5)'
+                  : prop.propKind === 'busShelter'
+                    ? 'rgba(2, 132, 199, 0.52)'
+                    : 'rgba(234, 88, 12, 0.45)';
     ctx.fill();
     ctx.lineWidth = 1.4 * invScale;
     ctx.strokeStyle = '#1e293b';
@@ -1002,6 +1014,14 @@ function drawBuilding3DVector(
     drawCafe3DVector(ctx, b, p, invScale);
     return;
   }
+  if (b.typ === 'przychodnia') {
+    drawClinic3DVector(ctx, b, p, invScale);
+    return;
+  }
+  if (b.typ === 'kiosk' && b.height >= 21) {
+    drawServicePavilion3DVector(ctx, b, p, invScale);
+    return;
+  }
 
   const palette = getBuildingPalette(b.typ, b.colorVariant);
 
@@ -1785,6 +1805,265 @@ function drawCafe3DVector(
   drawIsoQuad(ctx, [cbL, cbF, ctF, ctL], '#b45309', '#1e293b', 0.8 * invScale);
   drawIsoQuad(ctx, [cbF, cbR, ctR, ctF], '#92400e', '#1e293b', 0.8 * invScale);
   drawIsoQuad(ctx, [ctB, ctR, ctF, ctL], '#334155', '#1e293b', 0.8 * invScale);
+}
+
+/**
+ * Draws the 1-story Medical Clinic (`typ: 'przychodnia'`) in clean white & sky-blue tones,
+ * dark graphite framed roof with rooftop skylight, dense dynamic rows of clinic windows,
+ * and a covered main entrance with steps and a bold medical cross emblem above the doors.
+ */
+function drawClinic3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+
+  // 1. Clean bright white-and-sky-blue walls with slate-blue base plinth
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], '#f8fafc', '#1e293b', 1.1 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], '#dbeafe', '#1e293b', 1.1 * invScale);
+
+  const plinthH = 4.2;
+  const plL = isoPtZ(u0, v0, plinthH);
+  const plF = isoPtZ(u1, v0, plinthH);
+  const plR = isoPtZ(u1, v1, plinthH);
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, plF, plL], '#64748b', '#1e293b', 0.8 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, plR, plF], '#475569', '#1e293b', 0.8 * invScale);
+
+  // Subtle sky-blue horizontal accent band between ground floor and 1st floor
+  const beltZ0 = h * 0.48;
+  const beltZ1 = beltZ0 + 2.2;
+  const btL0 = isoPtZ(u0, v0, beltZ0);
+  const btF0 = isoPtZ(u1, v0, beltZ0);
+  const btR0 = isoPtZ(u1, v1, beltZ0);
+  const btL1 = isoPtZ(u0, v0, beltZ1);
+  const btF1 = isoPtZ(u1, v0, beltZ1);
+  const btR1 = isoPtZ(u1, v1, beltZ1);
+  drawIsoQuad(ctx, [btL0, btF0, btF1, btL1], '#38bdf8', '#1e293b', 0.75 * invScale);
+  drawIsoQuad(ctx, [btF0, btR0, btR1, btF1], '#0284c7', '#1e293b', 0.75 * invScale);
+
+  const entranceOnRight = b.streetSide === 'uMax';
+  const entWallLen = entranceOnRight ? lenV : lenU;
+  const entHalfFrac = Math.min(0.16, Math.max(0.1, 10 / Math.max(24, entWallLen)));
+
+  // 2. Dense dynamic 2-story clinic windows on both visible facades
+  const drawClinicWindows = (isRightWall: boolean, skipCenterGround: boolean) => {
+    const wallLen = isRightWall ? lenV : lenU;
+    const cols = Math.max(4, Math.min(9, Math.round(wallLen / 10.5)));
+    const rows = [
+      { z0: plinthH + 2.4, z1: beltZ0 - 2.4 },
+      { z0: beltZ1 + 2.4, z1: h - 3.6 },
+    ];
+    for (let r = 0; r < rows.length; r++) {
+      const { z0, z1 } = rows[r];
+      for (let c = 0; c < cols; c++) {
+        const f0 = 0.05 + (c / cols) * 0.9;
+        const f1 = f0 + (0.9 / cols) * 0.68;
+        const fMid = (f0 + f1) * 0.5;
+        if (skipCenterGround && r === 0 && Math.abs(fMid - 0.5) < entHalfFrac + 0.03) continue;
+
+        const w0 = isRightWall
+          ? isoPtZ(u1, v0 + lenV * f0, z0)
+          : isoPtZ(u0 + lenU * f0, v0, z0);
+        const w1 = isRightWall
+          ? isoPtZ(u1, v0 + lenV * f1, z0)
+          : isoPtZ(u0 + lenU * f1, v0, z0);
+        const w2 = isRightWall
+          ? isoPtZ(u1, v0 + lenV * f1, z1)
+          : isoPtZ(u0 + lenU * f1, v0, z1);
+        const w3 = isRightWall
+          ? isoPtZ(u1, v0 + lenV * f0, z1)
+          : isoPtZ(u0 + lenU * f0, v0, z1);
+        drawIsoQuad(
+          ctx,
+          [w0, w1, w2, w3],
+          isRightWall ? '#7dd3fc' : '#bae6fd',
+          '#1e293b',
+          0.8 * invScale
+        );
+      }
+    }
+  };
+
+  drawClinicWindows(false, !entranceOnRight);
+  drawClinicWindows(true, entranceOnRight);
+
+  // 3. Covered main entrance with steps, blue glass canopy & bold medical cross sign
+  const ptOnFront = (f: number, z: number, out = 0) =>
+    entranceOnRight
+      ? isoPtZ(u1 + out, v0 + lenV * f, z)
+      : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const f0 = 0.5 - entHalfFrac;
+  const f1 = 0.5 + entHalfFrac;
+  // Entrance steps
+  drawIsoQuad(
+    ctx,
+    [ptOnFront(f0 - 0.02, 0, 0), ptOnFront(f1 + 0.02, 0, 0), ptOnFront(f1 + 0.02, 0, 3.8), ptOnFront(f0 - 0.02, 0, 3.8)],
+    '#cbd5e1',
+    '#1e293b',
+    0.85 * invScale
+  );
+  // Sliding glass hospital doors
+  drawIsoQuad(
+    ctx,
+    [ptOnFront(f0, 1.4), ptOnFront(f1, 1.4), ptOnFront(f1, beltZ0 - 1.0), ptOnFront(f0, beltZ0 - 1.0)],
+    '#0284c7',
+    '#0f172a',
+    0.95 * invScale
+  );
+  // Protruding glass-and-steel canopy
+  drawIsoQuad(
+    ctx,
+    [
+      ptOnFront(f0 - 0.03, beltZ0 + 0.4, 0),
+      ptOnFront(f1 + 0.03, beltZ0 + 0.4, 0),
+      ptOnFront(f1 + 0.03, beltZ0 - 0.2, 4.6),
+      ptOnFront(f0 - 0.03, beltZ0 - 0.2, 4.6),
+    ],
+    '#0ea5e9',
+    '#0f172a',
+    0.95 * invScale
+  );
+
+  // 4. Dark graphite framed roof with clean parapet & bright skylight
+  const ov = 1.2;
+  const rB = isoPtZ(u0 - ov, v1 + ov, h);
+  const rR = isoPtZ(u1 + ov, v1 + ov, h);
+  const rF = isoPtZ(u1 + ov, v0 - ov, h);
+  const rL = isoPtZ(u0 - ov, v0 - ov, h);
+  drawIsoQuad(ctx, [rB, rR, rF, rL], '#334155', '#1e293b', 1.15 * invScale);
+
+  const inPad = 3.2;
+  const dkB = isoPtZ(u0 + inPad, v1 - inPad, h + 1.0);
+  const dkR = isoPtZ(u1 - inPad, v1 - inPad, h + 1.0);
+  const dkF = isoPtZ(u1 - inPad, v0 + inPad, h + 1.0);
+  const dkL = isoPtZ(u0 + inPad, v0 + inPad, h + 1.0);
+  drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], '#64748b', '#1e293b', 0.9 * invScale);
+
+  // Central clinic roof skylight
+  const midU = (u0 + u1) * 0.5;
+  const midV = (v0 + v1) * 0.5;
+  const sB = isoPtZ(midU - 7, midV + 5, h + 3.2);
+  const sR = isoPtZ(midU + 7, midV + 5, h + 3.2);
+  const sF = isoPtZ(midU + 7, midV - 5, h + 3.2);
+  const sL = isoPtZ(midU - 7, midV - 5, h + 3.2);
+  drawIsoQuad(ctx, [sB, sR, sF, sL], '#bae6fd', '#1e293b', 0.85 * invScale);
+
+  // 5. Bold white-and-red medical cross emblem mounted cleanly on the front roof cornice above entrance
+  const crossPt = ptOnFront(0.5, h + 5.2, -0.4);
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.0 * invScale;
+  ctx.beginPath();
+  ctx.arc(crossPt.x, crossPt.y, 5.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(crossPt.x - 1.5, crossPt.y - 3.9, 3.0, 7.8);
+  ctx.fillRect(crossPt.x - 3.9, crossPt.y - 1.5, 7.8, 3.0);
+}
+
+/**
+ * Draws a themed single-story retail service pavilion (`typ: 'kiosk'` with `height >= 21`):
+ * 0: Bakery (amber), 1: Pharmacy (emerald green + cross), 2: Parcel Point (orange), 3: Florist (magenta).
+ */
+function drawServicePavilion3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const themes: ReadonlyArray<{
+    wallL: string;
+    wallR: string;
+    awning: string;
+    stripe: string;
+    roof: string;
+    badge: string;
+  }> = [
+    { wallL: '#fef3c7', wallR: '#fde68a', awning: '#d97706', stripe: '#fffbeb', roof: '#78350f', badge: '#f59e0b' },
+    { wallL: '#f8fafc', wallR: '#e2e8f0', awning: '#059669', stripe: '#ecfdf5', roof: '#065f46', badge: '#10b981' },
+    { wallL: '#f1f5f9', wallR: '#cbd5e1', awning: '#ea580c', stripe: '#fff7ed', roof: '#334155', badge: '#f97316' },
+    { wallL: '#f0fdf4', wallR: '#dcfce7', awning: '#db2777', stripe: '#fdf2f8', roof: '#831843', badge: '#ec4899' },
+  ];
+  const theme = themes[b.colorVariant % themes.length];
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  // Main pavilion walls & dark trim roof
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], theme.wallL, '#1e293b', 1.0 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], theme.wallR, '#1e293b', 1.0 * invScale);
+
+  const frontOnRight = b.streetSide === 'uMax';
+  const pt = (f: number, z: number, out = 0) =>
+    frontOnRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  // Bright shopfront display window + door
+  drawIsoQuad(
+    ctx,
+    [pt(0.1, 3.0), pt(0.56, 3.0), pt(0.56, h - 4.5), pt(0.1, h - 4.5)],
+    '#bae6fd',
+    '#1e293b',
+    0.85 * invScale
+  );
+  drawIsoQuad(
+    ctx,
+    [pt(0.64, 1.0), pt(0.88, 1.0), pt(0.88, h - 4.5), pt(0.64, h - 4.5)],
+    '#334155',
+    '#1e293b',
+    0.85 * invScale
+  );
+
+  // Striped colorful storefront awning
+  const awT0 = pt(0.06, h - 3.6, 0);
+  const awT1 = pt(0.94, h - 3.6, 0);
+  const awB0 = pt(0.06, h - 6.8, 4.2);
+  const awB1 = pt(0.94, h - 6.8, 4.2);
+  drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], theme.awning);
+  for (let s = 1; s < 6; s += 2) {
+    const f0 = s / 6;
+    const f1 = (s + 1) / 6;
+    drawIsoQuad(
+      ctx,
+      [lerp2(awT0, awT1, f0), lerp2(awT0, awT1, f1), lerp2(awB0, awB1, f1), lerp2(awB0, awB1, f0)],
+      theme.stripe
+    );
+  }
+  drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, '#1e293b', 0.85 * invScale);
+
+  // Overhanging framed roof + small roof shop sign
+  const ov = 0.9;
+  const rB = isoPtZ(u0 - ov, v1 + ov, h);
+  const rR = isoPtZ(u1 + ov, v1 + ov, h);
+  const rF = isoPtZ(u1 + ov, v0 - ov, h);
+  const rL = isoPtZ(u0 - ov, v0 - ov, h);
+  drawIsoQuad(ctx, [rB, rR, rF, rL], theme.roof, '#1e293b', 1.05 * invScale);
+
+  const badgePt = pt(0.5, h + 2.8, -1.0);
+  ctx.fillStyle = theme.badge;
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.85 * invScale;
+  ctx.beginPath();
+  ctx.arc(badgePt.x, badgePt.y, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Green pharmacy cross if variant === 1
+  if (b.colorVariant % 4 === 1) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(badgePt.x - 0.8, badgePt.y - 2.1, 1.6, 4.2);
+    ctx.fillRect(badgePt.x - 2.1, badgePt.y - 0.8, 4.2, 1.6);
+  }
 }
 
 const DECIDUOUS_TREE_PALETTES = [
@@ -3255,6 +3534,532 @@ function drawUrbanProp3D(
     return;
   }
 
+  if (prop.propKind === 'outdoorGymStation') {
+    const c = isoToCanvas(prop.u, prop.v);
+    const h = prop.height;
+    ctx.save();
+
+    // Soft cast shadow on tartan fitness pad
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(c.x + 2.2, c.y + 0.9, 7.2, 3.3, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (prop.stationType === 'pullup') {
+      // Dual-height steel pull-up bar & horizontal overhead ladder
+      const pL0 = isoPtZ(prop.u - 4.2, prop.v, 0);
+      const pR0 = isoPtZ(prop.u + 4.2, prop.v, 0);
+      const pM0 = isoPtZ(prop.u, prop.v, 0);
+      const pLT = isoPtZ(prop.u - 4.2, prop.v, h);
+      const pRT = isoPtZ(prop.u + 4.2, prop.v, h);
+      const pMT = isoPtZ(prop.u, prop.v, h - 2.6);
+
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(pL0.x, pL0.y);
+      ctx.lineTo(pLT.x, pLT.y);
+      ctx.lineTo(pRT.x, pRT.y);
+      ctx.lineTo(pR0.x, pR0.y);
+      ctx.moveTo(pM0.x, pM0.y);
+      ctx.lineTo(pMT.x, pMT.y);
+      ctx.lineTo(pLT.x, pLT.y + 2.6);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 1.45 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(pLT.x, pLT.y);
+      ctx.lineTo(pRT.x, pRT.y);
+      ctx.moveTo(pMT.x, pMT.y);
+      ctx.lineTo(pLT.x, pLT.y + 2.6);
+      ctx.stroke();
+    } else if (prop.stationType === 'elliptical') {
+      // Outdoor air-walker / elliptical trainer with orange ski handles & twin foot plates
+      const base = isoPtZ(prop.u, prop.v, 0);
+      const pylonTop = isoPtZ(prop.u, prop.v, h - 1.5);
+      const footL = isoPtZ(prop.u - 2.4, prop.v + 1.8, 2.2);
+      const footR = isoPtZ(prop.u + 2.4, prop.v - 1.8, 3.0);
+      const handleL = isoPtZ(prop.u - 2.8, prop.v + 1.5, h);
+      const handleR = isoPtZ(prop.u + 2.8, prop.v - 1.5, h);
+
+      // Anchor plate
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(base.x, base.y, 4.6, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Central steel pylon
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.8 * invScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(pylonTop.x, pylonTop.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.4 * invScale;
+      ctx.stroke();
+
+      // Orange moving arms & pedals
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.1 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(handleL.x, handleL.y);
+      ctx.lineTo(pylonTop.x, pylonTop.y + 2);
+      ctx.lineTo(footL.x, footL.y);
+      ctx.moveTo(handleR.x, handleR.y);
+      ctx.lineTo(pylonTop.x, pylonTop.y + 2);
+      ctx.lineTo(footR.x, footR.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 1.15 * invScale;
+      ctx.stroke();
+
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.7 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(footL.x, footL.y, 2.0, 1.0, 0, 0, Math.PI * 2);
+      ctx.ellipse(footR.x, footR.y, 2.0, 1.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (prop.stationType === 'bench_press') {
+      // Slanted abdominal / press bench with dark frame & bright orange padded plank
+      const legA = isoPtZ(prop.u - 3.6, prop.v, 0);
+      const legB = isoPtZ(prop.u + 3.6, prop.v, 0);
+      const topA = isoPtZ(prop.u - 3.6, prop.v, 3.2);
+      const topB = isoPtZ(prop.u + 3.6, prop.v, 6.2);
+      const barTop = isoPtZ(prop.u + 3.2, prop.v, h - 1.5);
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.2 * invScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(legA.x, legA.y);
+      ctx.lineTo(topA.x, topA.y);
+      ctx.moveTo(legB.x, legB.y);
+      ctx.lineTo(barTop.x, barTop.y);
+      ctx.stroke();
+
+      // Padded orange fitness bench deck
+      const b0 = isoPtZ(prop.u - 4.0, prop.v - 1.4, 3.0);
+      const b1 = isoPtZ(prop.u + 4.0, prop.v - 1.4, 6.0);
+      const b2 = isoPtZ(prop.u + 4.0, prop.v + 1.4, 6.0);
+      const b3 = isoPtZ(prop.u - 4.0, prop.v + 1.4, 3.0);
+      drawIsoQuad(ctx, [b0, b1, b2, b3], '#f97316', '#1e293b', 0.9 * invScale);
+
+      // Overhead press handles
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(barTop.x - 3.5, barTop.y);
+      ctx.lineTo(barTop.x + 3.5, barTop.y);
+      ctx.stroke();
+    } else {
+      // Lat pulldown / seated chest-pull tower
+      const base = isoPtZ(prop.u, prop.v, 0);
+      const top = isoPtZ(prop.u, prop.v, h);
+      const seat = isoPtZ(prop.u + 2.6, prop.v - 1.8, 3.6);
+      const armL = isoPtZ(prop.u + 1.6, prop.v - 3.6, h - 1.2);
+      const armR = isoPtZ(prop.u + 3.8, prop.v - 0.6, h - 1.2);
+
+      // Tall central steel tower
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3.0 * invScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.5 * invScale;
+      ctx.stroke();
+
+      // Top yellow-orange pulley arms
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.2 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(armL.x, armL.y);
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(armR.x, armR.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.15 * invScale;
+      ctx.stroke();
+
+      // Orange seat post & cushion
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.8 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(seat.x, seat.y + 3.6);
+      ctx.lineTo(seat.x, seat.y);
+      ctx.stroke();
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.85 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(seat.x, seat.y, 2.6, 1.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'bikeRackProp') {
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const alongU = prop.axis === 'u';
+
+    ctx.save();
+    // Low slate-concrete bike station pad (exact isometric corners)
+    const pB = isoPtZ(u0, v1, 0.9);
+    const pR = isoPtZ(u1, v1, 0.9);
+    const pF = isoPtZ(u1, v0, 0.9);
+    const pL = isoPtZ(u0, v0, 0.9);
+    const bL = isoPtZ(u0, v0, 0);
+    const bF = isoPtZ(u1, v0, 0);
+    const bR = isoPtZ(u1, v1, 0);
+    drawIsoQuad(ctx, [bL, bF, pF, pL], '#64748b', '#1e293b', 0.75 * invScale);
+    drawIsoQuad(ctx, [bF, bR, pR, pF], '#475569', '#1e293b', 0.75 * invScale);
+    drawIsoQuad(ctx, [pB, pR, pF, pL], '#cbd5e1', '#1e293b', 0.85 * invScale);
+
+    // 5 inverted-U galvanized steel bike hoops + 2 colorful docked city bikes
+    const hoopCount = 5;
+    const bikeColors = ['#ef4444', '#0ea5e9', '#22c55e'];
+    for (let i = 0; i < hoopCount; i++) {
+      const f = (i + 0.5) / hoopCount;
+      const hu = alongU ? u0 + (u1 - u0) * f : (u0 + u1) * 0.5;
+      const hv = alongU ? (v0 + v1) * 0.5 : v0 + (v1 - v0) * f;
+      const d = 1.9;
+      const a0 = alongU ? isoPtZ(hu, hv - d, 0.9) : isoPtZ(hu - d, hv, 0.9);
+      const a1 = alongU ? isoPtZ(hu, hv + d, 0.9) : isoPtZ(hu + d, hv, 0.9);
+      const aT0 = { x: a0.x, y: a0.y - 4.0 };
+      const aT1 = { x: a1.x, y: a1.y - 4.0 };
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.0 * invScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a0.x, a0.y);
+      ctx.lineTo(aT0.x, aT0.y);
+      ctx.lineTo(aT1.x, aT1.y);
+      ctx.lineTo(a1.x, a1.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.stroke();
+
+      // Render a recognizable docked city bicycle on slots 1 and 3
+      if (i === 1 || i === 3) {
+        const w0 = alongU ? isoPtZ(hu + 0.6, hv - 2.3, 2.2) : isoPtZ(hu - 2.3, hv + 0.6, 2.2);
+        const w1 = alongU ? isoPtZ(hu + 0.6, hv + 2.3, 2.2) : isoPtZ(hu + 2.3, hv + 0.6, 2.2);
+        const mid = { x: (w0.x + w1.x) * 0.5, y: (w0.y + w1.y) * 0.5 - 2.6 };
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.05 * invScale;
+        ctx.beginPath();
+        ctx.arc(w0.x, w0.y, 1.6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w1.x, w1.y, 1.6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = bikeColors[(i + (alongU ? 0 : 1)) % bikeColors.length];
+        ctx.lineWidth = 1.45 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(w0.x, w0.y);
+        ctx.lineTo(mid.x, mid.y);
+        ctx.lineTo(w1.x, w1.y);
+        ctx.stroke();
+      }
+    }
+
+    // Small blue 'P' bike station totem sign at one end
+    const totemPt = alongU ? isoPtZ(u1 - 1.1, v1 - 1.1, 0.9) : isoPtZ(u1 - 1.1, v1 - 1.1, 0.9);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.6 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(totemPt.x, totemPt.y);
+    ctx.lineTo(totemPt.x, totemPt.y - 8.5);
+    ctx.stroke();
+    ctx.fillStyle = '#0284c7';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.8 * invScale;
+    ctx.beginPath();
+    ctx.arc(totemPt.x, totemPt.y - 9.2, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'woodenPergola') {
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const h = prop.height;
+    const lerp2 = (a: { x: number; y: number }, b: { x: number; y: number }, t: number) => ({
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+    });
+
+    ctx.save();
+    // 1. Soft cast shadow
+    const sB = isoToCanvas(u0, v1);
+    const sR = isoToCanvas(u1, v1);
+    const sF = isoToCanvas(u1, v0);
+    const sL = isoToCanvas(u0, v0);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(sB.x + 4, sB.y - 1.5);
+    ctx.lineTo(sR.x + 4, sR.y - 1.5);
+    ctx.lineTo(sF.x + 4, sF.y - 1.5);
+    ctx.lineTo(sL.x + 4, sL.y - 1.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Low wooden deck plinth
+    const deckH = 1.4;
+    const bL = isoPtZ(u0, v0, 0);
+    const bF = isoPtZ(u1, v0, 0);
+    const bR = isoPtZ(u1, v1, 0);
+    const dB = isoPtZ(u0, v1, deckH);
+    const dR = isoPtZ(u1, v1, deckH);
+    const dF = isoPtZ(u1, v0, deckH);
+    const dL = isoPtZ(u0, v0, deckH);
+    drawIsoQuad(ctx, [bL, bF, dF, dL], '#8c5a30', '#1e293b', 0.8 * invScale);
+    drawIsoQuad(ctx, [bF, bR, dR, dF], '#6f4518', '#1e293b', 0.8 * invScale);
+    drawIsoQuad(ctx, [dB, dR, dF, dL], '#d4a373', '#1e293b', 0.85 * invScale);
+
+    // 3. Cozy wooden bench tucked inside pergola
+    const bn0 = isoPtZ(u0 + 2.8, v1 - 2.8, deckH + 2.5);
+    const bn1 = isoPtZ(u1 - 2.8, v1 - 2.8, deckH + 2.5);
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 2.8 * invScale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bn0.x, bn0.y);
+    ctx.lineTo(bn1.x, bn1.y);
+    ctx.stroke();
+
+    // 4. 4 sturdy timber corner posts rising to pergola roof beams
+    const postInset = 1.2;
+    const corners: Array<[number, number]> = [
+      [u0 + postInset, v1 - postInset],
+      [u1 - postInset, v1 - postInset],
+      [u0 + postInset, v0 + postInset],
+      [u1 - postInset, v0 + postInset],
+    ];
+    for (const [pu, pv] of corners) {
+      const bot = isoPtZ(pu, pv, deckH);
+      const top = isoPtZ(pu, pv, h);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bot.x, bot.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.6 * invScale;
+      ctx.stroke();
+    }
+
+    // 5. Overhanging timber pergola beams + slatted wooden rafters
+    const ov = 1.2;
+    const rB = isoPtZ(u0 - ov, v1 + ov, h);
+    const rR = isoPtZ(u1 + ov, v1 + ov, h);
+    const rF = isoPtZ(u1 + ov, v0 - ov, h);
+    const rL = isoPtZ(u0 - ov, v0 - ov, h);
+
+    // Subtle shaded sunlight canopy wash under rafters
+    drawIsoQuad(ctx, [rB, rR, rF, rL], 'rgba(120, 53, 15, 0.22)');
+
+    // 6 parallel timber rafters spanning across the pergola roof
+    const rafters = 6;
+    for (let i = 0; i < rafters; i++) {
+      const f = i / (rafters - 1);
+      const p0 = lerp2(rB, rL, f);
+      const p1 = lerp2(rR, rF, f);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 1.45 * invScale;
+      ctx.stroke();
+    }
+
+    // Outer perimeter beams
+    drawIsoQuad(ctx, [rB, rR, rF, rL], undefined, '#78350f', 2.2 * invScale);
+    drawIsoQuad(ctx, [rB, rR, rF, rL], undefined, '#1e293b', 0.9 * invScale);
+
+    // Lush green climbing foliage accents draped on back-right roof edge
+    const vineDots = [
+      lerp2(rB, rR, 0.25),
+      lerp2(rB, rR, 0.55),
+      lerp2(rB, rR, 0.82),
+      lerp2(rR, rF, 0.3),
+    ];
+    for (let i = 0; i < vineDots.length; i++) {
+      const vd = vineDots[i];
+      ctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#16a34a';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.7 * invScale;
+      ctx.beginPath();
+      ctx.arc(vd.x, vd.y - 0.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (prop.propKind === 'busShelter') {
+    const u0 = prop.uMin;
+    const u1 = prop.uMax;
+    const v0 = prop.vMin;
+    const v1 = prop.vMax;
+    const h = prop.height;
+    const alongU = prop.axis === 'u';
+
+    ctx.save();
+    // 1. Ground shadow
+    const sB = isoToCanvas(u0, v1);
+    const sR = isoToCanvas(u1, v1);
+    const sF = isoToCanvas(u1, v0);
+    const sL = isoToCanvas(u0, v0);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(sB.x + 3.2, sB.y - 1.2);
+    ctx.lineTo(sR.x + 3.2, sR.y - 1.2);
+    ctx.lineTo(sF.x + 3.2, sF.y - 1.2);
+    ctx.lineTo(sL.x + 3.2, sL.y - 1.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 2. Back & side glass wind-screens with dark steel framing
+    const gFill = 'rgba(186, 230, 253, 0.56)';
+    const frameCol = '#1e293b';
+    if (alongU) {
+      // Shelter elongated along u, open toward v0 (facingSign === -1) or v1 (facingSign === 1)
+      const backV = prop.facingSign === -1 ? v1 : v0;
+      const frontV = prop.facingSign === -1 ? v0 : v1;
+      const bk0 = isoPtZ(u0, backV, 0.6);
+      const bk1 = isoPtZ(u1, backV, 0.6);
+      const bk2 = isoPtZ(u1, backV, h);
+      const bk3 = isoPtZ(u0, backV, h);
+      drawIsoQuad(ctx, [bk0, bk1, bk2, bk3], gFill, frameCol, 1.1 * invScale);
+
+      // Transit timetable ad-panel on back wall
+      const p0 = isoPtZ(u0 + 2.2, backV, 2.2);
+      const p1 = isoPtZ(u0 + 5.8, backV, 2.2);
+      const p2 = isoPtZ(u0 + 5.8, backV, h - 2.4);
+      const p3 = isoPtZ(u0 + 2.2, backV, h - 2.4);
+      drawIsoQuad(ctx, [p0, p1, p2, p3], '#f8fafc', '#334155', 0.8 * invScale);
+
+      // Waiting bench inside shelter
+      const bn0 = isoPtZ(u0 + 6.4, (backV + frontV) * 0.5, 3.0);
+      const bn1 = isoPtZ(u1 - 1.8, (backV + frontV) * 0.5, 3.0);
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2.4 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bn0.x, bn0.y);
+      ctx.lineTo(bn1.x, bn1.y);
+      ctx.stroke();
+
+      // Two side glass panels
+      for (const su of [u0, u1]) {
+        const sd0 = isoPtZ(su, backV, 0.6);
+        const sd1 = isoPtZ(su, frontV, 0.6);
+        const sd2 = isoPtZ(su, frontV, h);
+        const sd3 = isoPtZ(su, backV, h);
+        drawIsoQuad(ctx, [sd0, sd1, sd2, sd3], gFill, frameCol, 1.0 * invScale);
+      }
+    } else {
+      // Shelter elongated along v, open toward u0 (facingSign === -1) or u1 (facingSign === 1)
+      const backU = prop.facingSign === -1 ? u1 : u0;
+      const frontU = prop.facingSign === -1 ? u0 : u1;
+      const bk0 = isoPtZ(backU, v0, 0.6);
+      const bk1 = isoPtZ(backU, v1, 0.6);
+      const bk2 = isoPtZ(backU, v1, h);
+      const bk3 = isoPtZ(backU, v0, h);
+      drawIsoQuad(ctx, [bk0, bk1, bk2, bk3], gFill, frameCol, 1.1 * invScale);
+
+      const p0 = isoPtZ(backU, v0 + 2.2, 2.2);
+      const p1 = isoPtZ(backU, v0 + 5.8, 2.2);
+      const p2 = isoPtZ(backU, v0 + 5.8, h - 2.4);
+      const p3 = isoPtZ(backU, v0 + 2.2, h - 2.4);
+      drawIsoQuad(ctx, [p0, p1, p2, p3], '#f8fafc', '#334155', 0.8 * invScale);
+
+      const bn0 = isoPtZ((backU + frontU) * 0.5, v0 + 6.4, 3.0);
+      const bn1 = isoPtZ((backU + frontU) * 0.5, v1 - 1.8, 3.0);
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2.4 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bn0.x, bn0.y);
+      ctx.lineTo(bn1.x, bn1.y);
+      ctx.stroke();
+
+      for (const sv of [v0, v1]) {
+        const sd0 = isoPtZ(backU, sv, 0.6);
+        const sd1 = isoPtZ(frontU, sv, 0.6);
+        const sd2 = isoPtZ(frontU, sv, h);
+        const sd3 = isoPtZ(backU, sv, h);
+        drawIsoQuad(ctx, [sd0, sd1, sd2, sd3], gFill, frameCol, 1.0 * invScale);
+      }
+    }
+
+    // 3. Slim cantilevered dark graphite roof canopy with transit-blue trim
+    const ov = 1.0;
+    const rB = isoPtZ(u0 - ov, v1 + ov, h + 1.4);
+    const rR = isoPtZ(u1 + ov, v1 + ov, h + 1.4);
+    const rF = isoPtZ(u1 + ov, v0 - ov, h + 1.4);
+    const rL = isoPtZ(u0 - ov, v0 - ov, h + 1.4);
+    const cL = isoPtZ(u0 - ov, v0 - ov, h);
+    const cF = isoPtZ(u1 + ov, v0 - ov, h);
+    const cR = isoPtZ(u1 + ov, v1 + ov, h);
+    drawIsoQuad(ctx, [cL, cF, rF, rL], '#0284c7', '#1e293b', 0.85 * invScale);
+    drawIsoQuad(ctx, [cF, cR, rR, rF], '#0369a1', '#1e293b', 0.85 * invScale);
+    drawIsoQuad(ctx, [rB, rR, rF, rL], '#334155', '#1e293b', 1.05 * invScale);
+
+    // 4. Yellow bus-stop totem pole standing beside the shelter
+    const signBase = isoPtZ(u1 + 2.2, v0 - 0.5, 0);
+    const signTop = isoPtZ(u1 + 2.2, v0 - 0.5, h + 3.5);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.5 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(signBase.x, signBase.y);
+    ctx.lineTo(signTop.x, signTop.y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.85 * invScale;
+    ctx.beginPath();
+    ctx.arc(signTop.x, signTop.y - 1.2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
+
   // Park street lamp
   const c = isoToCanvas(prop.u, prop.v);
   const h = prop.height;
@@ -3430,6 +4235,14 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `play:${prop.equipmentType}`;
     case 'cafeUmbrellaTable':
       return `umbrella:${prop.variant}:${prop.hasUmbrella === false ? 0 : 1}`;
+    case 'outdoorGymStation':
+      return `gym:${prop.stationType}`;
+    case 'bikeRackProp':
+      return `bikerack:${prop.axis}`;
+    case 'woodenPergola':
+      return `pergola:${Math.round(prop.width)}:${Math.round(prop.depth)}`;
+    case 'busShelter':
+      return `shelter:${prop.axis}:${prop.facingSign}`;
   }
 }
 
@@ -3484,6 +4297,26 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + 16);
     minY = Math.min(minY, anchor.y - prop.height - 8);
     maxY = Math.max(maxY, anchor.y + 8);
+  } else if (prop.propKind === 'outdoorGymStation') {
+    minX = Math.min(minX, anchor.x - 16);
+    maxX = Math.max(maxX, anchor.x + 18);
+    minY = Math.min(minY, anchor.y - prop.height - 10);
+    maxY = Math.max(maxY, anchor.y + 10);
+  } else if (prop.propKind === 'bikeRackProp') {
+    minX = Math.min(minX, anchor.x - 18);
+    maxX = Math.max(maxX, anchor.x + 18);
+    minY = Math.min(minY, anchor.y - prop.height - 12);
+    maxY = Math.max(maxY, anchor.y + 12);
+  } else if (prop.propKind === 'woodenPergola') {
+    minX = Math.min(minX, anchor.x - 26);
+    maxX = Math.max(maxX, anchor.x + 28);
+    minY = Math.min(minY, anchor.y - prop.height - 16);
+    maxY = Math.max(maxY, anchor.y + 16);
+  } else if (prop.propKind === 'busShelter') {
+    minX = Math.min(minX, anchor.x - 22);
+    maxX = Math.max(maxX, anchor.x + 24);
+    minY = Math.min(minY, anchor.y - prop.height - 14);
+    maxY = Math.max(maxY, anchor.y + 14);
   }
 
   minX = Math.floor(minX);
@@ -3558,12 +4391,15 @@ export function buildSceneSpriteAtlas(
       const archetypeKey = getBuildingSpriteArchetypeKey(entry.item.building);
       if (!buildingArchetypeToSlot.has(archetypeKey)) {
         const slotId = `b:${buildingArchetypeToSlot.size}`;
+        const bldg = entry.item.building;
         const extraPad =
-          entry.item.building.typ === 'szkola_podstawowa' || entry.item.building.typ === 'liceum'
+          bldg.typ === 'szkola_podstawowa' || bldg.typ === 'liceum'
             ? BUILDING_SPRITE_PAD + 20
-            : entry.item.building.typ === 'kawiarnia'
+            : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
               ? BUILDING_SPRITE_PAD + 16
-              : BUILDING_SPRITE_PAD;
+              : bldg.typ === 'kiosk' && bldg.height >= 21
+                ? BUILDING_SPRITE_PAD + 10
+                : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,

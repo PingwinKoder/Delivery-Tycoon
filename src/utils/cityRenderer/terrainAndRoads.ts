@@ -14,6 +14,7 @@ import {
   type SchoolSportsGroundSpec,
   type ServiceFacilitySpec,
   type CafeTerraceSpec,
+  type UrbanPlazaSpec,
   computeParkingLayout,
 } from '../buildings';
 import {
@@ -1487,6 +1488,101 @@ export function drawCafeTerraceGround(
   drawWoodenDeck(ct, '#c89666');
   if (ct.secondaryDeck) {
     drawWoodenDeck(ct.secondaryDeck, '#d2a374');
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws urban block-quarter plazas: service pavilion promenades, Medical Clinic outdoor gym squares,
+ * full-size neighborhood green squares, and medium urban greenery islands (baked once into static ground).
+ */
+export function drawUrbanPlazaGround(
+  ctx: CanvasRenderingContext2D,
+  plaza: UrbanPlazaSpec
+) {
+  const { uMin, uMax, vMin, vMax, kind, padBox, walkwayAxis } = plaza;
+  const w = uMax - uMin;
+  const h = vMax - vMin;
+  if (w < 10 || h < 10) return;
+
+  const midU = (uMin + uMax) * 0.5;
+  const midV = (vMin + vMax) * 0.5;
+
+  ctx.save();
+
+  if (kind === 'green_island') {
+    // Neat dark-bordered urban green planter island with bright mowed turf & subtle inner frame
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(uMin - 1.3, vMin - 1.3, w + 2.6, h + 2.6);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(uMin, vMin, w, h);
+    ctx.fillStyle = '#58a84f';
+    ctx.fillRect(uMin + 2.4, vMin + 2.4, Math.max(2, w - 4.8), Math.max(2, h - 4.8));
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.25)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(uMin + 2.4, vMin + 2.4, Math.max(2, w - 4.8), Math.max(2, h - 4.8));
+    ctx.restore();
+    return;
+  }
+
+  // Outer dark curb + lush manicured lawn base
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  ctx.fillRect(uMin - 1.3, vMin - 1.3, w + 2.6, h + 2.6);
+  ctx.fillStyle = '#5eb054';
+  ctx.fillRect(uMin, vMin, w, h);
+
+  ctx.fillStyle = 'rgba(74, 155, 68, 0.24)';
+  ctx.fillRect(uMin + 3.5, vMin + 3.5, Math.max(2, w - 7), Math.max(2, h - 7));
+
+  if (kind === 'promenade') {
+    // Wide warm cobblestone service promenade framed by flanking green strips
+    const insetU = w >= h ? 4 : Math.min(14, w * 0.22);
+    const insetV = h > w ? 4 : Math.min(14, h * 0.22);
+    const pu0 = uMin + insetU;
+    const pu1 = uMax - insetU;
+    const pv0 = vMin + insetV;
+    const pv1 = vMax - insetV;
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(pu0 - 1.2, pv0 - 1.2, pu1 - pu0 + 2.4, pv1 - pv0 + 2.4);
+    ctx.fillStyle = '#e5ddce';
+    ctx.fillRect(pu0, pv0, pu1 - pu0, pv1 - pv0);
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.2)';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(pu0 + 2.5, pv0 + 2.5, Math.max(2, pu1 - pu0 - 5), Math.max(2, pv1 - pv0 - 5));
+  } else {
+    // Crossing stone walkways for clinic_gym & block_square
+    const pathW = kind === 'block_square' ? 10 : 8.5;
+    const tracePaths = (extra: number) => {
+      const hw = pathW * 0.5 + extra;
+      if (!walkwayAxis || walkwayAxis === 'both' || walkwayAxis === 'u') {
+        ctx.fillRect(uMin - 1, midV - hw, w + 2, hw * 2);
+      }
+      if (!walkwayAxis || walkwayAxis === 'both' || walkwayAxis === 'v') {
+        ctx.fillRect(midU - hw, vMin - 1, hw * 2, h + 2);
+      }
+      if (kind === 'block_square') {
+        ctx.beginPath();
+        ctx.arc(midU, midV, Math.min(w, h) * 0.2 + extra, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    tracePaths(1.2);
+    ctx.fillStyle = '#e2dacb';
+    tracePaths(0);
+
+    if (kind === 'clinic_gym' && padBox) {
+      const pw = padBox.uMax - padBox.uMin;
+      const ph = padBox.vMax - padBox.vMin;
+      ctx.fillStyle = GROUND_PALETTE.inkOutline;
+      ctx.fillRect(padBox.uMin - 1.3, padBox.vMin - 1.3, pw + 2.6, ph + 2.6);
+      ctx.fillStyle = '#5ea8b5';
+      ctx.fillRect(padBox.uMin, padBox.vMin, pw, ph);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+      ctx.lineWidth = 1.0;
+      ctx.strokeRect(padBox.uMin + 2.2, padBox.vMin + 2.2, Math.max(2, pw - 4.4), Math.max(2, ph - 4.4));
+    }
   }
 
   ctx.restore();
