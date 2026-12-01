@@ -6301,11 +6301,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         excludeBox?: { uMin: number; uMax: number; vMin: number; vMax: number };
         excludeCircle?: { u: number; v: number; r: number };
         treeSize?: 'normal' | 'large';
+        denseMiniPark?: boolean;
       }
     ) => {
       const lw = lawn.uMax - lawn.uMin;
       const lh = lawn.vMax - lawn.vMin;
-      const margin = 4.5;
+      const isDense = Boolean(opts.denseMiniPark);
+      const margin = isDense ? 3.6 : 4.5;
       if (lw < margin * 2 + 2 || lh < margin * 2 + 2) return;
 
       const inU0 = lawn.uMin + margin;
@@ -6318,7 +6320,42 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const minSide = Math.min(lw, lh);
 
       const candidates: Array<{ u: number; v: number }> = [];
-      if (maxSide >= 45 && minSide >= 34) {
+      if (isDense) {
+        const outU = (opts.outerSignU ?? -1) < 0 ? inU0 : inU1;
+        const innU = (opts.outerSignU ?? -1) < 0 ? inU1 : inU0;
+        const outV = (opts.outerSignV ?? -1) < 0 ? inV0 : inV1;
+        const innV = (opts.outerSignV ?? -1) < 0 ? inV1 : inV0;
+        const lerpCoord = (a: number, b: number, t: number) => round1(a + (b - a) * t);
+
+        if (maxSide >= 28 && minSide >= 22) {
+          // Dense symmetrical mini-park quadrant: 3–4 trees hugging the outer edges & mid-lawn around the central circle
+          candidates.push(
+            { u: lerpCoord(outU, innU, 0.14), v: lerpCoord(outV, innV, 0.14) },
+            { u: lerpCoord(outU, innU, 0.15), v: lerpCoord(outV, innV, 0.64) },
+            { u: lerpCoord(outU, innU, 0.64), v: lerpCoord(outV, innV, 0.15) }
+          );
+          let midPt = { u: lerpCoord(outU, innU, 0.48), v: lerpCoord(outV, innV, 0.48) };
+          if (
+            opts.excludeCircle &&
+            Math.hypot(midPt.u - opts.excludeCircle.u, midPt.v - opts.excludeCircle.v) <
+              opts.excludeCircle.r
+          ) {
+            midPt = { u: lerpCoord(outU, innU, 0.36), v: lerpCoord(outV, innV, 0.36) };
+          }
+          candidates.push(midPt);
+        } else if (maxSide >= 20) {
+          const fracs = [0.22, 0.78];
+          for (const f of fracs) {
+            candidates.push(
+              lw >= lh
+                ? { u: round1(inU0 + inW * f), v: round1((inV0 + inV1) * 0.5) }
+                : { u: round1((inU0 + inU1) * 0.5), v: round1(inV0 + inH * f) }
+            );
+          }
+        } else {
+          candidates.push({ u: round1((inU0 + inU1) * 0.5), v: round1((inV0 + inV1) * 0.5) });
+        }
+      } else if (maxSide >= 45 && minSide >= 34) {
         // Large lawn quadrant: 4 symmetrical corners (3–4 trees if central circle clips inner corner)
         const f0 = 0.2;
         const f1 = 0.8;
@@ -6363,6 +6400,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
 
       const isLargeTree = opts.treeSize === 'large';
+      const minSpatialDist = isDense ? 8.2 : 10.5;
+      const localPad = isDense ? 1.7 : 2.2;
       for (let ci = 0; ci < candidates.length; ci++) {
         const pt = candidates[ci];
         if (
@@ -6373,8 +6412,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         }
         const tBox = { uMin: pt.u - 3.0, uMax: pt.u + 3.0, vMin: pt.v - 3.0, vMax: pt.v + 3.0 };
         if (opts.excludeBox && rectsOverlap(opts.excludeBox, tBox, 3.2)) continue;
-        if (!canPlaceLocal(tBox, 34, 2.2)) continue;
-        if (hasNearbySpatialProp(pt.u, pt.v, 10.5)) continue;
+        if (!canPlaceLocal(tBox, 34, localPad)) continue;
+        if (hasNearbySpatialProp(pt.u, pt.v, minSpatialDist)) continue;
 
         placedBoxes.push(tBox);
         recordSpatialProp(pt.u, pt.v);
@@ -6616,7 +6655,29 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         sqLampsPlaced++;
       }
 
-      // Symmetrical trees inside EACH of the 4 green lawn quadrants separately
+      // 4 symmetrical benches around the rim of the central circular stone plaza facing inward
+      const benchDist = round1(Math.max(12.8, centerR - 1.6));
+      const sqBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
+        { u: midU, v: round1(midV - benchDist), axis: 'u', facing: 1 },
+        { u: midU, v: round1(midV + benchDist), axis: 'u', facing: -1 },
+        { u: round1(midU - benchDist), v: midV, axis: 'v', facing: 1 },
+        { u: round1(midU + benchDist), v: midV, axis: 'v', facing: -1 },
+      ];
+      for (const bc of sqBenches) {
+        const halfU = bc.axis === 'u' ? 3.8 : 1.7;
+        const halfV = bc.axis === 'u' ? 1.7 : 3.8;
+        const bBox = {
+          uMin: round1(bc.u - halfU),
+          uMax: round1(bc.u + halfU),
+          vMin: round1(bc.v - halfV),
+          vMax: round1(bc.v + halfV),
+        };
+        if (!canPlaceLocal(bBox, 10, 1.4)) continue;
+        placedBoxes.push(bBox);
+        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+      }
+
+      // Symmetrical dense trees (3–4 per quadrant -> 12–16 total) inside EACH of the 4 green lawn quadrants
       // (pathW = 10 -> half-width 5u, central stone circle radius = centerR)
       const hw = 5.0;
       const sqQuadrants: Array<{
@@ -6635,8 +6696,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           quadrantIndex: qi,
           outerSignU: qd.signU,
           outerSignV: qd.signV,
-          excludeCircle: { u: midU, v: midV, r: centerR + 4.8 },
+          excludeCircle: { u: midU, v: midV, r: centerR + 4.0 },
           treeSize: 'large',
+          denseMiniPark: true,
         });
       }
     } else {

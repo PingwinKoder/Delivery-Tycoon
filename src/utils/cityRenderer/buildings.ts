@@ -19,7 +19,7 @@ import {
   mergeEntitiesIntoBackToFrontOrder,
   packSpritesIntoAtlasSheets,
 } from '../buildings';
-import { isoToCanvas } from '../cityMap';
+import { ISO_ORIGIN_X, ISO_ORIGIN_Y, MAP_HEIGHT, MAP_WIDTH, isoToCanvas } from '../cityMap';
 import {
   type FenceSpriteAnchorBounds,
   computeCenteredFenceSpriteBounds,
@@ -39,6 +39,8 @@ import {
   FENCE_SPRITE_INV_SCALE,
   FENCE_SPRITE_PAD,
   FENCE_SPRITE_SCALE,
+  STATIC_GROUND_BUFFER_SCALE,
+  STATIC_GROUND_TILE_PIXEL_SIZE,
   disposeAtlasSheets,
 } from './helpers';
 import type {
@@ -48,6 +50,9 @@ import type {
   FenceSprite,
   FenceSpriteCache,
   SceneSpriteAtlas,
+  StaticGroundTile,
+  StaticScene3DBuffer,
+  StaticScene3DBufferOptions,
   WorldViewBounds,
 } from './types';
 
@@ -4784,6 +4789,10 @@ export function buildFenceSpriteCache(
 }
 
 const VISIBLE_BOUNDS_GRID_PX = 16;
+const STATIC_SCENE_3D_TILE_CULL_PAD = 96;
+const ENTITY_OCCLUDER_MARGIN_X = 28;
+const ENTITY_OCCLUDER_MARGIN_TOP = 48;
+const ENTITY_OCCLUDER_MARGIN_BOTTOM = 24;
 
 let cachedVisibleBuildingsRef: Building[] | null = null;
 let cachedVisibleHasBounds = false;
@@ -4792,6 +4801,574 @@ let cachedVisibleMaxX = 0;
 let cachedVisibleMinY = 0;
 let cachedVisibleMaxY = 0;
 let cachedVisibleItems: StaticScene3DItem[] = [];
+
+function getVisibleStaticSceneItems(
+  buildings: Building[],
+  viewBounds?: WorldViewBounds
+): StaticScene3DItem[] {
+  const hasBounds = Boolean(viewBounds);
+  const qMinX = viewBounds
+    ? Math.floor(viewBounds.minX / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX
+    : 0;
+  const qMaxX = viewBounds
+    ? Math.ceil(viewBounds.maxX / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX
+    : 0;
+  const qMinY = viewBounds
+    ? Math.floor(viewBounds.minY / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX
+    : 0;
+  const qMaxY = viewBounds
+    ? Math.ceil(viewBounds.maxY / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX
+    : 0;
+
+  if (
+    cachedVisibleBuildingsRef === buildings &&
+    cachedVisibleHasBounds === hasBounds &&
+    (!hasBounds ||
+      (cachedVisibleMinX === qMinX &&
+        cachedVisibleMaxX === qMaxX &&
+        cachedVisibleMinY === qMinY &&
+        cachedVisibleMaxY === qMaxY))
+  ) {
+    return cachedVisibleItems;
+  }
+
+  const staticScene = getStaticScene3DOrder(buildings);
+  const visible: StaticScene3DItem[] = [];
+  for (let i = 0; i < staticScene.length; i++) {
+    const entry = staticScene[i];
+    if (
+      hasBounds &&
+      (entry.maxX < qMinX || entry.minX > qMaxX || entry.maxY < qMinY || entry.minY > qMaxY)
+    ) {
+      continue;
+    }
+    visible.push(entry);
+  }
+
+  cachedVisibleBuildingsRef = buildings;
+  cachedVisibleHasBounds = hasBounds;
+  cachedVisibleMinX = qMinX;
+  cachedVisibleMaxX = qMaxX;
+  cachedVisibleMinY = qMinY;
+  cachedVisibleMaxY = qMaxY;
+  cachedVisibleItems = visible;
+  return visible;
+}
+
+function drawBuildingSelectionOverlay(
+  ctx: CanvasRenderingContext2D,
+  p: BuildingPrismPoints,
+  isSelected: boolean,
+  invScale: number
+) {
+  ctx.fillStyle = isSelected ? 'rgba(251, 191, 36, 0.24)' : 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(p.tBack.x, p.tBack.y);
+  ctx.lineTo(p.tRight.x, p.tRight.y);
+  ctx.lineTo(p.tFront.x, p.tFront.y);
+  ctx.lineTo(p.tLeft.x, p.tLeft.y);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(p.tBack.x, p.tBack.y);
+  ctx.lineTo(p.tRight.x, p.tRight.y);
+  ctx.lineTo(p.bRight.x, p.bRight.y);
+  ctx.lineTo(p.bFront.x, p.bFront.y);
+  ctx.lineTo(p.bLeft.x, p.bLeft.y);
+  ctx.lineTo(p.tLeft.x, p.tLeft.y);
+  ctx.closePath();
+  ctx.lineWidth = (isSelected ? 3.2 : 2.0) * invScale;
+  ctx.strokeStyle = isSelected ? '#fbbf24' : 'rgba(248, 250, 252, 0.85)';
+  ctx.stroke();
+}
+
+function drawStaticSceneEntry(
+  ctx: CanvasRenderingContext2D,
+  staticEntry: StaticScene3DItem,
+  spriteMap: Map<string, BuildingSprite> | undefined,
+  fenceSegmentMap: Map<string, FenceSprite> | undefined,
+  fenceSpriteCache: FenceSpriteCache | null | undefined,
+  urbanPropSpriteMap: Map<string, FenceSprite> | null | undefined,
+  invScale: number,
+  viewBounds?: WorldViewBounds
+) {
+  if (staticEntry.kind === 'fenceSegment') {
+    const segSprite = fenceSegmentMap?.get(staticEntry.id);
+    if (segSprite) {
+      const drawX = segSprite.anchorX + segSprite.offsetX;
+      const drawY = segSprite.anchorY + segSprite.offsetY;
+      if (
+        !viewBounds ||
+        (drawX + segSprite.worldWidth >= viewBounds.minX &&
+          drawX <= viewBounds.maxX &&
+          drawY + segSprite.worldHeight >= viewBounds.minY &&
+          drawY <= viewBounds.maxY)
+      ) {
+        ctx.drawImage(
+          segSprite.sheet,
+          segSprite.sx,
+          segSprite.sy,
+          segSprite.sw,
+          segSprite.sh,
+          drawX,
+          drawY,
+          segSprite.worldWidth,
+          segSprite.worldHeight
+        );
+      }
+    } else {
+      drawFenceSegment3D(ctx, staticEntry.segment, invScale);
+    }
+    return;
+  }
+
+  if (staticEntry.kind === 'fencePost') {
+    const post = staticEntry.post;
+    const postSprite = fenceSpriteCache
+      ? post.isGatePost
+        ? fenceSpriteCache.gatePost
+        : fenceSpriteCache.cornerPost
+      : null;
+    if (postSprite) {
+      const postAnchorX = (post.prism.bLeft.x + post.prism.bRight.x) * 0.5;
+      const postAnchorY = (post.prism.bBack.y + post.prism.bFront.y) * 0.5;
+      const drawX = postAnchorX + postSprite.offsetX;
+      const drawY = postAnchorY + postSprite.offsetY;
+      if (
+        !viewBounds ||
+        (drawX + postSprite.worldWidth >= viewBounds.minX &&
+          drawX <= viewBounds.maxX &&
+          drawY + postSprite.worldHeight >= viewBounds.minY &&
+          drawY <= viewBounds.maxY)
+      ) {
+        ctx.drawImage(
+          postSprite.sheet,
+          postSprite.sx,
+          postSprite.sy,
+          postSprite.sw,
+          postSprite.sh,
+          drawX,
+          drawY,
+          postSprite.worldWidth,
+          postSprite.worldHeight
+        );
+      }
+    } else {
+      drawFencePost3D(ctx, post, invScale);
+    }
+    return;
+  }
+
+  if (staticEntry.kind === 'urbanProp') {
+    const propSprite = urbanPropSpriteMap?.get(staticEntry.prop.id);
+    if (propSprite) {
+      const drawX = propSprite.anchorX + propSprite.offsetX;
+      const drawY = propSprite.anchorY + propSprite.offsetY;
+      if (
+        !viewBounds ||
+        (drawX + propSprite.worldWidth >= viewBounds.minX &&
+          drawX <= viewBounds.maxX &&
+          drawY + propSprite.worldHeight >= viewBounds.minY &&
+          drawY <= viewBounds.maxY)
+      ) {
+        ctx.drawImage(
+          propSprite.sheet,
+          propSprite.sx,
+          propSprite.sy,
+          propSprite.sw,
+          propSprite.sh,
+          drawX,
+          drawY,
+          propSprite.worldWidth,
+          propSprite.worldHeight
+        );
+      }
+    } else {
+      drawUrbanProp3D(ctx, staticEntry.prop, invScale);
+    }
+    return;
+  }
+
+  const { building: b, prism: p, anchorX, anchorY } = staticEntry.item;
+  const sprite = spriteMap?.get(b.id);
+  if (sprite) {
+    const drawX = anchorX + sprite.offsetX;
+    const drawY = anchorY + sprite.offsetY;
+    if (
+      !viewBounds ||
+      (drawX + sprite.worldWidth >= viewBounds.minX &&
+        drawX <= viewBounds.maxX &&
+        drawY + sprite.worldHeight >= viewBounds.minY &&
+        drawY <= viewBounds.maxY)
+    ) {
+      ctx.drawImage(
+        sprite.sheet,
+        sprite.sx,
+        sprite.sy,
+        sprite.sw,
+        sprite.sh,
+        drawX,
+        drawY,
+        sprite.worldWidth,
+        sprite.worldHeight
+      );
+    }
+  } else {
+    drawBuilding3DVector(ctx, b, p, invScale);
+  }
+}
+
+function isIsoBoxBehind(
+  a: { uMin: number; uMax: number; vMin: number; vMax: number },
+  b: { uMin: number; uMax: number; vMin: number; vMax: number },
+  eps = 1e-3
+): boolean {
+  const aBehindB = a.uMax <= b.uMin + eps || a.vMin >= b.vMax - eps;
+  const bBehindA = b.uMax <= a.uMin + eps || b.vMin >= a.vMax - eps;
+  if (aBehindB && !bBehindA) return true;
+  if (bBehindA && !aBehindB) return false;
+  if (!aBehindB && !bBehindA) {
+    const aDepth = a.uMin + a.uMax - (a.vMin + a.vMax);
+    const bDepth = b.uMin + b.uMax - (b.vMin + b.vMax);
+    return bDepth > aDepth + eps;
+  }
+  return false;
+}
+
+/**
+ * Explicitly releases tile canvas backing stores for the baked static 3D scene buffer
+ * to prevent GPU/RAM memory leaks on mobile when upgrading Base or toggling footprint mode.
+ */
+export function disposeStaticScene3DBuffer(buffer: StaticScene3DBuffer | null): void {
+  if (!buffer) return;
+  for (let i = 0; i < buffer.tiles.length; i++) {
+    const c = buffer.tiles[i].canvas;
+    c.width = 0;
+    c.height = 0;
+  }
+}
+
+/**
+ * Bakes the entire static 3D scene layer (Pass 1 vector cast shadows + all static 3D buildings,
+ * fences, trees, benches, lamps, stalls and urban props from `SceneSpriteAtlas`) once into a
+ * non-overlapping grid of transparent tile canvases (`<= 1024x1024 px` each).
+ * Each tile renders with a `±96 px` world culling margin so tall roofs and tree crowns spanning
+ * tile boundaries are never clipped, while exact non-overlapping destination rects prevent any
+ * double-blending seams across translucent shadows.
+ */
+export function buildStaticScene3DBuffer(
+  buildings: Building[],
+  atlas: SceneSpriteAtlas | null,
+  key: string,
+  options?: StaticScene3DBufferOptions,
+  existingBuffer?: StaticScene3DBuffer | null
+): StaticScene3DBuffer {
+  const scale = options?.scale ?? STATIC_GROUND_BUFFER_SCALE;
+  const tilePixelSize = options?.tilePixelSize ?? STATIC_GROUND_TILE_PIXEL_SIZE;
+  const rawStep = Math.floor(tilePixelSize / scale);
+  // Align step to a multiple of 4 at 1.25x so tile pixel sizes are exact integers (no seam drift)
+  const stepAlign = Math.abs(scale - 1.25) < 1e-6 ? 4 : 1;
+  const tileWorldStep = Math.max(64, Math.floor(rawStep / stepAlign) * stepAlign);
+
+  const cols = Math.ceil(MAP_WIDTH / tileWorldStep);
+  const rows = Math.ceil(MAP_HEIGHT / tileWorldStep);
+
+  const canReuseTiles =
+    existingBuffer != null &&
+    existingBuffer.cols === cols &&
+    existingBuffer.rows === rows &&
+    existingBuffer.scale === scale &&
+    existingBuffer.tilePixelSize === tilePixelSize &&
+    existingBuffer.tiles.length === cols * rows;
+
+  if (existingBuffer && !canReuseTiles) {
+    disposeStaticScene3DBuffer(existingBuffer);
+  }
+
+  const tiles: StaticGroundTile[] = new Array(cols * rows);
+  const buildingSprites = atlas?.buildings ?? null;
+  const fenceSprites = atlas?.fences ?? null;
+  const urbanPropSprites = atlas?.urbanProps ?? null;
+
+  for (let row = 0; row < rows; row++) {
+    const worldY = row * tileWorldStep;
+    const worldEndY = Math.min(MAP_HEIGHT, worldY + tileWorldStep);
+    const worldHeight = worldEndY - worldY;
+    const pixelHeight = Math.max(1, Math.round(worldHeight * scale));
+
+    for (let col = 0; col < cols; col++) {
+      const worldX = col * tileWorldStep;
+      const worldEndX = Math.min(MAP_WIDTH, worldX + tileWorldStep);
+      const worldWidth = worldEndX - worldX;
+      const pixelWidth = Math.max(1, Math.round(worldWidth * scale));
+
+      const idx = row * cols + col;
+      const canvas = canReuseTiles
+        ? existingBuffer!.tiles[idx].canvas
+        : document.createElement('canvas');
+
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+      }
+
+      const tCtx = canvas.getContext('2d');
+      if (tCtx) {
+        tCtx.save();
+        tCtx.setTransform(1, 0, 0, 1, 0, 0);
+        tCtx.clearRect(0, 0, pixelWidth, pixelHeight);
+        tCtx.setTransform(scale, 0, 0, scale, -worldX * scale, -worldY * scale);
+        tCtx.imageSmoothingEnabled = true;
+
+        const paddedTileBounds: WorldViewBounds = {
+          minX: worldX - STATIC_SCENE_3D_TILE_CULL_PAD,
+          maxX: worldEndX + STATIC_SCENE_3D_TILE_CULL_PAD,
+          minY: worldY - STATIC_SCENE_3D_TILE_CULL_PAD,
+          maxY: worldEndY + STATIC_SCENE_3D_TILE_CULL_PAD,
+        };
+
+        renderBuildings3D(
+          tCtx,
+          buildings,
+          null,
+          null,
+          1.0,
+          paddedTileBounds,
+          [],
+          buildingSprites,
+          fenceSprites,
+          urbanPropSprites
+        );
+
+        tCtx.restore();
+      }
+
+      tiles[idx] = {
+        col,
+        row,
+        canvas,
+        worldX,
+        worldY,
+        worldWidth,
+        worldHeight,
+      };
+    }
+  }
+
+  return {
+    key,
+    tiles,
+    cols,
+    rows,
+    tileWorldStep,
+    tilePixelSize,
+    scale,
+    worldWidth: MAP_WIDTH,
+    worldHeight: MAP_HEIGHT,
+  };
+}
+
+/**
+ * Ultra-fast 3D frame renderer backed by the pre-baked `StaticScene3DBuffer` tile grid:
+ * 1. Blits only the 2–6 camera-visible static 3D scene tiles (zero Pass 1 shadow work per frame).
+ * 2. Draws visible dynamic entities (couriers, parked vans, bike rack, QuickBoxes) back-to-front.
+ * 3. For each dynamic entity, locally overdraws ONLY the 1–10 static sprites from `SceneSpriteAtlas`
+ *    that overlap the entity's screen AABB (`±24 px` + height margin) and stand in front of it in
+ *    isometric depth, clipped tightly to the entity box for 100% faithful 3D occlusion.
+ */
+export function renderBuildings3DFromTileBuffer(
+  ctx: CanvasRenderingContext2D,
+  sceneBuffer: StaticScene3DBuffer,
+  buildings: Building[],
+  selectedId: string | null,
+  hoveredId: string | null,
+  zoom: number,
+  viewBounds: WorldViewBounds,
+  entities: DepthSortedEntity[] = [],
+  spriteCache?: BuildingSpriteCache | null,
+  fenceSpriteCache?: FenceSpriteCache | null,
+  urbanPropSpriteMap?: Map<string, FenceSprite> | null
+) {
+  const clampedMinX = Math.max(0, viewBounds.minX);
+  const clampedMaxX = Math.min(sceneBuffer.worldWidth, viewBounds.maxX);
+  const clampedMinY = Math.max(0, viewBounds.minY);
+  const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
+
+  // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total)
+  if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
+    const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
+    const colEnd = Math.min(
+      sceneBuffer.cols - 1,
+      Math.floor((clampedMaxX - 1e-6) / sceneBuffer.tileWorldStep)
+    );
+    const rowStart = Math.max(0, Math.floor(clampedMinY / sceneBuffer.tileWorldStep));
+    const rowEnd = Math.min(
+      sceneBuffer.rows - 1,
+      Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
+    );
+
+    for (let row = rowStart; row <= rowEnd; row++) {
+      for (let col = colStart; col <= colEnd; col++) {
+        const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
+        if (!tile || tile.canvas.width <= 0 || tile.canvas.height <= 0) continue;
+        ctx.drawImage(tile.canvas, tile.worldX, tile.worldY, tile.worldWidth, tile.worldHeight);
+      }
+    }
+  }
+
+  const invScale = 1 / Math.sqrt(zoom);
+
+  // 2. Filter visible dynamic entities and sort them back-to-front by isometric depth
+  if (entities.length > 0) {
+    const visibleEntityBoxes: Array<{
+      entity: DepthSortedEntity;
+      depth: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }> = [];
+
+    let unionMinX = Infinity;
+    let unionMaxX = -Infinity;
+    let unionMinY = Infinity;
+    let unionMaxY = -Infinity;
+
+    for (let i = 0; i < entities.length; i++) {
+      const entity = entities[i];
+      const minX = ISO_ORIGIN_X + entity.uMin + entity.vMin - ENTITY_OCCLUDER_MARGIN_X;
+      const maxX = ISO_ORIGIN_X + entity.uMax + entity.vMax + ENTITY_OCCLUDER_MARGIN_X;
+      const minY =
+        ISO_ORIGIN_Y + (entity.uMin - entity.vMax) * 0.5 - ENTITY_OCCLUDER_MARGIN_TOP;
+      const maxY =
+        ISO_ORIGIN_Y + (entity.uMax - entity.vMin) * 0.5 + ENTITY_OCCLUDER_MARGIN_BOTTOM;
+
+      if (
+        maxX < viewBounds.minX ||
+        minX > viewBounds.maxX ||
+        maxY < viewBounds.minY ||
+        minY > viewBounds.maxY
+      ) {
+        continue;
+      }
+
+      if (minX < unionMinX) unionMinX = minX;
+      if (maxX > unionMaxX) unionMaxX = maxX;
+      if (minY < unionMinY) unionMinY = minY;
+      if (maxY > unionMaxY) unionMaxY = maxY;
+
+      visibleEntityBoxes.push({
+        entity,
+        depth: entity.uMin + entity.uMax - (entity.vMin + entity.vMax),
+        minX,
+        maxX,
+        minY,
+        maxY,
+      });
+    }
+
+    if (visibleEntityBoxes.length > 1) {
+      visibleEntityBoxes.sort((a, b) => a.depth - b.depth);
+    }
+
+    if (visibleEntityBoxes.length > 0) {
+      // Single linear pass over cached visible static items to collect only those near any entity
+      const visible = getVisibleStaticSceneItems(buildings, viewBounds);
+      const nearbyStatic: Array<{ index: number; item: StaticScene3DItem }> = [];
+      for (let i = 0; i < visible.length; i++) {
+        const item = visible[i];
+        if (
+          item.maxX < unionMinX ||
+          item.minX > unionMaxX ||
+          item.maxY < unionMinY ||
+          item.minY > unionMaxY
+        ) {
+          continue;
+        }
+        nearbyStatic.push({ index: i, item });
+      }
+
+      const spriteMap = spriteCache?.sprites;
+      const fenceSegmentMap = fenceSpriteCache?.segments;
+      const occluderIndexSet = new Set<number>();
+
+      // 3. Draw each dynamic entity back-to-front and locally overdraw only occluding sprites in front of it
+      for (let ei = 0; ei < visibleEntityBoxes.length; ei++) {
+        const eBox = visibleEntityBoxes[ei];
+        eBox.entity.draw(ctx);
+
+        if (nearbyStatic.length === 0) continue;
+
+        occluderIndexSet.clear();
+        const entityOccluders: StaticScene3DItem[] = [];
+
+        for (let ni = 0; ni < nearbyStatic.length; ni++) {
+          const { index, item } = nearbyStatic[ni];
+          if (
+            item.maxX < eBox.minX ||
+            item.minX > eBox.maxX ||
+            item.maxY < eBox.minY ||
+            item.minY > eBox.maxY
+          ) {
+            continue;
+          }
+
+          let shouldOverdraw = isIsoBoxBehind(eBox.entity, item);
+          if (!shouldOverdraw && entityOccluders.length > 0) {
+            for (let oi = 0; oi < entityOccluders.length; oi++) {
+              if (isIsoBoxBehind(entityOccluders[oi], item)) {
+                shouldOverdraw = true;
+                break;
+              }
+            }
+          }
+
+          if (shouldOverdraw && !occluderIndexSet.has(index)) {
+            occluderIndexSet.add(index);
+            entityOccluders.push(item);
+          }
+        }
+
+        if (entityOccluders.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(eBox.minX, eBox.minY, eBox.maxX - eBox.minX, eBox.maxY - eBox.minY);
+          ctx.clip();
+          for (let oi = 0; oi < entityOccluders.length; oi++) {
+            drawStaticSceneEntry(
+              ctx,
+              entityOccluders[oi],
+              spriteMap,
+              fenceSegmentMap,
+              fenceSpriteCache,
+              urbanPropSpriteMap,
+              invScale,
+              viewBounds
+            );
+          }
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  // Optional selection / hover roof highlight when active
+  if (selectedId || hoveredId) {
+    const visible = getVisibleStaticSceneItems(buildings, viewBounds);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < visible.length; i++) {
+      const entry = visible[i];
+      if (entry.kind !== 'building') continue;
+      const b = entry.item.building;
+      if (b.id === selectedId || b.id === hoveredId) {
+        drawBuildingSelectionOverlay(ctx, entry.item.prism, b.id === selectedId, invScale);
+      }
+    }
+    ctx.restore();
+  }
+}
 
 /**
  * Draws all buildings and 3D wooden yard fences in exact Painter's Algorithm back-to-front
@@ -4811,253 +5388,79 @@ export function renderBuildings3D(
   urbanPropSpriteMap?: Map<string, FenceSprite> | null
 ) {
   const invScale = 1 / Math.sqrt(zoom);
-  const hasBounds = Boolean(viewBounds);
-  const qMinX = viewBounds ? Math.floor(viewBounds.minX / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX : 0;
-  const qMaxX = viewBounds ? Math.ceil(viewBounds.maxX / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX : 0;
-  const qMinY = viewBounds ? Math.floor(viewBounds.minY / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX : 0;
-  const qMaxY = viewBounds ? Math.ceil(viewBounds.maxY / VISIBLE_BOUNDS_GRID_PX) * VISIBLE_BOUNDS_GRID_PX : 0;
+  const visible = getVisibleStaticSceneItems(buildings, viewBounds);
 
-      let visible: StaticScene3DItem[];
-      if (
-        cachedVisibleBuildingsRef === buildings &&
-        cachedVisibleHasBounds === hasBounds &&
-        (!hasBounds ||
-          (cachedVisibleMinX === qMinX &&
-            cachedVisibleMaxX === qMaxX &&
-            cachedVisibleMinY === qMinY &&
-            cachedVisibleMaxY === qMaxY))
-      ) {
-        visible = cachedVisibleItems;
-      } else {
-        const staticScene = getStaticScene3DOrder(buildings);
-        visible = [];
-        for (let i = 0; i < staticScene.length; i++) {
-          const entry = staticScene[i];
-          if (
-            hasBounds &&
-            (entry.maxX < qMinX ||
-              entry.minX > qMaxX ||
-              entry.maxY < qMinY ||
-              entry.minY > qMaxY)
-          ) {
-            continue;
-          }
-          visible.push(entry);
-        }
-        cachedVisibleBuildingsRef = buildings;
-        cachedVisibleHasBounds = hasBounds;
-        cachedVisibleMinX = qMinX;
-        cachedVisibleMaxX = qMaxX;
-        cachedVisibleMinY = qMinY;
-        cachedVisibleMaxY = qMaxY;
-        cachedVisibleItems = visible;
-      }
+  ctx.save();
+  ctx.lineJoin = 'round';
 
-      ctx.save();
-      ctx.lineJoin = 'round';
+  // Pass 1: Soft grounded cast shadows (strictly below all buildings, fences & vehicles)
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.19)';
+  ctx.beginPath();
+  for (let i = 0; i < visible.length; i++) {
+    const entry = visible[i];
+    if (entry.kind === 'urbanProp') continue;
+    const p =
+      entry.kind === 'building'
+        ? entry.item.prism
+        : entry.kind === 'fenceSegment'
+          ? entry.segment.prism
+          : entry.post.prism;
+    const sx =
+      entry.kind === 'building'
+        ? entry.item.sx
+        : entry.kind === 'fenceSegment'
+          ? entry.segment.sx
+          : entry.post.sx;
+    const sy =
+      entry.kind === 'building'
+        ? entry.item.sy
+        : entry.kind === 'fenceSegment'
+          ? entry.segment.sy
+          : entry.post.sy;
 
-      // Pass 1: Soft grounded cast shadows (strictly below all buildings, fences & vehicles)
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.19)';
-      ctx.beginPath();
-      for (let i = 0; i < visible.length; i++) {
-        const entry = visible[i];
-        if (entry.kind === 'urbanProp') continue;
-        const p =
-          entry.kind === 'building'
-            ? entry.item.prism
-            : entry.kind === 'fenceSegment'
-              ? entry.segment.prism
-              : entry.post.prism;
-        const sx =
-          entry.kind === 'building'
-            ? entry.item.sx
-            : entry.kind === 'fenceSegment'
-              ? entry.segment.sx
-              : entry.post.sx;
-        const sy =
-          entry.kind === 'building'
-            ? entry.item.sy
-            : entry.kind === 'fenceSegment'
-              ? entry.segment.sy
-              : entry.post.sy;
+    ctx.moveTo(p.bBack.x, p.bBack.y);
+    ctx.lineTo(p.bBack.x + sx, p.bBack.y - sy);
+    ctx.lineTo(p.bRight.x + sx, p.bRight.y - sy);
+    ctx.lineTo(p.bFront.x + sx * 0.72, p.bFront.y - sy);
+    ctx.lineTo(p.bFront.x, p.bFront.y);
+    ctx.closePath();
+  }
+  ctx.fill();
 
-        ctx.moveTo(p.bBack.x, p.bBack.y);
-        ctx.lineTo(p.bBack.x + sx, p.bBack.y - sy);
-        ctx.lineTo(p.bRight.x + sx, p.bRight.y - sy);
-        ctx.lineTo(p.bFront.x + sx * 0.72, p.bFront.y - sy);
-        ctx.lineTo(p.bFront.x, p.bFront.y);
-        ctx.closePath();
-      }
-      ctx.fill();
+  // Pass 2: Interleave ONLY dynamic entities (bike rack, courier) into the already-sorted
+  // visible static list (buildings + 3D wooden yard fence panels & posts)
+  const orderedScene = mergeEntitiesIntoBackToFrontOrder(visible, entities);
+  const spriteMap = spriteCache?.sprites;
+  const fenceSegmentMap = fenceSpriteCache?.segments;
 
-      // Pass 2: Interleave ONLY dynamic entities (bike rack, courier) into the already-sorted
-      // visible static list (buildings + 3D wooden yard fence panels & posts)
-      const orderedScene = mergeEntitiesIntoBackToFrontOrder(visible, entities);
-      const spriteMap = spriteCache?.sprites;
-      const fenceSegmentMap = fenceSpriteCache?.segments;
-
-      for (let i = 0; i < orderedScene.length; i++) {
-        const sceneEntry = orderedScene[i];
-        if (sceneEntry.kind === 'entity') {
-          sceneEntry.entity.draw(ctx);
-          continue;
-        }
-
-        const staticEntry = sceneEntry.item;
-        if (staticEntry.kind === 'fenceSegment') {
-          const segSprite = fenceSegmentMap?.get(staticEntry.id);
-          if (segSprite) {
-            const drawX = segSprite.anchorX + segSprite.offsetX;
-            const drawY = segSprite.anchorY + segSprite.offsetY;
-            if (
-              !viewBounds ||
-              (drawX + segSprite.worldWidth >= viewBounds.minX &&
-                drawX <= viewBounds.maxX &&
-                drawY + segSprite.worldHeight >= viewBounds.minY &&
-                drawY <= viewBounds.maxY)
-            ) {
-              ctx.drawImage(
-                segSprite.sheet,
-                segSprite.sx,
-                segSprite.sy,
-                segSprite.sw,
-                segSprite.sh,
-                drawX,
-                drawY,
-                segSprite.worldWidth,
-                segSprite.worldHeight
-              );
-            }
-          } else {
-            drawFenceSegment3D(ctx, staticEntry.segment, invScale);
-          }
-          continue;
-        }
-        if (staticEntry.kind === 'fencePost') {
-          const post = staticEntry.post;
-          const postSprite = fenceSpriteCache
-            ? post.isGatePost
-              ? fenceSpriteCache.gatePost
-              : fenceSpriteCache.cornerPost
-            : null;
-          if (postSprite) {
-            const postAnchorX = (post.prism.bLeft.x + post.prism.bRight.x) * 0.5;
-            const postAnchorY = (post.prism.bBack.y + post.prism.bFront.y) * 0.5;
-            const drawX = postAnchorX + postSprite.offsetX;
-            const drawY = postAnchorY + postSprite.offsetY;
-            if (
-              !viewBounds ||
-              (drawX + postSprite.worldWidth >= viewBounds.minX &&
-                drawX <= viewBounds.maxX &&
-                drawY + postSprite.worldHeight >= viewBounds.minY &&
-                drawY <= viewBounds.maxY)
-            ) {
-              ctx.drawImage(
-                postSprite.sheet,
-                postSprite.sx,
-                postSprite.sy,
-                postSprite.sw,
-                postSprite.sh,
-                drawX,
-                drawY,
-                postSprite.worldWidth,
-                postSprite.worldHeight
-              );
-            }
-          } else {
-            drawFencePost3D(ctx, post, invScale);
-          }
-          continue;
-        }
-
-        if (staticEntry.kind === 'urbanProp') {
-          const propSprite = urbanPropSpriteMap?.get(staticEntry.prop.id);
-          if (propSprite) {
-            const drawX = propSprite.anchorX + propSprite.offsetX;
-            const drawY = propSprite.anchorY + propSprite.offsetY;
-            if (
-              !viewBounds ||
-              (drawX + propSprite.worldWidth >= viewBounds.minX &&
-                drawX <= viewBounds.maxX &&
-                drawY + propSprite.worldHeight >= viewBounds.minY &&
-                drawY <= viewBounds.maxY)
-            ) {
-              ctx.drawImage(
-                propSprite.sheet,
-                propSprite.sx,
-                propSprite.sy,
-                propSprite.sw,
-                propSprite.sh,
-                drawX,
-                drawY,
-                propSprite.worldWidth,
-                propSprite.worldHeight
-              );
-            }
-          } else {
-            drawUrbanProp3D(ctx, staticEntry.prop, invScale);
-          }
-          continue;
-        }
-
-        const { building: b, prism: p, anchorX, anchorY } = staticEntry.item;
-        const sprite = spriteMap?.get(b.id);
-
-        if (sprite) {
-          const drawX = anchorX + sprite.offsetX;
-          const drawY = anchorY + sprite.offsetY;
-          if (
-            !viewBounds ||
-            (drawX + sprite.worldWidth >= viewBounds.minX &&
-              drawX <= viewBounds.maxX &&
-              drawY + sprite.worldHeight >= viewBounds.minY &&
-              drawY <= viewBounds.maxY)
-          ) {
-            ctx.drawImage(
-              sprite.sheet,
-              sprite.sx,
-              sprite.sy,
-              sprite.sw,
-              sprite.sh,
-              drawX,
-              drawY,
-              sprite.worldWidth,
-              sprite.worldHeight
-            );
-          }
-        } else {
-          drawBuilding3DVector(ctx, b, p, invScale);
-        }
-
-        const isSelected = b.id === selectedId;
-        const isHovered = b.id === hoveredId;
-
-        // Subtle roof tint & crisp outline when selected or hovered
-        if (isSelected || isHovered) {
-          ctx.fillStyle = isSelected
-            ? 'rgba(251, 191, 36, 0.24)'
-            : 'rgba(255, 255, 255, 0.14)';
-          ctx.beginPath();
-          ctx.moveTo(p.tBack.x, p.tBack.y);
-          ctx.lineTo(p.tRight.x, p.tRight.y);
-          ctx.lineTo(p.tFront.x, p.tFront.y);
-          ctx.lineTo(p.tLeft.x, p.tLeft.y);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.moveTo(p.tBack.x, p.tBack.y);
-          ctx.lineTo(p.tRight.x, p.tRight.y);
-          ctx.lineTo(p.bRight.x, p.bRight.y);
-          ctx.lineTo(p.bFront.x, p.bFront.y);
-          ctx.lineTo(p.bLeft.x, p.bLeft.y);
-          ctx.lineTo(p.tLeft.x, p.tLeft.y);
-          ctx.closePath();
-          ctx.lineWidth = (isSelected ? 3.2 : 2.0) * invScale;
-          ctx.strokeStyle = isSelected ? '#fbbf24' : 'rgba(248, 250, 252, 0.85)';
-          ctx.stroke();
-        }
-      }
-
-      ctx.restore();
+  for (let i = 0; i < orderedScene.length; i++) {
+    const sceneEntry = orderedScene[i];
+    if (sceneEntry.kind === 'entity') {
+      sceneEntry.entity.draw(ctx);
+      continue;
     }
+
+    const staticEntry = sceneEntry.item;
+    drawStaticSceneEntry(
+      ctx,
+      staticEntry,
+      spriteMap,
+      fenceSegmentMap,
+      fenceSpriteCache,
+      urbanPropSpriteMap,
+      invScale,
+      viewBounds
+    );
+
+    if (staticEntry.kind === 'building') {
+      const { building: b, prism: p } = staticEntry.item;
+      const isSelected = b.id === selectedId;
+      const isHovered = b.id === hoveredId;
+      if (isSelected || isHovered) {
+        drawBuildingSelectionOverlay(ctx, p, isSelected, invScale);
+      }
+    }
+  }
+
+  ctx.restore();
+}

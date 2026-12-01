@@ -57,6 +57,23 @@ export interface StaticGroundBuffer {
   worldHeight: number;
 }
 
+export interface StaticScene3DBuffer {
+  key: string;
+  tiles: StaticGroundTile[];
+  cols: number;
+  rows: number;
+  tileWorldStep: number;
+  tilePixelSize: number;
+  scale: number;
+  worldWidth: number;
+  worldHeight: number;
+}
+
+export interface StaticScene3DBufferOptions {
+  scale?: number;
+  tilePixelSize?: number;
+}
+
 export interface StaticGroundBufferOptions {
   textures: ProceduralTextures;
   baseDepot: BaseDepotSpec;

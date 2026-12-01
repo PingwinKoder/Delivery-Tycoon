@@ -17,16 +17,20 @@ import {
   STATIC_GROUND_TILE_PIXEL_SIZE,
   type SceneSpriteAtlas,
   type StaticGroundBuffer,
+  type StaticScene3DBuffer,
   type ViewportGroundCache,
   buildSceneSpriteAtlas,
   buildStaticGroundBuffer,
+  buildStaticScene3DBuffer,
   createBaseParkedVanEntities,
   createProceduralTextures,
   createViewportGroundCache,
   disposeSceneSpriteAtlas,
   disposeStaticGroundBuffer,
+  disposeStaticScene3DBuffer,
   disposeViewportGroundCache,
   renderBuildings3D,
+  renderBuildings3DFromTileBuffer,
   renderStreetNames,
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
@@ -362,6 +366,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   const groundBufferRef = useRef<StaticGroundBuffer | null>(null);
   const viewportGroundCacheRef = useRef<ViewportGroundCache | null>(null);
   const sceneSpriteAtlasRef = useRef<SceneSpriteAtlas | null>(null);
+  const staticScene3DBufferRef = useRef<StaticScene3DBuffer | null>(null);
   const internalGameMinutesRef = useRef<number>(0);
 
   const viewportRef = useRef<Size>({ width: 1440, height: 900 });
@@ -964,6 +969,27 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           hasNotifiedAtlasReady = true;
           propsRef.current.onAtlasReady?.();
         }
+      }
+
+      if (isFootprintOnly) {
+        if (staticScene3DBufferRef.current) {
+          disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
+          staticScene3DBufferRef.current = null;
+        }
+      } else if (staticScene3DBufferRef.current?.key !== spriteKey) {
+        const isMobileOrTouch =
+          window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
+        const scene3DScale = isMobileOrTouch ? 1.0 : STATIC_GROUND_BUFFER_SCALE;
+        staticScene3DBufferRef.current = buildStaticScene3DBuffer(
+          curBuildings,
+          sceneSpriteAtlasRef.current,
+          spriteKey,
+          {
+            scale: scene3DScale,
+            tilePixelSize: STATIC_GROUND_TILE_PIXEL_SIZE,
+          },
+          staticScene3DBufferRef.current
+        );
       }
     };
 
@@ -2706,18 +2732,34 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (anyCourierInRoute) {
           drawDynamicRouteAndPin();
         }
-        renderBuildings3D(
-          ctx,
-          curBuildings,
-          null,
-          null,
-          effectiveZoom,
-          viewBounds,
-          depthEntities,
-          sceneSpriteAtlasRef.current?.buildings ?? null,
-          sceneSpriteAtlasRef.current?.fences ?? null,
-          sceneSpriteAtlasRef.current?.urbanProps ?? null
-        );
+        if (staticScene3DBufferRef.current) {
+          renderBuildings3DFromTileBuffer(
+            ctx,
+            staticScene3DBufferRef.current,
+            curBuildings,
+            null,
+            null,
+            effectiveZoom,
+            viewBounds,
+            depthEntities,
+            sceneSpriteAtlasRef.current?.buildings ?? null,
+            sceneSpriteAtlasRef.current?.fences ?? null,
+            sceneSpriteAtlasRef.current?.urbanProps ?? null
+          );
+        } else {
+          renderBuildings3D(
+            ctx,
+            curBuildings,
+            null,
+            null,
+            effectiveZoom,
+            viewBounds,
+            depthEntities,
+            sceneSpriteAtlasRef.current?.buildings ?? null,
+            sceneSpriteAtlasRef.current?.fences ?? null,
+            sceneSpriteAtlasRef.current?.urbanProps ?? null
+          );
+        }
         if (curBaseNode) {
           drawBaseMarker(curBaseNode);
         }
@@ -2807,6 +2849,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       viewportGroundCacheRef.current = null;
       disposeStaticGroundBuffer(groundBufferRef.current);
       groundBufferRef.current = null;
+      disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
+      staticScene3DBufferRef.current = null;
       disposeSceneSpriteAtlas(sceneSpriteAtlasRef.current);
       sceneSpriteAtlasRef.current = null;
     };
