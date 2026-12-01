@@ -2,8 +2,10 @@ import type { Building } from '../../types/building';
 import type { RoadGraph } from '../../types/roadGraph';
 import type {
   BuildingSpriteBounds,
+  DepthSortedEntity,
   FencePost3D,
   FenceSegment3D,
+  ParcelLockerSlot,
   PrecomputedBuilding3D,
   UrbanProp3D,
 } from '../buildings';
@@ -64,6 +66,7 @@ export interface StaticScene3DBuffer {
   rows: number;
   tileWorldStep: number;
   tilePixelSize: number;
+  padPx: number;
   scale: number;
   worldWidth: number;
   worldHeight: number;
@@ -72,6 +75,7 @@ export interface StaticScene3DBuffer {
 export interface StaticScene3DBufferOptions {
   scale?: number;
   tilePixelSize?: number;
+  staticEntities?: DepthSortedEntity[];
 }
 
 export interface StaticGroundBufferOptions {
@@ -84,6 +88,7 @@ export interface StaticGroundBufferOptions {
   footprintOnly: boolean;
   scale?: number;
   tilePixelSize?: number;
+  activeQuickBoxSlots?: readonly ParcelLockerSlot[];
 }
 
 export interface ClampedDrawImageRect {

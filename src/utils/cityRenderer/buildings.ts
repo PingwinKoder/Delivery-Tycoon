@@ -6696,6 +6696,7 @@ export function buildFenceSpriteCache(
 
 const VISIBLE_BOUNDS_GRID_PX = 16;
 const STATIC_SCENE_3D_TILE_CULL_PAD = 96;
+const STATIC_SCENE_3D_TILE_PAD_PX = 2;
 const ENTITY_OCCLUDER_MARGIN_X = 28;
 const ENTITY_OCCLUDER_MARGIN_TOP = 48;
 const ENTITY_OCCLUDER_MARGIN_BOTTOM = 24;
@@ -6972,6 +6973,8 @@ export function buildStaticScene3DBuffer(
 ): StaticScene3DBuffer {
   const scale = options?.scale ?? STATIC_GROUND_BUFFER_SCALE;
   const tilePixelSize = options?.tilePixelSize ?? STATIC_GROUND_TILE_PIXEL_SIZE;
+  const padPx = STATIC_SCENE_3D_TILE_PAD_PX;
+  const staticEntities = options?.staticEntities ?? [];
   const rawStep = Math.floor(tilePixelSize / scale);
   // Align step so tile pixel sizes are exact integers at 1.25x, 1.5x, 1.75x and 2.0x (no sub-pixel seams)
   const stepAlign =
@@ -6993,6 +6996,7 @@ export function buildStaticScene3DBuffer(
     existingBuffer.rows === rows &&
     existingBuffer.scale === scale &&
     existingBuffer.tilePixelSize === tilePixelSize &&
+    existingBuffer.padPx === padPx &&
     existingBuffer.tiles.length === cols * rows;
 
   if (existingBuffer && !canReuseTiles) {
@@ -7009,29 +7013,32 @@ export function buildStaticScene3DBuffer(
     const worldEndY = Math.min(MAP_HEIGHT, worldY + tileWorldStep);
     const worldHeight = worldEndY - worldY;
     const pixelHeight = Math.max(1, Math.round(worldHeight * scale));
+    const canvasHeight = pixelHeight + padPx * 2;
 
     for (let col = 0; col < cols; col++) {
       const worldX = col * tileWorldStep;
       const worldEndX = Math.min(MAP_WIDTH, worldX + tileWorldStep);
       const worldWidth = worldEndX - worldX;
       const pixelWidth = Math.max(1, Math.round(worldWidth * scale));
+      const canvasWidth = pixelWidth + padPx * 2;
 
       const idx = row * cols + col;
       const canvas = canReuseTiles
         ? existingBuffer!.tiles[idx].canvas
         : document.createElement('canvas');
 
-      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-        canvas.width = pixelWidth;
-        canvas.height = pixelHeight;
+      if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
       }
 
       const tCtx = canvas.getContext('2d');
       if (tCtx) {
         tCtx.save();
         tCtx.setTransform(1, 0, 0, 1, 0, 0);
-        tCtx.clearRect(0, 0, pixelWidth, pixelHeight);
-        tCtx.setTransform(scale, 0, 0, scale, -worldX * scale, -worldY * scale);
+        tCtx.clearRect(0, 0, canvasWidth, canvasHeight);
+        // Offset by +padPx so the outer 2px border holds real neighboring tile pixels (bilinear bleed guard)
+        tCtx.setTransform(scale, 0, 0, scale, -worldX * scale + padPx, -worldY * scale + padPx);
         tCtx.imageSmoothingEnabled = true;
 
         const paddedTileBounds: WorldViewBounds = {
@@ -7041,6 +7048,28 @@ export function buildStaticScene3DBuffer(
           maxY: worldEndY + STATIC_SCENE_3D_TILE_CULL_PAD,
         };
 
+        let tileStaticEntities: DepthSortedEntity[] = [];
+        if (staticEntities.length > 0) {
+          for (let i = 0; i < staticEntities.length; i++) {
+            const entity = staticEntities[i];
+            const eMinX = ISO_ORIGIN_X + entity.uMin + entity.vMin - ENTITY_OCCLUDER_MARGIN_X;
+            const eMaxX = ISO_ORIGIN_X + entity.uMax + entity.vMax + ENTITY_OCCLUDER_MARGIN_X;
+            const eMinY =
+              ISO_ORIGIN_Y + (entity.uMin - entity.vMax) * 0.5 - ENTITY_OCCLUDER_MARGIN_TOP;
+            const eMaxY =
+              ISO_ORIGIN_Y + (entity.uMax - entity.vMin) * 0.5 + ENTITY_OCCLUDER_MARGIN_BOTTOM;
+            if (
+              eMaxX < paddedTileBounds.minX ||
+              eMinX > paddedTileBounds.maxX ||
+              eMaxY < paddedTileBounds.minY ||
+              eMinY > paddedTileBounds.maxY
+            ) {
+              continue;
+            }
+            tileStaticEntities.push(entity);
+          }
+        }
+
         renderBuildings3D(
           tCtx,
           buildings,
@@ -7048,7 +7077,7 @@ export function buildStaticScene3DBuffer(
           null,
           1.0,
           paddedTileBounds,
-          [],
+          tileStaticEntities,
           buildingSprites,
           fenceSprites,
           urbanPropSprites
@@ -7076,6 +7105,7 @@ export function buildStaticScene3DBuffer(
     rows,
     tileWorldStep,
     tilePixelSize,
+    padPx,
     scale,
     worldWidth: MAP_WIDTH,
     worldHeight: MAP_HEIGHT,
@@ -7084,8 +7114,9 @@ export function buildStaticScene3DBuffer(
 
 /**
  * Ultra-fast 3D frame renderer backed by the pre-baked `StaticScene3DBuffer` tile grid:
- * 1. Blits only the 2–6 camera-visible static 3D scene tiles (zero Pass 1 shadow work per frame).
- * 2. Draws visible dynamic entities (couriers, parked vans, bike rack, QuickBoxes) back-to-front.
+ * 1. Blits only the 2–6 camera-visible static 3D scene tiles snapped to exact integer screen pixels
+ *    with 2px pixel-bleed source cropping (zero hairline tile seams and zero Pass 1 shadow work per frame).
+ * 2. Draws visible dynamic entities (couriers, parked vans, bike rack) back-to-front.
  * 3. For each dynamic entity, locally overdraws ONLY the 1–10 static sprites from `SceneSpriteAtlas`
  *    that overlap the entity's screen AABB (`±24 px` + height margin) and stand in front of it in
  *    isometric depth, clipped tightly to the entity box for 100% faithful 3D occlusion.
@@ -7109,6 +7140,8 @@ export function renderBuildings3DFromTileBuffer(
   const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
 
   // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total)
+  // Snap shared edges to identical integer screen pixels and sample inside the 2px bleed border
+  // so bilinear GPU filtering never pulls transparent (0,0,0,0) edge texels.
   if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
     const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
     const colEnd = Math.min(
@@ -7121,13 +7154,33 @@ export function renderBuildings3DFromTileBuffer(
       Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
     );
 
+    const padPx = sceneBuffer.padPx ?? 0;
+    const m = ctx.getTransform();
+    const a = m.a;
+    const d = m.d;
+    const e = m.e;
+    const f = m.f;
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (let row = rowStart; row <= rowEnd; row++) {
       for (let col = colStart; col <= colEnd; col++) {
         const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
-        if (!tile || tile.canvas.width <= 0 || tile.canvas.height <= 0) continue;
-        ctx.drawImage(tile.canvas, tile.worldX, tile.worldY, tile.worldWidth, tile.worldHeight);
+        if (!tile) continue;
+        const sw = tile.canvas.width - padPx * 2;
+        const sh = tile.canvas.height - padPx * 2;
+        if (sw <= 0 || sh <= 0) continue;
+        const dx0 = Math.round(tile.worldX * a + e);
+        const dy0 = Math.round(tile.worldY * d + f);
+        const dx1 = Math.round((tile.worldX + tile.worldWidth) * a + e);
+        const dy1 = Math.round((tile.worldY + tile.worldHeight) * d + f);
+        const dw = dx1 - dx0;
+        const dh = dy1 - dy0;
+        if (dw <= 0 || dh <= 0) continue;
+        ctx.drawImage(tile.canvas, padPx, padPx, sw, sh, dx0, dy0, dw, dh);
       }
     }
+    ctx.restore();
   }
 
   const invScale = 1 / Math.sqrt(zoom);

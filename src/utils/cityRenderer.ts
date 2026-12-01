@@ -27,6 +27,7 @@ import {
   type BaseDepotSpec,
 } from './cityMap';
 import { PARKING_GROUND_STYLE } from './parkingLayout';
+import { drawQuickBoxCourierBay } from './courierRenderer';
 import {
   createBaseParkedVanEntities,
   drawBaseDrivewayAsphalt,
@@ -644,6 +645,30 @@ export function buildStaticGroundBuffer(
         };
 
         renderProceduralCity(tCtx, options.textures, options.baseDepot, tileBounds);
+
+        const activeQuickBoxSlots = options.activeQuickBoxSlots;
+        if (activeQuickBoxSlots && activeQuickBoxSlots.length > 0) {
+          for (let i = 0; i < activeQuickBoxSlots.length; i++) {
+            const slot = activeQuickBoxSlots[i];
+            const minU = Math.min(slot.parkingBay.uMin, slot.driveway.uMin) - 3;
+            const maxU = Math.max(slot.parkingBay.uMax, slot.driveway.uMax) + 3;
+            const minV = Math.min(slot.parkingBay.vMin, slot.driveway.vMin) - 3;
+            const maxV = Math.max(slot.parkingBay.vMax, slot.driveway.vMax) + 3;
+            const sMinX = ISO_ORIGIN_X + minU + minV;
+            const sMaxX = ISO_ORIGIN_X + maxU + maxV;
+            const sMinY = ISO_ORIGIN_Y + (minU - maxV) * 0.5;
+            const sMaxY = ISO_ORIGIN_Y + (maxU - minV) * 0.5;
+            if (
+              sMaxX < tileBounds.minX ||
+              sMinX > tileBounds.maxX ||
+              sMaxY < tileBounds.minY ||
+              sMinY > tileBounds.maxY
+            ) {
+              continue;
+            }
+            drawQuickBoxCourierBay(tCtx, slot);
+          }
+        }
 
         if (options.footprintOnly) {
           renderBuildingFootprints(tCtx, options.buildings, null, null, 1.65, {

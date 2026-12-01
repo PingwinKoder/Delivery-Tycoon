@@ -2177,88 +2177,472 @@ export function drawQuickBoxConstructionSite(
   ctx.restore();
 }
 
+function drawIsoExtrudedBoxAtZ(
+  ctx: CanvasRenderingContext2D,
+  rect: { uMin: number; uMax: number; vMin: number; vMax: number },
+  zBottom: number,
+  zTop: number,
+  colors: { top: string; left: string; right: string; outline?: string },
+  lineWidth = 1.1
+) {
+  const p00 = isoToCanvas(rect.uMin, rect.vMin);
+  const p10 = isoToCanvas(rect.uMax, rect.vMin);
+  const p11 = isoToCanvas(rect.uMax, rect.vMax);
+  const p01 = isoToCanvas(rect.uMin, rect.vMax);
+  const pts = [p00, p10, p11, p01];
+  let top = pts[0];
+  let bottom = pts[0];
+  let left = pts[0];
+  let right = pts[0];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].y < top.y) top = pts[i];
+    if (pts[i].y > bottom.y) bottom = pts[i];
+    if (pts[i].x < left.x) left = pts[i];
+    if (pts[i].x > right.x) right = pts[i];
+  }
+  const outline = colors.outline ?? '#1e293b';
+
+  // Left visible face (left -> bottom)
+  ctx.fillStyle = colors.left;
+  ctx.beginPath();
+  ctx.moveTo(left.x, left.y - zTop);
+  ctx.lineTo(bottom.x, bottom.y - zTop);
+  ctx.lineTo(bottom.x, bottom.y - zBottom);
+  ctx.lineTo(left.x, left.y - zBottom);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+
+  // Right visible face (bottom -> right)
+  ctx.fillStyle = colors.right;
+  ctx.beginPath();
+  ctx.moveTo(bottom.x, bottom.y - zTop);
+  ctx.lineTo(right.x, right.y - zTop);
+  ctx.lineTo(right.x, right.y - zBottom);
+  ctx.lineTo(bottom.x, bottom.y - zBottom);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+
+  // Top face
+  ctx.fillStyle = colors.top;
+  ctx.beginPath();
+  ctx.moveTo(top.x, top.y - zTop);
+  ctx.lineTo(right.x, right.y - zTop);
+  ctx.lineTo(bottom.x, bottom.y - zTop);
+  ctx.lineTo(left.x, left.y - zTop);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+
+  return { top, right, bottom, left };
+}
+
 /**
- * Draws a modern 3D isometric active QuickBox parcel locker with amber canopy,
- * modular locker compartment grid lines, and glowing cyan touchscreen console.
+ * Draws a crisp, cartoon-styled 3D isometric active QuickBox parcel locker:
+ * solid dark graphite plinth, two-tone cabinet with anthracite side panel & brand stripe,
+ * 5-column front facade (S/M/L lockers + 100% isometric touchscreen console — zero fillRect),
+ * and a true 3D extruded overhanging amber roof canopy with warm under-eave LED lighting.
  */
 export function drawQuickBoxActiveLocker(
   ctx: CanvasRenderingContext2D,
   slot: ParcelLockerSlot
 ) {
   const r = slot.lockerRect;
-  ctx.save();
+  const plinthH = 2.2;
+  const bodyTop = 19.2;
+  const canopyThickness = 2.6;
 
-  // Ground drop shadow
-  drawIsoQuad(ctx, r.uMin - 1, r.uMax + 2.5, r.vMin - 1, r.vMax + 2.5, 1.8);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Soft grounded contact shadow + directional cast shadow
+  drawIsoQuad(ctx, r.uMin - 0.8, r.uMax + 2.2, r.vMin - 0.8, r.vMax + 2.2, 1.4);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.fill();
 
-  // Main sleek graphite locker body
-  const lockerH = 19;
-  const body = drawIsoExtrudedBox(ctx, r, lockerH, {
-    top: '#f59e0b',
-    left: '#e2e8f0',
-    right: '#94a3b8',
-    outline: '#0f172a',
-  });
-
-  // Amber brand roof overhang canopy
-  const canopy = {
-    uMin: r.uMin - 0.9,
-    uMax: r.uMax + 0.9,
-    vMin: r.vMin - 0.9,
-    vMax: r.vMax + 0.9,
-  };
-  const p00 = isoToCanvas(canopy.uMin, canopy.vMin);
-  const p10 = isoToCanvas(canopy.uMax, canopy.vMin);
-  const p11 = isoToCanvas(canopy.uMax, canopy.vMax);
-  const p01 = isoToCanvas(canopy.uMin, canopy.vMax);
-  ctx.fillStyle = '#f59e0b';
+  const s00 = isoToCanvas(r.uMin, r.vMin);
+  const s10 = isoToCanvas(r.uMax, r.vMin);
+  const s11 = isoToCanvas(r.uMax, r.vMax);
+  const s01 = isoToCanvas(r.uMin, r.vMax);
+  const sPts = [s00, s10, s11, s01];
+  let sTop = sPts[0];
+  let sRight = sPts[0];
+  let sBottom = sPts[0];
+  let sLeft = sPts[0];
+  for (let i = 1; i < sPts.length; i++) {
+    if (sPts[i].y < sTop.y) sTop = sPts[i];
+    if (sPts[i].x > sRight.x) sRight = sPts[i];
+    if (sPts[i].y > sBottom.y) sBottom = sPts[i];
+    if (sPts[i].x < sLeft.x) sLeft = sPts[i];
+  }
+  const castDx = 6.5;
+  const castDy = 3.2;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
   ctx.beginPath();
-  ctx.moveTo(p00.x, p00.y - lockerH - 2.2);
-  ctx.lineTo(p10.x, p10.y - lockerH - 2.2);
-  ctx.lineTo(p11.x, p11.y - lockerH - 2.2);
-  ctx.lineTo(p01.x, p01.y - lockerH - 2.2);
+  ctx.moveTo(sTop.x, sTop.y);
+  ctx.lineTo(sTop.x + castDx, sTop.y - castDy);
+  ctx.lineTo(sRight.x + castDx, sRight.y - castDy);
+  ctx.lineTo(sBottom.x + castDx * 0.72, sBottom.y - castDy);
+  ctx.lineTo(sBottom.x, sBottom.y);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.2;
+
+  // 2. Solid dark graphite base plinth (cokół)
+  const plinthRect = {
+    uMin: r.uMin - 0.15,
+    uMax: r.uMax + 0.15,
+    vMin: r.vMin - 0.15,
+    vMax: r.vMax + 0.15,
+  };
+  drawIsoExtrudedBoxAtZ(
+    ctx,
+    plinthRect,
+    0,
+    plinthH,
+    {
+      top: '#475569',
+      left: '#334155',
+      right: '#1e293b',
+      outline: '#1e293b',
+    },
+    1.05
+  );
+
+  // Determine front (longer) vs side (shorter) visible wall
+  const leftLen = Math.hypot(sBottom.x - sLeft.x, sBottom.y - sLeft.y);
+  const rightLen = Math.hypot(sRight.x - sBottom.x, sRight.y - sBottom.y);
+  const frontOnLeft = leftLen >= rightLen;
+
+  // 3. Main cabinet body (two-tone: light front facade + anthracite side panel)
+  const body = drawIsoExtrudedBoxAtZ(
+    ctx,
+    r,
+    plinthH,
+    bodyTop,
+    {
+      top: '#475569',
+      left: frontOnLeft ? '#f1f5f9' : '#3b4759',
+      right: frontOnLeft ? '#273449' : '#cbd5e1',
+      outline: '#1e293b',
+    },
+    1.1
+  );
+
+  // Wall-plane coordinate helpers (strictly isometric parallelograms, zero ctx.fillRect)
+  const fStart = frontOnLeft ? body.left : body.bottom;
+  const fEnd = frontOnLeft ? body.bottom : body.right;
+  const sStart = frontOnLeft ? body.bottom : body.left;
+  const sEnd = frontOnLeft ? body.right : body.bottom;
+
+  const frontPt = (f: number, z: number) => ({
+    x: fStart.x + (fEnd.x - fStart.x) * f,
+    y: fStart.y + (fEnd.y - fStart.y) * f - z,
+  });
+
+  const sidePt = (f: number, z: number) => ({
+    x: sStart.x + (sEnd.x - sStart.x) * f,
+    y: sStart.y + (sEnd.y - sStart.y) * f - z,
+  });
+
+  const fillPlaneQuad = (
+    ptFn: (f: number, z: number) => { x: number; y: number },
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill: string,
+    stroke?: string,
+    lineWidth = 0.6
+  ) => {
+    const a = ptFn(f0, z0);
+    const b = ptFn(f1, z0);
+    const c = ptFn(f1, z1);
+    const d = ptFn(f0, z1);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  };
+
+  const strokePlaneLine = (
+    ptFn: (f: number, z: number) => { x: number; y: number },
+    f0: number,
+    z0: number,
+    f1: number,
+    z1: number,
+    stroke: string,
+    lineWidth = 0.6
+  ) => {
+    const a = ptFn(f0, z0);
+    const b = ptFn(f1, z1);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  };
+
+  // 4. Anthracite side panel with amber-yellow brand stripe & vent details
+  fillPlaneQuad(
+    sidePt,
+    0.1,
+    0.9,
+    3.2,
+    18.0,
+    frontOnLeft ? '#1e293b' : '#2e3b4e',
+    'rgba(15, 23, 42, 0.72)',
+    0.65
+  );
+  // Amber brand accent band across side panel
+  fillPlaneQuad(
+    sidePt,
+    0.05,
+    0.95,
+    13.2,
+    16.0,
+    frontOnLeft ? '#d97706' : '#f59e0b',
+    '#1e293b',
+    0.65
+  );
+  // Bright upper accent strip on amber band
+  fillPlaneQuad(
+    sidePt,
+    0.08,
+    0.92,
+    15.35,
+    15.9,
+    frontOnLeft ? '#f59e0b' : '#fbbf24'
+  );
+  // Subtle lower ventilation louvers on side panel
+  strokePlaneLine(sidePt, 0.22, 6.2, 0.78, 6.2, 'rgba(15, 23, 42, 0.7)', 0.65);
+  strokePlaneLine(sidePt, 0.22, 4.9, 0.78, 4.9, 'rgba(15, 23, 42, 0.7)', 0.65);
+
+  // 5. Front facade: dark graphite outer frame + 5 columns (2 left lockers, dark center console, 2 right lockers)
+  const frameColor = frontOnLeft ? '#334155' : '#1e293b';
+  fillPlaneQuad(frontPt, 0.0, 0.045, plinthH, bodyTop, frameColor);
+  fillPlaneQuad(frontPt, 0.955, 1.0, plinthH, bodyTop, frameColor);
+  fillPlaneQuad(frontPt, 0.0, 1.0, 18.0, bodyTop, frameColor);
+  fillPlaneQuad(frontPt, 0.0, 1.0, plinthH, 3.0, frameColor);
+  // Dark structural backing behind columns so narrow seams show crisp mullions
+  fillPlaneQuad(frontPt, 0.045, 0.955, 3.0, 18.0, '#1e293b');
+
+  // 4 Locker door columns with realistic S (top), M (middle), L (bottom) sizes
+  const doorShades = frontOnLeft
+    ? ['#f8fafc', '#eef2f6', '#e2e8f0']
+    : ['#d5dfe9', '#cbd5e1', '#bfc9d7'];
+  const lockerColumns: ReadonlyArray<{
+    f0: number;
+    f1: number;
+    cuts: readonly number[];
+    handleRight: boolean;
+    seed: number;
+  }> = [
+    { f0: 0.052, f1: 0.226, cuts: [3.1, 7.6, 11.1, 13.8, 16.0, 17.9], handleRight: true, seed: 0 },
+    { f0: 0.236, f1: 0.410, cuts: [3.1, 6.9, 10.6, 13.4, 15.8, 17.9], handleRight: true, seed: 2 },
+    { f0: 0.590, f1: 0.764, cuts: [3.1, 6.9, 10.6, 13.4, 15.8, 17.9], handleRight: false, seed: 1 },
+    { f0: 0.774, f1: 0.948, cuts: [3.1, 7.6, 11.1, 13.8, 16.0, 17.9], handleRight: false, seed: 3 },
+  ];
+
+  for (let ci = 0; ci < lockerColumns.length; ci++) {
+    const col = lockerColumns[ci];
+    const colW = col.f1 - col.f0;
+    const fHandle = col.handleRight ? col.f0 + colW * 0.8 : col.f0 + colW * 0.2;
+    const fHinge = col.handleRight ? col.f0 + colW * 0.14 : col.f0 + colW * 0.86;
+
+    for (let ri = 0; ri < col.cuts.length - 1; ri++) {
+      const z0 = col.cuts[ri];
+      const z1 = col.cuts[ri + 1];
+      const doorH = z1 - z0;
+      const shadeIdx = (col.seed + ri * 2) % doorShades.length;
+      fillPlaneQuad(
+        frontPt,
+        col.f0,
+        col.f1,
+        z0,
+        z1,
+        doorShades[shadeIdx],
+        'rgba(30, 41, 59, 0.68)',
+        0.55
+      );
+
+      // Subtle top door bevel highlight on sunlit face
+      if (frontOnLeft) {
+        strokePlaneLine(
+          frontPt,
+          col.f0 + colW * 0.08,
+          z1 - 0.22,
+          col.f1 - colW * 0.08,
+          z1 - 0.22,
+          'rgba(255, 255, 255, 0.58)',
+          0.4
+        );
+      }
+
+      // Tiny isometric handle/latch tick & hinge accent
+      const zMid = (z0 + z1) * 0.5;
+      const halfTick = Math.min(0.65, doorH * 0.18);
+      strokePlaneLine(
+        frontPt,
+        fHandle,
+        zMid - halfTick,
+        fHandle,
+        zMid + halfTick,
+        'rgba(51, 65, 85, 0.58)',
+        0.55
+      );
+      strokePlaneLine(
+        frontPt,
+        fHinge,
+        z0 + doorH * 0.28,
+        fHinge,
+        z0 + doorH * 0.42,
+        'rgba(30, 41, 59, 0.42)',
+        0.45
+      );
+    }
+  }
+
+  // 6. Center control console column — 100% isometric parallelograms
+  fillPlaneQuad(
+    frontPt,
+    0.42,
+    0.58,
+    3.0,
+    18.0,
+    frontOnLeft ? '#1e293b' : '#0f172a',
+    '#0f172a',
+    0.65
+  );
+
+  // Small amber QuickBox logo badge above touchscreen
+  fillPlaneQuad(
+    frontPt,
+    0.44,
+    0.56,
+    15.7,
+    17.3,
+    frontOnLeft ? '#f59e0b' : '#d97706',
+    '#0f172a',
+    0.5
+  );
+  strokePlaneLine(frontPt, 0.462, 16.5, 0.538, 16.5, '#fef3c7', 0.7);
+
+  // Isometric glowing cyan touchscreen with dark bezel, UI tiles, and diagonal white reflection
+  fillPlaneQuad(frontPt, 0.434, 0.566, 9.9, 15.2, '#020617');
+  fillPlaneQuad(frontPt, 0.442, 0.558, 10.2, 14.9, '#0ea5e9');
+  fillPlaneQuad(frontPt, 0.442, 0.558, 12.6, 14.9, '#38bdf8');
+  // Tiny UI tiles on screen
+  fillPlaneQuad(frontPt, 0.452, 0.548, 13.4, 14.3, 'rgba(240, 249, 255, 0.78)');
+  fillPlaneQuad(frontPt, 0.452, 0.494, 10.65, 12.05, 'rgba(224, 242, 254, 0.86)');
+  fillPlaneQuad(frontPt, 0.504, 0.548, 10.65, 12.05, '#fde047');
+  // Diagonal white glass reflection polygon strictly on the front wall plane
+  const ref0 = frontPt(0.446, 14.8);
+  const ref1 = frontPt(0.502, 14.8);
+  const ref2 = frontPt(0.468, 10.35);
+  const ref3 = frontPt(0.444, 10.35);
+  ctx.beginPath();
+  ctx.moveTo(ref0.x, ref0.y);
+  ctx.lineTo(ref1.x, ref1.y);
+  ctx.lineTo(ref2.x, ref2.y);
+  ctx.lineTo(ref3.x, ref3.y);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.fill();
+
+  // Miniature QR scanner / card payment terminal & LED status bar below screen
+  fillPlaneQuad(frontPt, 0.444, 0.556, 7.2, 9.3, '#0f172a', '#475569', 0.5);
+  fillPlaneQuad(frontPt, 0.452, 0.494, 7.6, 8.9, '#334155');
+  fillPlaneQuad(frontPt, 0.506, 0.548, 8.2, 8.8, '#22d3ee');
+  fillPlaneQuad(frontPt, 0.448, 0.552, 6.0, 6.55, '#fbbf24');
+  // Bottom console service hatch
+  fillPlaneQuad(
+    frontPt,
+    0.444,
+    0.556,
+    3.4,
+    5.35,
+    frontOnLeft ? '#334155' : '#1e293b',
+    '#0f172a',
+    0.5
+  );
+
+  // Subtle warm under-eave LED glow wash on upper front facade
+  fillPlaneQuad(frontPt, 0.04, 0.96, 17.6, bodyTop, 'rgba(254, 243, 199, 0.22)');
+
+  // Crisp outer ink vertical edges of main cabinet
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(body.left.x, body.left.y - plinthH);
+  ctx.lineTo(body.left.x, body.left.y - bodyTop);
+  ctx.moveTo(body.bottom.x, body.bottom.y - plinthH);
+  ctx.lineTo(body.bottom.x, body.bottom.y - bodyTop);
+  ctx.moveTo(body.right.x, body.right.y - plinthH);
+  ctx.lineTo(body.right.x, body.right.y - bodyTop);
   ctx.stroke();
 
-  // Locker compartment door grid lines on the longer visible front facade
-  const leftLen = Math.hypot(body.bottom.x - body.left.x, body.bottom.y - body.left.y);
-  const rightLen = Math.hypot(body.right.x - body.bottom.x, body.right.y - body.bottom.y);
-  const fStart = leftLen >= rightLen ? body.left : body.bottom;
-  const fEnd = leftLen >= rightLen ? body.bottom : body.right;
+  // 7. True 3D extruded overhanging amber roof canopy (~2.6px thickness)
+  const canopyRect = {
+    uMin: r.uMin - 1.15,
+    uMax: r.uMax + 1.15,
+    vMin: r.vMin - 1.15,
+    vMax: r.vMax + 1.15,
+  };
+  const canopy = drawIsoExtrudedBoxAtZ(
+    ctx,
+    canopyRect,
+    bodyTop,
+    bodyTop + canopyThickness,
+    {
+      top: '#fbbf24',
+      left: '#f59e0b',
+      right: '#d97706',
+      outline: '#1e293b',
+    },
+    1.15
+  );
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-  ctx.lineWidth = 0.85;
-  // Vertical column dividers (4 locker columns)
-  for (let col = 1; col <= 3; col++) {
-    const t = col / 4;
-    const x = fStart.x + (fEnd.x - fStart.x) * t;
-    const y = fStart.y + (fEnd.y - fStart.y) * t;
-    ctx.beginPath();
-    ctx.moveTo(x, y - lockerH + 2.5);
-    ctx.lineTo(x, y - 1.5);
-    ctx.stroke();
-  }
-  // Horizontal shelf dividers
-  for (let row = 1; row <= 2; row++) {
-    const hOff = (lockerH - 4) * (row / 3) + 2;
-    ctx.beginPath();
-    ctx.moveTo(fStart.x, fStart.y - hOff);
-    ctx.lineTo(fEnd.x, fEnd.y - hOff);
-    ctx.stroke();
-  }
+  // Warm illuminated under-eave LED light strip tucked beneath the overhanging front canopy
+  const cfStart = frontOnLeft ? canopy.left : canopy.bottom;
+  const cfEnd = frontOnLeft ? canopy.bottom : canopy.right;
+  ctx.strokeStyle = 'rgba(254, 243, 199, 0.8)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(
+    cfStart.x + (cfEnd.x - cfStart.x) * 0.06,
+    cfStart.y + (cfEnd.y - cfStart.y) * 0.06 - bodyTop + 0.35
+  );
+  ctx.lineTo(
+    cfStart.x + (cfEnd.x - cfStart.x) * 0.94,
+    cfStart.y + (cfEnd.y - cfStart.y) * 0.94 - bodyTop + 0.35
+  );
+  ctx.stroke();
 
-  // Illuminated cyan touchscreen terminal in the center column of the locker front
-  const cx = (fStart.x + fEnd.x) * 0.5;
-  const cy = (fStart.y + fEnd.y) * 0.5 - lockerH * 0.52;
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(cx - 2.6, cy - 3.6, 5.2, 7.2);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(cx - 1.8, cy - 2.8, 3.6, 4.4);
+  // Subtle crisp sunlit highlight along front top roof edge
+  ctx.strokeStyle = 'rgba(254, 243, 199, 0.65)';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(canopy.left.x + 1, canopy.left.y - bodyTop - canopyThickness + 0.5);
+  ctx.lineTo(canopy.bottom.x - 0.5, canopy.bottom.y - bodyTop - canopyThickness + 0.3);
+  ctx.stroke();
 
   ctx.restore();
 }
