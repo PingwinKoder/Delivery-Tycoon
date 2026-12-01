@@ -1262,8 +1262,6 @@ const OfferCard: React.FC<OfferCardProps> = ({
             </p>
             <p className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 font-mono-nums leading-tight">
               {t(language, 'orders.specialDeadlineLabel', { days: offer.durationDays })}
-              {' • '}
-              {t(language, 'orders.specialVisibilityLabel')}
             </p>
           </>
         )}
