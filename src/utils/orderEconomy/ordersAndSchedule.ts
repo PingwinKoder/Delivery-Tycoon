@@ -64,11 +64,13 @@ import {
   MIN_FUEL_PRICE_PER_LITER,
   QUICKBOX_READY_MINUTE_OF_DAY,
   RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES,
+  RANDOM_EVENT_END_MINUTE_OF_DAY,
   RANDOM_EVENT_INITIAL_MAX_DAY,
   RANDOM_EVENT_INITIAL_MIN_DAY,
   RANDOM_EVENT_INTERVAL_MAX_DAYS,
   RANDOM_EVENT_INTERVAL_MIN_DAYS,
   RANDOM_EVENT_RECENT_HISTORY_LIMIT,
+  RANDOM_EVENT_START_MINUTE_OF_DAY,
   SATISFACTION_HISTORY_RETENTION_DAYS,
   SPECIAL_OFFER_INITIAL_MAX_DAY,
   SPECIAL_OFFER_INITIAL_MIN_DAY,
@@ -1510,6 +1512,19 @@ function processDailyOfferLifecycle(
  * crosses any economic trigger (day boundary 00:00, QuickBox 10:00, Sunday 23:59,
  * random event daytime trigger, or temporary effect expiration).
  */
+const devEventTestModules = import.meta.glob('../../devVanTest.ts', { eager: true }) as Record<
+  string,
+  { DEV_DAILY_RANDOM_EVENT?: boolean }
+>;
+const DEV_DAILY_RANDOM_EVENT = Boolean(
+  Object.values(devEventTestModules)[0]?.DEV_DAILY_RANDOM_EVENT
+);
+
+/**
+ * Fast O(1) boundary check used by the 60fps clock tick in `App.tsx` so `advanceOrderEconomy`
+ * is only invoked when crossing a day boundary, QuickBox 10:00 opening, Sunday 23:59,
+ * a scheduled random event daytime trigger, or a temporary effect expiration.
+ */
 export function hasEconomyBoundaryBetween(
   prevMinutes: number,
   nextMinutes: number,
@@ -1551,6 +1566,19 @@ export function hasEconomyBoundaryBetween(
     return true;
   }
 
+  // Dev test mode: pull far-future random event schedule into the current/next day on first tick
+  if (
+    DEV_DAILY_RANDOM_EVENT &&
+    state &&
+    !state.activeRandomEvent &&
+    (typeof state.nextRandomEventMinutes !== 'number' ||
+      !Number.isFinite(state.nextRandomEventMinutes) ||
+      (state.nextRandomEventMinutes > next + MINUTES_PER_DAY &&
+        Math.floor(state.nextRandomEventMinutes / MINUTES_PER_DAY) > nextElapsedDay + 1))
+  ) {
+    return true;
+  }
+
   // Same day: check if any active temporary effect expired
   if (state && Array.isArray(state.activeTemporaryEffects) && state.activeTemporaryEffects.length > 0) {
     for (let i = 0; i < state.activeTemporaryEffects.length; i++) {
@@ -1583,12 +1611,46 @@ function processRandomEventsAndEffects(
 
   const targetElapsedDay = Math.floor(Math.max(0, targetMinutes) / MINUTES_PER_DAY);
   const targetDate = getCalendarDateFromElapsedDays(targetElapsedDay);
+  const minuteOfDay = Math.max(0, Math.floor(targetMinutes)) % MINUTES_PER_DAY;
 
-  // 2. Ensure nextRandomEventMinutes is initialized (safe fallback for legacy saves)
-  if (
-    typeof current.nextRandomEventMinutes !== 'number' ||
-    !Number.isFinite(current.nextRandomEventMinutes)
-  ) {
+  // 2. Ensure nextRandomEventMinutes is initialized (or shortened in DEV_DAILY_RANDOM_EVENT mode)
+  const hasValidNextEvent =
+    typeof current.nextRandomEventMinutes === 'number' &&
+    Number.isFinite(current.nextRandomEventMinutes);
+  const needsDevShorten =
+    DEV_DAILY_RANDOM_EVENT &&
+    !current.activeRandomEvent &&
+    (!hasValidNextEvent ||
+      (current.nextRandomEventMinutes! > targetMinutes + MINUTES_PER_DAY &&
+        Math.floor(current.nextRandomEventMinutes! / MINUTES_PER_DAY) > targetElapsedDay + 1));
+
+  if (needsDevShorten) {
+    // Schedule in the current day (08:00–19:00) if daytime remains, otherwise next day (08:00–19:00)
+    if (targetDate.dayOfMonth !== 1 && minuteOfDay < RANDOM_EVENT_END_MINUTE_OF_DAY - 10) {
+      const earliestMinute = Math.max(RANDOM_EVENT_START_MINUTE_OF_DAY, minuteOfDay + 5);
+      const rolledMinute = rngInt(
+        current.randomRngState,
+        earliestMinute,
+        RANDOM_EVENT_END_MINUTE_OF_DAY
+      );
+      current = {
+        ...current,
+        nextRandomEventMinutes: targetElapsedDay * MINUTES_PER_DAY + rolledMinute.value,
+        randomRngState: rolledMinute.nextState,
+      };
+    } else {
+      const rolled = rollRandomEventMinutesInDayRange(
+        current.randomRngState,
+        targetDate.gameDay + 1,
+        targetDate.gameDay + 1
+      );
+      current = {
+        ...current,
+        nextRandomEventMinutes: rolled.minutes,
+        randomRngState: rolled.nextState,
+      };
+    }
+  } else if (!hasValidNextEvent) {
     const minDay =
       targetDate.gameDay < RANDOM_EVENT_INITIAL_MIN_DAY
         ? RANDOM_EVENT_INITIAL_MIN_DAY
@@ -1633,10 +1695,16 @@ function processRandomEventsAndEffects(
 
       const pickStep = rngPick(current.randomRngState, candidates);
       const seedStep = nextRng(pickStep.nextState);
+      const nextMinDay = DEV_DAILY_RANDOM_EVENT
+        ? targetDate.gameDay + 1
+        : targetDate.gameDay + RANDOM_EVENT_INTERVAL_MIN_DAYS;
+      const nextMaxDay = DEV_DAILY_RANDOM_EVENT
+        ? targetDate.gameDay + 1
+        : targetDate.gameDay + RANDOM_EVENT_INTERVAL_MAX_DAYS;
       const nextSchedule = rollRandomEventMinutesInDayRange(
         seedStep.nextState,
-        targetDate.gameDay + RANDOM_EVENT_INTERVAL_MIN_DAYS,
-        targetDate.gameDay + RANDOM_EVENT_INTERVAL_MAX_DAYS
+        nextMinDay,
+        nextMaxDay
       );
 
       const triggeredEvent: ActiveRandomEvent = {

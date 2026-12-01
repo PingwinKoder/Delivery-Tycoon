@@ -894,6 +894,23 @@ export function App() {
     (shouldSave: boolean) => {
       clearIntroRafs();
 
+      // Snapshot economy, clock & in-flight cargo BEFORE resetting couriers so zero in-transit packages are lost
+      const slotId = activeSlotIdRef.current;
+      const economySnapshot = economyStateRef.current;
+      const minutesSnapshot = exactGameMinutesRef.current;
+      const inFlightCargoSnapshot =
+        shouldSave && slotId !== null
+          ? (canvasControllerRef.current?.getInFlightCargo() ?? [])
+          : [];
+
+      // Immediately return all couriers to Base and clear orange routes before camera outro begins
+      canvasControllerRef.current?.resetCouriersToBase(economySnapshot.couriers);
+      handleCourierStatusChange({
+        atBaseBySlot: INITIAL_COURIER_AT_BASE_BY_SLOT,
+        allAtBase: true,
+        taskAssignmentsByTaskId: {},
+      });
+
       // Step 1: Immediately pause simulation, lock current camera coordinates (no motion yet),
       // close all modals & hide HUD so the outro fly-out + fog animation starts without frame drops.
       canvasControllerRef.current?.armOutroFlyOut();
@@ -923,19 +940,16 @@ export function App() {
       introRafIdsRef.current = [raf1];
 
       // Step 3: Delay localStorage JSON serialization by 120 ms so it never blocks animation startup.
-      const slotId = activeSlotIdRef.current;
-      const economySnapshot = economyStateRef.current;
-      const minutesSnapshot = exactGameMinutesRef.current;
       outroSaveTimerRef.current = window.setTimeout(() => {
         outroSaveTimerRef.current = null;
         if (shouldSave && slotId !== null) {
-          persistGameToSlot(slotId, economySnapshot, minutesSnapshot);
+          persistGameToSlot(slotId, economySnapshot, minutesSnapshot, inFlightCargoSnapshot);
         } else {
           setSaveSlots(getAllSaveSlots());
         }
       }, 120);
     },
-    [clearIntroRafs, persistGameToSlot]
+    [clearIntroRafs, handleCourierStatusChange, persistGameToSlot]
   );
 
   const handleConfirmSaveAndExit = useCallback(() => {

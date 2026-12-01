@@ -859,7 +859,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         pendingRefuelKeysRef.current.clear();
         const eco = propsRef.current.economyStateRef?.current;
         const roster = couriers ?? eco?.couriers;
-        couriersFleetRef.current = createInitialCourierFleet(roster, eco);
+        const resetFleet = createInitialCourierFleet(roster, eco);
+        for (const slotIndex of COURIER_SLOT_INDICES) {
+          const entry = resetFleet[slotIndex];
+          if (entry) {
+            entry.inRoute = false;
+            entry.assignedTaskId = null;
+            entry.activeRoute = [];
+            entry.targetMarker = null;
+          }
+        }
+        couriersFleetRef.current = resetFleet;
         syncFleetStatus();
       },
     };
@@ -2441,6 +2451,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       };
 
       const drawDynamicRouteAndPin = () => {
+        if (propsRef.current.overviewMode) return;
         for (const slotIndex of COURIER_SLOT_INDICES) {
           const entry = fleet[slotIndex];
           if (!entry || !entry.inRoute || entry.courier.phase === 'idle') continue;
@@ -2744,7 +2755,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (streetNamesVisible && !propsRef.current.overviewMode) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
         }
-        if (anyCourierInRoute) {
+        if (anyCourierInRoute && !propsRef.current.overviewMode) {
           drawDynamicRouteAndPin();
         }
         if (staticScene3DBufferRef.current) {
