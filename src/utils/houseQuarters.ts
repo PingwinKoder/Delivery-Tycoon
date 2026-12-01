@@ -169,6 +169,26 @@ export interface HouseCandidateInput {
   vMax: number;
   colorVariant: number;
   forcedStreetId?: string;
+  streetSide?: HouseYardSide;
+}
+
+/**
+ * Deterministically selects one of 8 single-family house architectural variants (0..7)
+ * based on quarter seed, row index, and lot index, ensuring adjacent houses along the
+ * same street never share the same style variant.
+ */
+function pickHouseColorVariant(
+  quarterSeed: number,
+  rowIndex: number,
+  slotIndex: number,
+  prevVariant: number | null
+): number {
+  const h = hashUnit(quarterSeed * 73 + rowIndex * 41 + slotIndex * 29 + 17);
+  let variant = Math.floor(h * 8) % 8;
+  if (prevVariant !== null && variant === prevVariant) {
+    variant = (variant + 3) % 8;
+  }
+  return variant;
 }
 
 export interface PlacedHouseRecord {
@@ -596,6 +616,8 @@ function generateBisectedHouseQuarter(
         seed * 19 + half.outerRowIdx * 7 + outerSeedOffset,
         setbackBudget
       );
+      let prevOuterVariant: number | null = null;
+      let outerSlotIdx = 0;
       for (const slot of outerSlots) {
         const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
         if (!streetCoversValue(outerStreet, slotMid, -6)) continue;
@@ -604,6 +626,12 @@ function generateBisectedHouseQuarter(
             ? half.outerAnchor + slot.setback
             : half.outerAnchor - slot.setback - slot.depth;
         const crossMax = crossMin + slot.depth;
+        const colorVariant = pickHouseColorVariant(
+          seed,
+          half.outerRowIdx,
+          outerSlotIdx,
+          prevOuterVariant
+        );
         const placed = tryPush({
           typ: 'dom',
           pietra: hashUnit(seed * 31 + hCount * 13) > 0.48 ? 2 : 1,
@@ -612,10 +640,15 @@ function generateBisectedHouseQuarter(
           uMax: isUAxis ? crossMax : slot.alongMax,
           vMin: isUAxis ? slot.alongMin : crossMin,
           vMax: isUAxis ? slot.alongMax : crossMax,
-          colorVariant: (seed + hCount * 3) % 4,
+          colorVariant,
           forcedStreetId: outerStreet.id,
+          streetSide: half.outerSide,
         });
-        if (placed) outerPlaced.push(placed);
+        if (placed) {
+          outerPlaced.push(placed);
+          prevOuterVariant = colorVariant;
+        }
+        outerSlotIdx++;
         hCount++;
       }
     }
@@ -628,6 +661,8 @@ function generateBisectedHouseQuarter(
         seed * 23 + half.innerRowIdx * 11 + innerSeedOffset,
         setbackBudget
       );
+      let prevInnerVariant: number | null = null;
+      let innerSlotIdx = 0;
       for (const slot of innerSlots) {
         const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
         if (slotMid < arMinAlong + 6 || slotMid > arMaxAlong - 6) continue;
@@ -636,6 +671,12 @@ function generateBisectedHouseQuarter(
             ? half.innerAnchor + slot.setback
             : half.innerAnchor - slot.setback - slot.depth;
         const crossMax = crossMin + slot.depth;
+        const colorVariant = pickHouseColorVariant(
+          seed,
+          half.innerRowIdx + 10,
+          innerSlotIdx,
+          prevInnerVariant
+        );
         const placed = tryPush({
           typ: 'dom',
           pietra: hashUnit(seed * 37 + hCount * 17) > 0.48 ? 2 : 1,
@@ -644,10 +685,15 @@ function generateBisectedHouseQuarter(
           uMax: isUAxis ? crossMax : slot.alongMax,
           vMin: isUAxis ? slot.alongMin : crossMin,
           vMax: isUAxis ? slot.alongMax : crossMax,
-          colorVariant: (seed + hCount * 3 + 1) % 4,
+          colorVariant,
           forcedStreetId: accessRoad.id,
+          streetSide: half.innerSide,
         });
-        if (placed) innerPlaced.push(placed);
+        if (placed) {
+          innerPlaced.push(placed);
+          prevInnerVariant = colorVariant;
+        }
+        innerSlotIdx++;
         hCount++;
       }
     }
@@ -801,6 +847,8 @@ export function generateHouseQuarter({
     const slots = buildOrganicHouseRow(primaryStart, primaryEnd, targetCount, seed * 29 + 9, 10, 20);
 
     const placedRow: PlacedHouseRecord[] = [];
+    let prevBandVariant: number | null = null;
+    let bandSlotIdx = 0;
     for (const slot of slots) {
       const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
       if (!streetCoversValue(street, slotMid, -6)) continue;
@@ -830,6 +878,7 @@ export function generateHouseQuarter({
         vMin = vMax - slot.depth;
       }
 
+      const colorVariant = pickHouseColorVariant(seed, 20, bandSlotIdx, prevBandVariant);
       const placed = tryPush({
         typ: 'dom',
         pietra: hashUnit(seed * 43 + hCount * 19) > 0.48 ? 2 : 1,
@@ -838,10 +887,15 @@ export function generateHouseQuarter({
         uMax,
         vMin,
         vMax,
-        colorVariant: (seed + hCount * 3) % 4,
+        colorVariant,
         forcedStreetId: street.id,
+        streetSide: side,
       });
-      if (placed) placedRow.push(placed);
+      if (placed) {
+        placedRow.push(placed);
+        prevBandVariant = colorVariant;
+      }
+      bandSlotIdx++;
       hCount++;
     }
 
@@ -892,10 +946,13 @@ export function generateHouseQuarter({
 
   if (uMinStreet) {
     const leftSlots = buildOrganicHouseRow(bv0, bv1, vCounts[0], seed * 19 + 1, uSetbackBudget);
+    let prevLeftVariant: number | null = null;
+    let leftSlotIdx = 0;
     for (const slot of leftSlots) {
       const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
       if (!streetCoversValue(uMinStreet, slotMid, -6)) continue;
       const uMin = bu0 + slot.setback;
+      const colorVariant = pickHouseColorVariant(seed, 30, leftSlotIdx, prevLeftVariant);
       const placed = tryPush({
         typ: 'dom',
         pietra: hashUnit(seed * 31 + hCount * 13) > 0.48 ? 2 : 1,
@@ -904,20 +961,28 @@ export function generateHouseQuarter({
         uMax: Math.min(bu1, uMin + slot.depth),
         vMin: slot.alongMin,
         vMax: slot.alongMax,
-        colorVariant: (seed + hCount * 3) % 4,
+        colorVariant,
         forcedStreetId: uMinStreet.id,
+        streetSide: 'uMin',
       });
-      if (placed) leftPlaced.push(placed);
+      if (placed) {
+        leftPlaced.push(placed);
+        prevLeftVariant = colorVariant;
+      }
+      leftSlotIdx++;
       hCount++;
     }
   }
 
   if (placeTwoURows && uMaxStreet) {
     const rightSlots = buildOrganicHouseRow(bv0, bv1, vCounts[1], seed * 23 + 7, uSetbackBudget);
+    let prevRightVariant: number | null = null;
+    let rightSlotIdx = 0;
     for (const slot of rightSlots) {
       const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
       if (!streetCoversValue(uMaxStreet, slotMid, -6)) continue;
       const uMax = bu1 - slot.setback;
+      const colorVariant = pickHouseColorVariant(seed, 31, rightSlotIdx, prevRightVariant);
       const placed = tryPush({
         typ: 'dom',
         pietra: hashUnit(seed * 37 + hCount * 17) > 0.48 ? 2 : 1,
@@ -926,10 +991,15 @@ export function generateHouseQuarter({
         uMax,
         vMin: slot.alongMin,
         vMax: slot.alongMax,
-        colorVariant: (seed + hCount * 3 + 1) % 4,
+        colorVariant,
         forcedStreetId: uMaxStreet.id,
+        streetSide: 'uMax',
       });
-      if (placed) rightPlaced.push(placed);
+      if (placed) {
+        rightPlaced.push(placed);
+        prevRightVariant = colorVariant;
+      }
+      rightSlotIdx++;
       hCount++;
     }
   }
@@ -955,10 +1025,13 @@ export function generateHouseQuarter({
         seed * 41 + 3,
         vSetbackBudget
       );
+      let prevTopVariant: number | null = null;
+      let topSlotIdx = 0;
       for (const slot of topSlots) {
         const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
         if (!streetCoversValue(vMinStreet, slotMid, -6)) continue;
         const vMin = bv0 + slot.setback;
+        const colorVariant = pickHouseColorVariant(seed, 32, topSlotIdx, prevTopVariant);
         const placed = tryPush({
           typ: 'dom',
           pietra: hashUnit(seed * 47 + hCount * 11) > 0.48 ? 2 : 1,
@@ -967,10 +1040,15 @@ export function generateHouseQuarter({
           uMax: slot.alongMax,
           vMin,
           vMax: vMin + slot.depth,
-          colorVariant: (seed + hCount * 3) % 4,
+          colorVariant,
           forcedStreetId: vMinStreet.id,
+          streetSide: 'vMin',
         });
-        if (placed) topInfillPlaced.push(placed);
+        if (placed) {
+          topInfillPlaced.push(placed);
+          prevTopVariant = colorVariant;
+        }
+        topSlotIdx++;
         hCount++;
       }
     }
@@ -983,10 +1061,13 @@ export function generateHouseQuarter({
         seed * 43 + 9,
         vSetbackBudget
       );
+      let prevBotVariant: number | null = null;
+      let botSlotIdx = 0;
       for (const slot of botSlots) {
         const slotMid = (slot.alongMin + slot.alongMax) * 0.5;
         if (!streetCoversValue(vMaxStreet, slotMid, -6)) continue;
         const vMax = bv1 - slot.setback;
+        const colorVariant = pickHouseColorVariant(seed, 33, botSlotIdx, prevBotVariant);
         const placed = tryPush({
           typ: 'dom',
           pietra: hashUnit(seed * 53 + hCount * 17) > 0.48 ? 2 : 1,
@@ -995,10 +1076,15 @@ export function generateHouseQuarter({
           uMax: slot.alongMax,
           vMin: vMax - slot.depth,
           vMax,
-          colorVariant: (seed + hCount * 3 + 2) % 4,
+          colorVariant,
           forcedStreetId: vMaxStreet.id,
+          streetSide: 'vMax',
         });
-        if (placed) botInfillPlaced.push(placed);
+        if (placed) {
+          botInfillPlaced.push(placed);
+          prevBotVariant = colorVariant;
+        }
+        botSlotIdx++;
         hCount++;
       }
     }

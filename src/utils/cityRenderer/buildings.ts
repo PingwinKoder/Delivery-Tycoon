@@ -1007,6 +1007,10 @@ function drawBuilding3DVector(
     drawResidentialGarage3DVector(ctx, b, p, invScale);
     return;
   }
+  if (b.typ === 'dom') {
+    drawSingleFamilyHouse3DVector(ctx, b, p, invScale);
+    return;
+  }
   if (b.typ === 'szkola_podstawowa') {
     drawElementarySchool3DVector(ctx, b, p, invScale);
     return;
@@ -1196,6 +1200,1352 @@ function drawResidentialGarage3DVector(
   ctx.lineTo(p.tLeft.x, p.tLeft.y);
   ctx.closePath();
   ctx.stroke();
+}
+
+/**
+ * Detailed isometric 3D vector renderer for single-family houses (`typ: 'dom'`).
+ * Implements 3 distinct architectural eras across 8 deterministic style variants (`colorVariant % 8`)
+ * with crisp `#1e293b` ink outlines, consistent SW-sunlit / SE-shaded lighting, and `streetSide` orientation:
+ *  - Variants 0, 1, 2: Classic cozy houses (gable & hipped roofs, warm plaster, mullioned windows, brick chimneys)
+ *  - Variants 3, 4: Older slightly weathered cottages (taller gable roofs, wooden shutters, subtle plaster patches & exposed corner bricks)
+ *  - Variants 5, 6: Modernist cubes/villas (flat parapet roofs, solar panels or AC/skylight, panoramic glazing, wood/graphite bays)
+ *  - Variant 7: Modern barn (capless standing-seam anthracite gable roof, wood-clad gable, slim black chimney, tall narrow windows)
+ */
+function drawSingleFamilyHouse3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const variant = Math.abs(b.colorVariant) % 8;
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const midU = (u0 + u1) * 0.5;
+  const midV = (v0 + v1) * 0.5;
+  const isTwoStory = h >= 32;
+  const ink = '#1e293b';
+
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  // Align the main entrance & roof ridge parallel to the bordering street:
+  // - uMax (visible right wall) & uMin (opposite rear wall) -> ridge along v, entrance on visible right wall (u1)
+  // - vMin (visible left wall) & vMax (opposite rear wall) -> ridge along u, entrance on visible left wall (v0)
+  const frontOnRight =
+    b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? true
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? false
+        : lenV > lenU;
+
+  // Wall-local mapper: f in [0..1] always progresses left-to-right on screen on BOTH visible walls
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.85,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
+
+  const drawPlinth = (plinthH: number, leftColor: string, rightColor: string) => {
+    drawWallQuad(false, 0, 1, 0, plinthH, leftColor, ink, 0.8);
+    drawWallQuad(true, 0, 1, 0, plinthH, rightColor, ink, 0.8);
+  };
+
+  const drawClassicWindow = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    opts: {
+      frameColor: string;
+      glassL: string;
+      glassR: string;
+      sillColor: string;
+      shutterL?: string;
+      shutterR?: string;
+    }
+  ) => {
+    // Optional flanking wooden shutters (older cottages)
+    if (opts.shutterL && opts.shutterR) {
+      const sw = Math.min(0.055, (f1 - f0) * 0.34);
+      const shutterColor = onRight ? opts.shutterR : opts.shutterL;
+      drawWallQuad(onRight, f0 - sw, f0, z0, z1, shutterColor, ink, 0.72);
+      drawWallQuad(onRight, f1, f1 + sw, z0, z1, shutterColor, ink, 0.72);
+      // Subtle horizontal louver mid-bar on shutters
+      const midZ = (z0 + z1) * 0.5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.4)';
+      ctx.lineWidth = 0.6 * invScale;
+      ctx.beginPath();
+      const sl0 = wallPt(onRight, f0 - sw, midZ);
+      const sl1 = wallPt(onRight, f0, midZ);
+      const sr0 = wallPt(onRight, f1, midZ);
+      const sr1 = wallPt(onRight, f1 + sw, midZ);
+      ctx.moveTo(sl0.x, sl0.y);
+      ctx.lineTo(sl1.x, sl1.y);
+      ctx.moveTo(sr0.x, sr0.y);
+      ctx.lineTo(sr1.x, sr1.y);
+      ctx.stroke();
+    }
+
+    const w0 = wallPt(onRight, f0, z0);
+    const w1 = wallPt(onRight, f1, z0);
+    const w2 = wallPt(onRight, f1, z1);
+    const w3 = wallPt(onRight, f0, z1);
+
+    // Outer frame fill + glass pane
+    drawIsoQuad(ctx, [w0, w1, w2, w3], onRight ? opts.glassR : opts.glassL);
+
+    // Diagonal bright sky glint inside the pane
+    const gA = lerp2(w3, w0, 0.16);
+    const gB = lerp2(w3, w2, 0.58);
+    const gC = lerp2(w3, w2, 0.82);
+    const gD = lerp2(w3, w0, 0.44);
+    drawIsoQuad(ctx, [gA, gB, gC, gD], 'rgba(255, 255, 255, 0.44)');
+
+    // Crisp light inner frame & cross mullions (szprosy)
+    ctx.strokeStyle = opts.frameColor;
+    ctx.lineWidth = 0.9 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(w0.x, w0.y);
+    ctx.lineTo(w1.x, w1.y);
+    ctx.lineTo(w2.x, w2.y);
+    ctx.lineTo(w3.x, w3.y);
+    ctx.closePath();
+    const mBot = lerp2(w0, w1, 0.5);
+    const mTop = lerp2(w3, w2, 0.5);
+    const mLeft = lerp2(w0, w3, 0.52);
+    const mRight = lerp2(w1, w2, 0.52);
+    ctx.moveTo(mBot.x, mBot.y);
+    ctx.lineTo(mTop.x, mTop.y);
+    ctx.moveTo(mLeft.x, mLeft.y);
+    ctx.lineTo(mRight.x, mRight.y);
+    ctx.stroke();
+
+    // Crisp outer ink outline
+    drawIsoQuad(ctx, [w0, w1, w2, w3], undefined, ink, 0.8 * invScale);
+
+    // Protruding sill (parapet)
+    ctx.strokeStyle = opts.sillColor;
+    ctx.lineWidth = 1.45 * invScale;
+    ctx.beginPath();
+    const s0 = wallPt(onRight, f0 - 0.015, z0 - 0.15, 0.25);
+    const s1 = wallPt(onRight, f1 + 0.015, z0 - 0.15, 0.25);
+    ctx.moveTo(s0.x, s0.y);
+    ctx.lineTo(s1.x, s1.y);
+    ctx.stroke();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.55 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(s0.x, s0.y + 0.7);
+    ctx.lineTo(s1.x, s1.y + 0.7);
+    ctx.stroke();
+  };
+
+  const drawModernWindow = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    splitPanes = 1
+  ) => {
+    const w0 = wallPt(onRight, f0, z0);
+    const w1 = wallPt(onRight, f1, z0);
+    const w2 = wallPt(onRight, f1, z1);
+    const w3 = wallPt(onRight, f0, z1);
+
+    drawIsoQuad(ctx, [w0, w1, w2, w3], onRight ? '#54b4eb' : '#93d8fc');
+
+    // Crisp modern diagonal glass reflections
+    const r1A = lerp2(w3, w0, 0.12);
+    const r1B = lerp2(w3, w2, 0.34);
+    const r1C = lerp2(w3, w2, 0.48);
+    const r1D = lerp2(w3, w0, 0.54);
+    drawIsoQuad(ctx, [r1A, r1B, r1C, r1D], 'rgba(255, 255, 255, 0.45)');
+
+    const r2A = lerp2(w0, w1, 0.52);
+    const r2B = lerp2(w3, w2, 0.74);
+    const r2C = lerp2(w3, w2, 0.84);
+    const r2D = lerp2(w0, w1, 0.66);
+    drawIsoQuad(ctx, [r2A, r2B, r2C, r2D], 'rgba(255, 255, 255, 0.28)');
+
+    // Vertical dark anthracite aluminum mullions
+    if (splitPanes > 1) {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      for (let i = 1; i < splitPanes; i++) {
+        const t = i / splitPanes;
+        const mb = lerp2(w0, w1, t);
+        const mt = lerp2(w3, w2, t);
+        ctx.moveTo(mb.x, mb.y);
+        ctx.lineTo(mt.x, mt.y);
+      }
+      ctx.stroke();
+    }
+
+    // Bold dark anthracite perimeter frame
+    drawIsoQuad(ctx, [w0, w1, w2, w3], undefined, '#0f172a', 1.15 * invScale);
+  };
+
+  const drawVerticalWoodCladding = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    slatCount: number
+  ) => {
+    drawWallQuad(onRight, f0, f1, z0, z1, onRight ? '#9a5b2c' : '#be7438', ink, 0.8);
+    ctx.strokeStyle = 'rgba(45, 24, 12, 0.48)';
+    ctx.lineWidth = 0.65 * invScale;
+    ctx.beginPath();
+    for (let s = 1; s < slatCount; s++) {
+      const f = f0 + ((f1 - f0) * s) / slatCount;
+      const bPt = wallPt(onRight, f, z0);
+      const tPt = wallPt(onRight, f, z1);
+      ctx.moveTo(bPt.x, bPt.y);
+      ctx.lineTo(tPt.x, tPt.y);
+    }
+    ctx.stroke();
+  };
+
+  const drawEntrance = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    doorTop: number,
+    opts: {
+      doorL: string;
+      doorR: string;
+      canopyL: string;
+      canopyR: string;
+      stepColor: string;
+      porchPosts?: boolean;
+      modernFlat?: boolean;
+      glassSlit?: boolean;
+    }
+  ) => {
+    // Protruding entrance step(s)
+    const stepOut = opts.modernFlat ? 3.2 : 2.8;
+    const sB0 = wallPt(onRight, f0 - 0.03, 0, 0);
+    const sB1 = wallPt(onRight, f1 + 0.03, 0, 0);
+    const sF1 = wallPt(onRight, f1 + 0.03, 0, stepOut);
+    const sF0 = wallPt(onRight, f0 - 0.03, 0, stepOut);
+    const sT0 = wallPt(onRight, f0 - 0.03, 1.1, 0);
+    const sT1 = wallPt(onRight, f1 + 0.03, 1.1, 0);
+    const sTF1 = wallPt(onRight, f1 + 0.03, 1.1, stepOut);
+    const sTF0 = wallPt(onRight, f0 - 0.03, 1.1, stepOut);
+    // Front riser & top tread of step
+    drawIsoQuad(ctx, [sF0, sF1, sTF1, sTF0], '#94a3b8', ink, 0.7 * invScale);
+    drawIsoQuad(ctx, [sT0, sT1, sTF1, sTF0], opts.stepColor, ink, 0.75 * invScale);
+
+    // Door leaf
+    drawWallQuad(
+      onRight,
+      f0,
+      f1,
+      1.1,
+      doorTop,
+      onRight ? opts.doorR : opts.doorL,
+      ink,
+      0.95
+    );
+
+    if (opts.glassSlit) {
+      const fMid = (f0 + f1) * 0.5;
+      drawWallQuad(
+        onRight,
+        fMid - 0.024,
+        fMid + 0.024,
+        4.0,
+        doorTop - 1.8,
+        '#bae6fd',
+        ink,
+        0.65
+      );
+    } else {
+      // Small glazed upper door window & door handle
+      drawWallQuad(
+        onRight,
+        f0 + 0.035,
+        f1 - 0.035,
+        doorTop - 4.8,
+        doorTop - 1.6,
+        '#bae6fd',
+        ink,
+        0.6
+      );
+    }
+    const handlePt = wallPt(onRight, f1 - 0.035, doorTop * 0.48, 0.1);
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(handlePt.x, handlePt.y, 0.85, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Optional wooden porch posts (older cottages)
+    const canopyOut = opts.modernFlat ? 4.0 : 3.5;
+    const canopyZ = doorTop + 0.6;
+    const canopyFrontZ = opts.modernFlat ? canopyZ : canopyZ - 1.2;
+    if (opts.porchPosts) {
+      ctx.strokeStyle = '#5c3a21';
+      ctx.lineWidth = 1.65 * invScale;
+      ctx.beginPath();
+      const p0B = wallPt(onRight, f0 - 0.01, 1.1, stepOut - 0.3);
+      const p0T = wallPt(onRight, f0 - 0.01, canopyFrontZ, canopyOut - 0.3);
+      const p1B = wallPt(onRight, f1 + 0.01, 1.1, stepOut - 0.3);
+      const p1T = wallPt(onRight, f1 + 0.01, canopyFrontZ, canopyOut - 0.3);
+      ctx.moveTo(p0B.x, p0B.y);
+      ctx.lineTo(p0T.x, p0T.y);
+      ctx.moveTo(p1B.x, p1B.y);
+      ctx.lineTo(p1T.x, p1T.y);
+      ctx.stroke();
+    }
+
+    // Protruding entrance canopy
+    const cB0 = wallPt(onRight, f0 - 0.05, canopyZ, 0);
+    const cB1 = wallPt(onRight, f1 + 0.05, canopyZ, 0);
+    const cF1 = wallPt(onRight, f1 + 0.05, canopyFrontZ, canopyOut);
+    const cF0 = wallPt(onRight, f0 - 0.05, canopyFrontZ, canopyOut);
+    if (opts.modernFlat) {
+      // Thick modern cantilevered slab fascia
+      const cF0Low = wallPt(onRight, f0 - 0.05, canopyFrontZ - 1.3, canopyOut);
+      const cF1Low = wallPt(onRight, f1 + 0.05, canopyFrontZ - 1.3, canopyOut);
+      drawIsoQuad(ctx, [cF0Low, cF1Low, cF1, cF0], '#1e293b', ink, 0.8 * invScale);
+    }
+    drawIsoQuad(
+      ctx,
+      [cB0, cB1, cF1, cF0],
+      onRight ? opts.canopyR : opts.canopyL,
+      ink,
+      0.85 * invScale
+    );
+  };
+
+  const drawChimney = (
+    chU: number,
+    chV: number,
+    baseZ: number,
+    topZ: number,
+    halfW: number,
+    wallL: string,
+    wallR: string,
+    capColor: string,
+    doubleCap = false
+  ) => {
+    drawIsoBox(
+      ctx,
+      chU - halfW,
+      chU + halfW,
+      chV - halfW,
+      chV + halfW,
+      baseZ,
+      topZ,
+      {
+        roof: capColor,
+        leftWall: wallL,
+        rightWall: wallR,
+        outline: ink,
+        ridge: 'none',
+      },
+      invScale,
+      0.85
+    );
+    // Overhanging chimney cap lip
+    const capW = halfW + (doubleCap ? 0.85 : 0.55);
+    const capH = doubleCap ? 1.8 : 1.25;
+    drawIsoBox(
+      ctx,
+      chU - capW,
+      chU + capW,
+      chV - capW,
+      chV + capW,
+      topZ,
+      topZ + capH,
+      {
+        roof: capColor,
+        leftWall: '#475569',
+        rightWall: '#334155',
+        outline: ink,
+        ridge: 'none',
+      },
+      invScale,
+      0.8
+    );
+    // Dark inner chimney flue opening
+    const flW = Math.max(0.7, halfW * 0.52);
+    drawIsoQuad(
+      ctx,
+      [
+        isoPtZ(chU - flW, chV + flW, topZ + capH + 0.1),
+        isoPtZ(chU + flW, chV + flW, topZ + capH + 0.1),
+        isoPtZ(chU + flW, chV - flW, topZ + capH + 0.1),
+        isoPtZ(chU - flW, chV - flW, topZ + capH + 0.1),
+      ],
+      '#0f172a'
+    );
+  };
+
+  const drawGableRoof = (opts: {
+    ridgeRise: number;
+    overhang: number;
+    eaveDrop: number;
+    slopeBright: string;
+    slopeDark: string;
+    gableWallL: string;
+    gableWallR: string;
+    woodGable?: boolean;
+    standingSeam?: boolean;
+    weatheredTiles?: boolean;
+    gableWindow?: 'classic' | 'modern_slit' | 'none';
+    chimney: {
+      halfW: number;
+      extraH: number;
+      wallL: string;
+      wallR: string;
+      capColor: string;
+      doubleCap?: boolean;
+    };
+  }) => {
+    const ov = opts.overhang;
+    const eaveZ = h - opts.eaveDrop;
+    const peakZ = h + opts.ridgeRise;
+
+    const eBack = isoPtZ(u0 - ov, v1 + ov, eaveZ);
+    const eLeft = isoPtZ(u0 - ov, v0 - ov, eaveZ);
+    const eFront = isoPtZ(u1 + ov, v0 - ov, eaveZ);
+    const eRight = isoPtZ(u1 + ov, v1 + ov, eaveZ);
+
+    // 1. Visible triangular gable end wall (drawn before overhanging roof slopes)
+    if (!frontOnRight) {
+      // Ridge runs along u -> visible gable sits on right shaded wall (u = u1)
+      const gPeak = isoPtZ(u1, midV, peakZ);
+      drawIsoQuad(
+        ctx,
+        [p.tFront, p.tRight, gPeak],
+        opts.woodGable ? '#9a5b2c' : opts.gableWallR,
+        ink,
+        1.0 * invScale
+      );
+      if (opts.woodGable) {
+        ctx.strokeStyle = 'rgba(45, 24, 12, 0.5)';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        for (let i = 1; i <= 7; i++) {
+          const frac = i / 8;
+          const vPos = v0 + lenV * frac;
+          const distFromMid = Math.abs(frac - 0.5) * 2;
+          const topZ = h + (1 - distFromMid) * opts.ridgeRise;
+          const bp = isoPtZ(u1, vPos, h);
+          const tp = isoPtZ(u1, vPos, topZ);
+          ctx.moveTo(bp.x, bp.y);
+          ctx.lineTo(tp.x, tp.y);
+        }
+        ctx.stroke();
+        drawIsoQuad(ctx, [p.tFront, p.tRight, gPeak], undefined, ink, 0.95 * invScale);
+      }
+      if (opts.gableWindow === 'classic') {
+        drawClassicWindow(true, 0.41, 0.59, h + 1.8, h + Math.min(7.2, opts.ridgeRise * 0.54), {
+          frameColor: '#f8fafc',
+          glassL: '#bae6fd',
+          glassR: '#7dd3fc',
+          sillColor: '#e2e8f0',
+        });
+      } else if (opts.gableWindow === 'modern_slit') {
+        drawModernWindow(true, 0.42, 0.58, h + 1.2, h + Math.min(8.6, opts.ridgeRise * 0.62), 1);
+      }
+
+      // 2. Back (+v, darker) & front (-v, sunlit) roof slopes
+      const r0 = isoPtZ(u0 - ov, midV, peakZ);
+      const r1 = isoPtZ(u1 + ov, midV, peakZ);
+      drawIsoQuad(ctx, [eBack, eRight, r1, r0], opts.slopeDark, ink, 1.05 * invScale);
+      drawIsoQuad(ctx, [eLeft, eFront, r1, r0], opts.slopeBright, ink, 1.1 * invScale);
+
+      // Roof surface texture on visible sunlit front slope [eLeft, eFront, r1, r0]
+      if (opts.standingSeam) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        for (let s = 1; s < 8; s++) {
+          const t = s / 8;
+          const bPt = lerp2(eLeft, eFront, t);
+          const tPt = lerp2(r0, r1, t);
+          ctx.moveTo(bPt.x, bPt.y);
+          ctx.lineTo(tPt.x, tPt.y);
+        }
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.19)';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        for (const f of [0.22, 0.44, 0.66, 0.84]) {
+          const a = lerp2(eLeft, r0, f);
+          const c = lerp2(eFront, r1, f);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+        }
+        ctx.stroke();
+        if (opts.weatheredTiles) {
+          // 3 tasteful darker roof shingle accent patches on older cottages
+          for (const [uA, uB, fA, fB] of [
+            [0.18, 0.34, 0.24, 0.42],
+            [0.54, 0.72, 0.46, 0.64],
+            [0.32, 0.46, 0.68, 0.82],
+          ]) {
+            const p00 = lerp2(lerp2(eLeft, eFront, uA), lerp2(r0, r1, uA), fA);
+            const p10 = lerp2(lerp2(eLeft, eFront, uB), lerp2(r0, r1, uB), fA);
+            const p11 = lerp2(lerp2(eLeft, eFront, uB), lerp2(r0, r1, uB), fB);
+            const p01 = lerp2(lerp2(eLeft, eFront, uA), lerp2(r0, r1, uA), fB);
+            drawIsoQuad(ctx, [p00, p10, p11, p01], 'rgba(30, 20, 15, 0.24)');
+          }
+        }
+      }
+
+      // Ridge cap highlight & crisp front gable verge
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(r0.x, r0.y);
+      ctx.lineTo(r1.x, r1.y);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.35 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(eFront.x, eFront.y);
+      ctx.lineTo(r1.x, r1.y);
+      ctx.lineTo(eRight.x, eRight.y);
+      ctx.stroke();
+
+      // 3. Chimney anchored cleanly near the ridge on the visible front slope
+      const chU = u0 + lenU * 0.34;
+      const chOffset = Math.min(3.4, lenV * 0.11);
+      const chV = midV - chOffset;
+      const slopeFrac = Math.min(1, chOffset / (lenV * 0.5 + ov));
+      const roofZAtCh = peakZ - slopeFrac * (peakZ - eaveZ);
+      drawChimney(
+        chU,
+        chV,
+        roofZAtCh - 1.6,
+        peakZ + opts.chimney.extraH,
+        opts.chimney.halfW,
+        opts.chimney.wallL,
+        opts.chimney.wallR,
+        opts.chimney.capColor,
+        opts.chimney.doubleCap
+      );
+    } else {
+      // Ridge runs along v -> visible gable sits on left sunlit wall (v = v0)
+      const gPeak = isoPtZ(midU, v0, peakZ);
+      drawIsoQuad(
+        ctx,
+        [p.tLeft, p.tFront, gPeak],
+        opts.woodGable ? '#be7438' : opts.gableWallL,
+        ink,
+        1.0 * invScale
+      );
+      if (opts.woodGable) {
+        ctx.strokeStyle = 'rgba(45, 24, 12, 0.45)';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        for (let i = 1; i <= 7; i++) {
+          const frac = i / 8;
+          const uPos = u0 + lenU * frac;
+          const distFromMid = Math.abs(frac - 0.5) * 2;
+          const topZ = h + (1 - distFromMid) * opts.ridgeRise;
+          const bp = isoPtZ(uPos, v0, h);
+          const tp = isoPtZ(uPos, v0, topZ);
+          ctx.moveTo(bp.x, bp.y);
+          ctx.lineTo(tp.x, tp.y);
+        }
+        ctx.stroke();
+        drawIsoQuad(ctx, [p.tLeft, p.tFront, gPeak], undefined, ink, 0.95 * invScale);
+      }
+      if (opts.gableWindow === 'classic') {
+        drawClassicWindow(false, 0.41, 0.59, h + 1.8, h + Math.min(7.2, opts.ridgeRise * 0.54), {
+          frameColor: '#f8fafc',
+          glassL: '#bae6fd',
+          glassR: '#7dd3fc',
+          sillColor: '#f1f5f9',
+        });
+      } else if (opts.gableWindow === 'modern_slit') {
+        drawModernWindow(false, 0.42, 0.58, h + 1.2, h + Math.min(8.6, opts.ridgeRise * 0.62), 1);
+      }
+
+      // 2. Back-left (-u, sunlit) & front-right (+u, shaded) roof slopes
+      const r0 = isoPtZ(midU, v0 - ov, peakZ);
+      const r1 = isoPtZ(midU, v1 + ov, peakZ);
+      drawIsoQuad(ctx, [eBack, eLeft, r0, r1], opts.slopeBright, ink, 1.05 * invScale);
+      drawIsoQuad(ctx, [eFront, eRight, r1, r0], opts.slopeDark, ink, 1.1 * invScale);
+
+      // Roof surface texture on visible front-right slope [eFront, eRight, r1, r0]
+      if (opts.standingSeam) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        for (let s = 1; s < 8; s++) {
+          const t = s / 8;
+          const bPt = lerp2(eFront, eRight, t);
+          const tPt = lerp2(r0, r1, t);
+          ctx.moveTo(bPt.x, bPt.y);
+          ctx.lineTo(tPt.x, tPt.y);
+        }
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.2)';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        for (const f of [0.22, 0.44, 0.66, 0.84]) {
+          const a = lerp2(eFront, r0, f);
+          const c = lerp2(eRight, r1, f);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+        }
+        ctx.stroke();
+        if (opts.weatheredTiles) {
+          for (const [vA, vB, fA, fB] of [
+            [0.2, 0.36, 0.24, 0.42],
+            [0.56, 0.74, 0.46, 0.64],
+            [0.34, 0.48, 0.68, 0.82],
+          ]) {
+            const p00 = lerp2(lerp2(eFront, eRight, vA), lerp2(r0, r1, vA), fA);
+            const p10 = lerp2(lerp2(eFront, eRight, vB), lerp2(r0, r1, vB), fA);
+            const p11 = lerp2(lerp2(eFront, eRight, vB), lerp2(r0, r1, vB), fB);
+            const p01 = lerp2(lerp2(eFront, eRight, vA), lerp2(r0, r1, vA), fB);
+            drawIsoQuad(ctx, [p00, p10, p11, p01], 'rgba(30, 20, 15, 0.26)');
+          }
+        }
+      }
+
+      // Ridge highlight & crisp front gable verge
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(r0.x, r0.y);
+      ctx.lineTo(r1.x, r1.y);
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.35 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(eLeft.x, eLeft.y);
+      ctx.lineTo(r0.x, r0.y);
+      ctx.lineTo(eFront.x, eFront.y);
+      ctx.stroke();
+
+      // 3. Chimney anchored cleanly near the ridge on the visible front-right slope
+      const chV = v1 - lenV * 0.34;
+      const chOffset = Math.min(3.4, lenU * 0.11);
+      const chU = midU + chOffset;
+      const slopeFrac = Math.min(1, chOffset / (lenU * 0.5 + ov));
+      const roofZAtCh = peakZ - slopeFrac * (peakZ - eaveZ);
+      drawChimney(
+        chU,
+        chV,
+        roofZAtCh - 1.6,
+        peakZ + opts.chimney.extraH,
+        opts.chimney.halfW,
+        opts.chimney.wallL,
+        opts.chimney.wallR,
+        opts.chimney.capColor,
+        opts.chimney.doubleCap
+      );
+    }
+  };
+
+  const drawHippedRoof = (opts: {
+    ridgeRise: number;
+    overhang: number;
+    slopeSW: string;
+    slopeNW: string;
+    slopeSE: string;
+    slopeNE: string;
+    chimneyWallL: string;
+    chimneyWallR: string;
+  }) => {
+    const ov = opts.overhang;
+    const eaveZ = h - 0.8;
+    const peakZ = h + opts.ridgeRise;
+    const eBack = isoPtZ(u0 - ov, v1 + ov, eaveZ);
+    const eLeft = isoPtZ(u0 - ov, v0 - ov, eaveZ);
+    const eFront = isoPtZ(u1 + ov, v0 - ov, eaveZ);
+    const eRight = isoPtZ(u1 + ov, v1 + ov, eaveZ);
+
+    if (!frontOnRight) {
+      const insetU = Math.min(lenU * 0.25, 9.0);
+      const rA = isoPtZ(u0 + insetU, midV, peakZ);
+      const rB = isoPtZ(u1 - insetU, midV, peakZ);
+
+      // Draw 4 hipped facets strictly back-to-front
+      drawIsoQuad(ctx, [eBack, eRight, rB, rA], opts.slopeNE, ink, 0.95 * invScale);
+      drawIsoQuad(ctx, [eBack, eLeft, rA], opts.slopeNW, ink, 0.95 * invScale);
+      drawIsoQuad(ctx, [eLeft, eFront, rB, rA], opts.slopeSW, ink, 1.05 * invScale);
+      drawIsoQuad(ctx, [eFront, eRight, rB], opts.slopeSE, ink, 1.05 * invScale);
+
+      // Tile course hints on visible SW slope
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      for (const f of [0.28, 0.55, 0.78]) {
+        const a = lerp2(eLeft, rA, f);
+        const c = lerp2(eFront, rB, f);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(rA.x, rA.y);
+      ctx.lineTo(rB.x, rB.y);
+      ctx.stroke();
+
+      drawChimney(
+        u0 + insetU + 2.2,
+        midV - 2.6,
+        peakZ - 3.0,
+        peakZ + 5.2,
+        2.1,
+        opts.chimneyWallL,
+        opts.chimneyWallR,
+        '#475569'
+      );
+    } else {
+      const insetV = Math.min(lenV * 0.25, 9.0);
+      const rA = isoPtZ(midU, v0 + insetV, peakZ);
+      const rB = isoPtZ(midU, v1 - insetV, peakZ);
+
+      drawIsoQuad(ctx, [eBack, eLeft, rA, rB], opts.slopeNW, ink, 0.95 * invScale);
+      drawIsoQuad(ctx, [eBack, eRight, rB], opts.slopeNE, ink, 0.95 * invScale);
+      drawIsoQuad(ctx, [eLeft, eFront, rA], opts.slopeSW, ink, 1.05 * invScale);
+      drawIsoQuad(ctx, [eFront, eRight, rB, rA], opts.slopeSE, ink, 1.05 * invScale);
+
+      // Tile course hints on visible SE slope
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.19)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      for (const f of [0.28, 0.55, 0.78]) {
+        const a = lerp2(eFront, rA, f);
+        const c = lerp2(eRight, rB, f);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(rA.x, rA.y);
+      ctx.lineTo(rB.x, rB.y);
+      ctx.stroke();
+
+      drawChimney(
+        midU + 2.6,
+        v1 - insetV - 2.2,
+        peakZ - 3.0,
+        peakZ + 5.2,
+        2.1,
+        opts.chimneyWallL,
+        opts.chimneyWallR,
+        '#475569'
+      );
+    }
+  };
+
+  // ============================================================================
+  // ERA A: CLASSIC COZY HOUSES (Variants 0, 1, 2)
+  // ============================================================================
+  if (variant <= 2) {
+    const classicSpecs = [
+      // 0: Warm cream plaster + terracotta gable roof
+      {
+        wallL: '#f5ead6',
+        wallR: '#d9c8ad',
+        plinthL: '#94a3b8',
+        plinthR: '#64748b',
+        beltL: '#fbf4e6',
+        beltR: '#e3d5be',
+        roofBright: '#d46a47',
+        roofDark: '#b34e30',
+        doorL: '#854d27',
+        doorR: '#663a1d',
+        canopyL: '#c45b3b',
+        canopyR: '#9f4428',
+        chimneyL: '#b45309',
+        chimneyR: '#92400e',
+        hipped: false,
+      },
+      // 1: Warm sand plaster + classic brick-red hipped roof (czterospadowy)
+      {
+        wallL: '#f0dec2',
+        wallR: '#d2bba0',
+        plinthL: '#8c8a82',
+        plinthR: '#6e6c65',
+        beltL: '#f7ebd7',
+        beltR: '#dfd0b8',
+        roofBright: '#be4d43',
+        roofDark: '#96362e',
+        doorL: '#5c3a21',
+        doorR: '#422916',
+        canopyL: '#a63e36',
+        canopyR: '#822d27',
+        chimneyL: '#9a3412',
+        chimneyR: '#7c2d12',
+        hipped: true,
+      },
+      // 2: Soft sage plaster + dark graphite gable roof
+      {
+        wallL: '#dce5d5',
+        wallR: '#bcc9b4',
+        plinthL: '#7c8896',
+        plinthR: '#5a6674',
+        beltL: '#edf2e8',
+        beltR: '#cfd9c8',
+        roofBright: '#4f5f73',
+        roofDark: '#364354',
+        doorL: '#7c4a2d',
+        doorR: '#5e361f',
+        canopyL: '#475569',
+        canopyR: '#334155',
+        chimneyL: '#64748b',
+        chimneyR: '#475569',
+        hipped: false,
+      },
+    ] as const;
+
+    const spec = classicSpecs[variant];
+    const plinthH = 3.2;
+
+    // 1. Main walls & stone plinth
+    drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], spec.wallL, ink, 1.1 * invScale);
+    drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], spec.wallR, ink, 1.1 * invScale);
+    drawPlinth(plinthH, spec.plinthL, spec.plinthR);
+
+    if (isTwoStory) {
+      drawWallQuad(false, 0, 1, 19.2, 20.8, spec.beltL, ink, 0.65);
+      drawWallQuad(true, 0, 1, 19.2, 20.8, spec.beltR, ink, 0.65);
+    }
+
+    const winOpts = {
+      frameColor: '#f8fafc',
+      glassL: '#bae6fd',
+      glassR: '#7dd3fc',
+      sillColor: '#f1f5f9',
+    };
+
+    const gWinZ0 = plinthH + 2.4;
+    const gWinZ1 = isTwoStory ? 17.0 : h - 4.4;
+    const uWinZ0 = 23.0;
+    const uWinZ1 = h - 4.5;
+
+    // 2. Front wall windows & entrance
+    drawClassicWindow(frontOnRight, 0.1, 0.29, gWinZ0, gWinZ1, winOpts);
+    drawClassicWindow(frontOnRight, 0.71, 0.9, gWinZ0, gWinZ1, winOpts);
+    if (isTwoStory) {
+      drawClassicWindow(frontOnRight, 0.1, 0.29, uWinZ0, uWinZ1, winOpts);
+      drawClassicWindow(frontOnRight, 0.405, 0.595, uWinZ0, uWinZ1, winOpts);
+      drawClassicWindow(frontOnRight, 0.71, 0.9, uWinZ0, uWinZ1, winOpts);
+    }
+    drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.4, {
+      doorL: spec.doorL,
+      doorR: spec.doorR,
+      canopyL: spec.canopyL,
+      canopyR: spec.canopyR,
+      stepColor: '#e2e8f0',
+    });
+
+    // 3. Side wall windows
+    const sideOnRight = !frontOnRight;
+    drawClassicWindow(sideOnRight, 0.15, 0.38, gWinZ0, gWinZ1, winOpts);
+    drawClassicWindow(sideOnRight, 0.62, 0.85, gWinZ0, gWinZ1, winOpts);
+    if (isTwoStory) {
+      drawClassicWindow(sideOnRight, 0.15, 0.38, uWinZ0, uWinZ1, winOpts);
+      drawClassicWindow(sideOnRight, 0.62, 0.85, uWinZ0, uWinZ1, winOpts);
+    }
+
+    // 4. Pitched roof (hipped for variant 1, gable for variants 0 & 2) + brick chimney
+    if (spec.hipped) {
+      drawHippedRoof({
+        ridgeRise: 13.5,
+        overhang: 2.0,
+        slopeSW: spec.roofBright,
+        slopeNW: '#ab433a',
+        slopeSE: spec.roofDark,
+        slopeNE: '#7d2b24',
+        chimneyWallL: spec.chimneyL,
+        chimneyWallR: spec.chimneyR,
+      });
+    } else {
+      drawGableRoof({
+        ridgeRise: 13.0,
+        overhang: 1.9,
+        eaveDrop: 0.8,
+        slopeBright: spec.roofBright,
+        slopeDark: spec.roofDark,
+        gableWallL: spec.wallL,
+        gableWallR: spec.wallR,
+        gableWindow: 'classic',
+        chimney: {
+          halfW: 2.1,
+          extraH: 5.5,
+          wallL: spec.chimneyL,
+          wallR: spec.chimneyR,
+          capColor: '#475569',
+        },
+      });
+    }
+    return;
+  }
+
+  // ============================================================================
+  // ERA B: OLDER, SLIGHTLY WEATHERED COTTAGES (Variants 3, 4)
+  // ============================================================================
+  if (variant === 3 || variant === 4) {
+    const oldSpec =
+      variant === 3
+        ? {
+            // 3: Faded ochre plaster + aged brown gable roof + walnut shutters
+            wallL: '#d9c69e',
+            wallR: '#b9a37b',
+            patchL: 'rgba(170, 142, 98, 0.38)',
+            patchR: 'rgba(138, 112, 74, 0.38)',
+            plinthL: '#706659',
+            plinthR: '#544c42',
+            roofBright: '#8b5e43',
+            roofDark: '#6b452f',
+            shutterL: '#5c4033',
+            shutterR: '#422d23',
+            doorL: '#5c3a21',
+            doorR: '#422916',
+            canopyL: '#785038',
+            canopyR: '#5c3c28',
+            chimneyL: '#9a4f38',
+            chimneyR: '#7a3c2a',
+          }
+        : {
+            // 4: Dusty blue-grey plaster + patinated brick gable roof + muted green shutters
+            wallL: '#c5cdd4',
+            wallR: '#a3aeb8',
+            patchL: 'rgba(148, 160, 172, 0.42)',
+            patchR: 'rgba(116, 128, 140, 0.42)',
+            plinthL: '#646c75',
+            plinthR: '#495059',
+            roofBright: '#9c5648',
+            roofDark: '#7a3f34',
+            shutterL: '#47634d',
+            shutterR: '#334a38',
+            doorL: '#634128',
+            doorR: '#4a301d',
+            canopyL: '#874a3e',
+            canopyR: '#69372d',
+            chimneyL: '#8f4739',
+            chimneyR: '#6e3429',
+          };
+
+    const plinthH = 3.6;
+
+    // 1. Main aged plaster walls & darker stone plinth
+    drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], oldSpec.wallL, ink, 1.1 * invScale);
+    drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], oldSpec.wallR, ink, 1.1 * invScale);
+    drawPlinth(plinthH, oldSpec.plinthL, oldSpec.plinthR);
+
+    // Subtle aged plaster patches (clean & tasteful, not messy)
+    drawWallQuad(false, 0.62, 0.84, plinthH + 0.6, plinthH + 4.4, oldSpec.patchL);
+    drawWallQuad(true, 0.14, 0.36, isTwoStory ? 21.0 : 12.0, isTwoStory ? 25.5 : 16.5, oldSpec.patchR);
+
+    // 3 tiny exposed bricks neatly tucked near front-left lower corner above plinth
+    for (const [bf0, bf1, bz0, bz1, col] of [
+      [0.86, 0.94, plinthH + 0.5, plinthH + 1.9, '#a8523d'],
+      [0.9, 0.98, plinthH + 1.9, plinthH + 3.2, '#8f402e'],
+      [0.83, 0.91, plinthH + 1.9, plinthH + 3.2, '#9e4a36'],
+    ] as const) {
+      drawWallQuad(false, bf0, bf1, bz0, bz1, col, 'rgba(30, 41, 59, 0.55)', 0.55);
+    }
+
+    // 2 thin hairline plaster/plinth cracks
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.38)';
+    ctx.lineWidth = 0.65 * invScale;
+    ctx.beginPath();
+    const crA0 = wallPt(false, 0.34, plinthH - 0.2);
+    const crA1 = wallPt(false, 0.37, plinthH + 2.6);
+    const crA2 = wallPt(false, 0.35, plinthH + 4.5);
+    ctx.moveTo(crA0.x, crA0.y);
+    ctx.lineTo(crA1.x, crA1.y);
+    ctx.lineTo(crA2.x, crA2.y);
+    const crB0 = wallPt(true, 0.78, h - 1.2);
+    const crB1 = wallPt(true, 0.74, h - 4.0);
+    ctx.moveTo(crB0.x, crB0.y);
+    ctx.lineTo(crB1.x, crB1.y);
+    ctx.stroke();
+
+    const winOpts = {
+      frameColor: '#ede5d5',
+      glassL: '#a9c7d6',
+      glassR: '#85a8ba',
+      sillColor: '#d6ccb8',
+      shutterL: oldSpec.shutterL,
+      shutterR: oldSpec.shutterR,
+    };
+
+    const gWinZ0 = plinthH + 2.4;
+    const gWinZ1 = isTwoStory ? 17.2 : h - 4.4;
+    const uWinZ0 = 23.0;
+    const uWinZ1 = h - 4.6;
+
+    // 2. Front wall shuttered windows & timber door with posted porch
+    drawClassicWindow(frontOnRight, 0.13, 0.27, gWinZ0, gWinZ1, winOpts);
+    drawClassicWindow(frontOnRight, 0.73, 0.87, gWinZ0, gWinZ1, winOpts);
+    if (isTwoStory) {
+      drawClassicWindow(frontOnRight, 0.16, 0.32, uWinZ0, uWinZ1, winOpts);
+      drawClassicWindow(frontOnRight, 0.68, 0.84, uWinZ0, uWinZ1, winOpts);
+    }
+    drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.2, {
+      doorL: oldSpec.doorL,
+      doorR: oldSpec.doorR,
+      canopyL: oldSpec.canopyL,
+      canopyR: oldSpec.canopyR,
+      stepColor: '#cbd5e1',
+      porchPosts: true,
+    });
+
+    // 3. Side wall shuttered windows
+    const sideOnRight = !frontOnRight;
+    drawClassicWindow(sideOnRight, 0.17, 0.34, gWinZ0, gWinZ1, winOpts);
+    drawClassicWindow(sideOnRight, 0.66, 0.83, gWinZ0, gWinZ1, winOpts);
+    if (isTwoStory) {
+      drawClassicWindow(sideOnRight, 0.17, 0.34, uWinZ0, uWinZ1, winOpts);
+      drawClassicWindow(sideOnRight, 0.66, 0.83, uWinZ0, uWinZ1, winOpts);
+    }
+
+    // 4. Taller aged gable roof with irregular dark roof tiles & chunkier brick chimney
+    drawGableRoof({
+      ridgeRise: 15.5,
+      overhang: 2.1,
+      eaveDrop: 1.0,
+      slopeBright: oldSpec.roofBright,
+      slopeDark: oldSpec.roofDark,
+      gableWallL: oldSpec.wallL,
+      gableWallR: oldSpec.wallR,
+      weatheredTiles: true,
+      gableWindow: 'classic',
+      chimney: {
+        halfW: 2.75,
+        extraH: 6.8,
+        wallL: oldSpec.chimneyL,
+        wallR: oldSpec.chimneyR,
+        capColor: '#3f3b37',
+        doubleCap: true,
+      },
+    });
+    return;
+  }
+
+  // ============================================================================
+  // ERA C1: MODERNIST CUBES / VILLAS (Variants 5, 6)
+  // ============================================================================
+  if (variant === 5 || variant === 6) {
+    const isGraphiteVilla = variant === 5;
+    const wallL = isGraphiteVilla ? '#f8fafc' : '#f4f5f0';
+    const wallR = isGraphiteVilla ? '#dce3ec' : '#d7dad2';
+    const plinthH = 2.8;
+
+    // 1. Clean crisp modern white walls + dark anthracite plinth
+    drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], wallL, ink, 1.1 * invScale);
+    drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], wallR, ink, 1.1 * invScale);
+    drawPlinth(plinthH, '#475569', '#334155');
+
+    // 2. Two-tone modernist facade accent panels (graphite bay on var 5, warm vertical wood cladding on var 6)
+    const sideOnRight = !frontOnRight;
+    if (isGraphiteVilla) {
+      // Sleek graphite architectural accent frame wrapping the entrance bay + upper side accent
+      drawWallQuad(frontOnRight, 0.08, 0.39, plinthH, h - 0.2, frontOnRight ? '#273447' : '#3b4a5e', ink, 0.8);
+      drawWallQuad(sideOnRight, 0.0, 0.42, isTwoStory ? 19.5 : plinthH, h - 0.2, sideOnRight ? '#273447' : '#3b4a5e', ink, 0.8);
+    } else {
+      // Warm vertical timber slat cladding framing entrance & side accent bay
+      drawVerticalWoodCladding(frontOnRight, 0.08, 0.39, plinthH, h - 0.2, 6);
+      drawVerticalWoodCladding(sideOnRight, 0.04, 0.42, plinthH, h - 0.2, 7);
+    }
+
+    // Horizontal modern shadow reveal line between floors on 2-story villas
+    if (isTwoStory) {
+      drawWallQuad(false, 0, 1, 19.2, 20.6, '#334155', ink, 0.65);
+      drawWallQuad(true, 0, 1, 19.2, 20.6, '#1e293b', ink, 0.65);
+    }
+
+    // 3. Large panoramic glazing + sleek modern covered entrance
+    const gZ0 = plinthH + 1.2;
+    const gZ1 = isTwoStory ? 17.6 : h - 3.6;
+    const uZ0 = 22.2;
+    const uZ1 = h - 3.4;
+
+    // Front wall: offset modern entrance on left bay, wide panoramic glass on right bay
+    drawModernWindow(frontOnRight, 0.45, 0.9, gZ0, gZ1, 2);
+    if (isTwoStory) {
+      drawModernWindow(frontOnRight, 0.14, 0.34, uZ0, uZ1, 1);
+      drawModernWindow(frontOnRight, 0.44, 0.9, uZ0, uZ1, 2);
+
+      // Minimalist protruding glass balcony balustrade on upper level
+      const balOut = 2.0;
+      const bFloor0 = wallPt(frontOnRight, 0.42, 20.6, 0);
+      const bFloor1 = wallPt(frontOnRight, 0.92, 20.6, 0);
+      const bFloorF1 = wallPt(frontOnRight, 0.92, 20.6, balOut);
+      const bFloorF0 = wallPt(frontOnRight, 0.42, 20.6, balOut);
+      const bRail0 = wallPt(frontOnRight, 0.42, 25.8, balOut);
+      const bRail1 = wallPt(frontOnRight, 0.92, 25.8, balOut);
+      const bRailB0 = wallPt(frontOnRight, 0.42, 25.8, 0);
+      const bRailB1 = wallPt(frontOnRight, 0.92, 25.8, 0);
+      drawIsoQuad(ctx, [bFloor0, bFloor1, bFloorF1, bFloorF0], '#334155', ink, 0.7 * invScale);
+      drawIsoQuad(ctx, [bFloor0, bFloorF0, bRail0, bRailB0], 'rgba(186, 230, 253, 0.46)', ink, 0.65 * invScale);
+      drawIsoQuad(ctx, [bFloorF0, bFloorF1, bRail1, bRail0], 'rgba(186, 230, 253, 0.54)', ink, 0.75 * invScale);
+      drawIsoQuad(ctx, [bFloor1, bFloorF1, bRail1, bRailB1], 'rgba(186, 230, 253, 0.42)', ink, 0.65 * invScale);
+    }
+
+    drawEntrance(frontOnRight, 0.14, 0.34, isTwoStory ? 16.2 : 15.8, {
+      doorL: '#1e293b',
+      doorR: '#0f172a',
+      canopyL: '#334155',
+      canopyR: '#1e293b',
+      stepColor: '#e2e8f0',
+      modernFlat: true,
+      glassSlit: true,
+    });
+
+    // Side wall: vertical accent window + wide panoramic living-room window
+    drawModernWindow(sideOnRight, 0.14, 0.32, gZ0, gZ1, 1);
+    drawModernWindow(sideOnRight, 0.48, 0.88, gZ0, gZ1, 2);
+    if (isTwoStory) {
+      drawModernWindow(sideOnRight, 0.14, 0.32, uZ0, uZ1, 1);
+      drawModernWindow(sideOnRight, 0.48, 0.88, uZ0, uZ1, 2);
+    }
+
+    // 4. Flat modernist roof with distinct raised parapet (attyka) & dark metal coping
+    const paraH = h + 3.0;
+    const deckZ = paraH;
+    // Outer parapet walls extending above h
+    drawWallQuad(false, 0, 1, h, paraH, wallL, ink, 0.95);
+    drawWallQuad(true, 0, 1, h, paraH, wallR, ink, 0.95);
+    // Dark metal parapet rim cap
+    const ptB = isoPtZ(u0, v1, paraH);
+    const ptR = isoPtZ(u1, v1, paraH);
+    const ptF = isoPtZ(u1, v0, paraH);
+    const ptL = isoPtZ(u0, v0, paraH);
+    drawIsoQuad(ctx, [ptB, ptR, ptF, ptL], '#334155', ink, 1.15 * invScale);
+
+    // Recessed gravel roof deck seated strictly inside parapet coping + inner parapet shadow walls
+    const pad = 2.6;
+    const dkB = isoPtZ(u0 + pad, v1 - pad, deckZ);
+    const dkR = isoPtZ(u1 - pad, v1 - pad, deckZ);
+    const dkF = isoPtZ(u1 - pad, v0 + pad, deckZ);
+    const dkL = isoPtZ(u0 + pad, v0 + pad, deckZ);
+    drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], '#94a3b8', ink, 0.85 * invScale);
+    // Subtle recessed shadow strips along rear inner parapet edges for crisp 3D depth
+    const shDepth = 1.6;
+    drawIsoQuad(
+      ctx,
+      [dkB, dkL, isoPtZ(u0 + pad + shDepth, v0 + pad, deckZ), isoPtZ(u0 + pad + shDepth, v1 - pad - shDepth, deckZ)],
+      'rgba(30, 41, 59, 0.24)'
+    );
+    drawIsoQuad(
+      ctx,
+      [dkB, dkR, isoPtZ(u1 - pad, v1 - pad - shDepth, deckZ), isoPtZ(u0 + pad + shDepth, v1 - pad - shDepth, deckZ)],
+      'rgba(15, 23, 42, 0.34)'
+    );
+
+    if (isGraphiteVilla) {
+      // 2 tilted photovoltaic solar panels on the flat roof deck
+      const drawSolarPanel = (su0: number, su1: number, sv0: number, sv1: number) => {
+        const lowZ = deckZ + 1.0;
+        const highZ = deckZ + 3.6;
+        const pBL = isoPtZ(su0, sv0, lowZ);
+        const pBR = isoPtZ(su1, sv0, lowZ);
+        const pTR = isoPtZ(su1, sv1, highZ);
+        const pTL = isoPtZ(su0, sv1, highZ);
+        // Subtle rack shadow under panel
+        drawIsoQuad(
+          ctx,
+          [isoPtZ(su0, sv0, deckZ + 0.1), isoPtZ(su1, sv0, deckZ + 0.1), isoPtZ(su1, sv1, deckZ + 0.1), isoPtZ(su0, sv1, deckZ + 0.1)],
+          'rgba(15, 23, 42, 0.25)'
+        );
+        // Navy solar panel surface
+        drawIsoQuad(ctx, [pBL, pBR, pTR, pTL], '#1d4ed8', '#0f172a', 0.9 * invScale);
+        // Solar cell grid lines
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.5)';
+        ctx.lineWidth = 0.55 * invScale;
+        ctx.beginPath();
+        for (const t of [0.33, 0.67]) {
+          const a = lerp2(pBL, pBR, t);
+          const c = lerp2(pTL, pTR, t);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+        }
+        const mL = lerp2(pBL, pTL, 0.5);
+        const mR = lerp2(pBR, pTR, 0.5);
+        ctx.moveTo(mL.x, mL.y);
+        ctx.lineTo(mR.x, mR.y);
+        ctx.stroke();
+      };
+
+      const pSpanU = lenU - pad * 2 - 4;
+      const pSpanV = lenV - pad * 2 - 4;
+      if (pSpanU >= 16 && pSpanV >= 14) {
+        const uA = u0 + pad + 2;
+        const uMid = midU;
+        const uB = u1 - pad - 2;
+        const vA = v0 + pad + 3;
+        const vB = v1 - pad - 3;
+        drawSolarPanel(uA, uMid - 1.4, vA, vB);
+        drawSolarPanel(uMid + 1.4, uB, vA, vB);
+      }
+    } else {
+      // Variant 6: Rooftop HVAC/AC unit + modern rectangular roof skylight
+      const acU = u0 + pad + 5.2;
+      const acV = v1 - pad - 5.2;
+      drawIsoBox(
+        ctx,
+        acU - 3.2,
+        acU + 3.2,
+        acV - 2.6,
+        acV + 2.6,
+        deckZ,
+        deckZ + 4.4,
+        {
+          roof: '#e2e8f0',
+          leftWall: '#cbd5e1',
+          rightWall: '#94a3b8',
+          outline: ink,
+          ridge: 'none',
+        },
+        invScale,
+        0.8
+      );
+      // Dark circular HVAC fan grille on top of AC box
+      const fanPt = isoPtZ(acU, acV, deckZ + 4.5);
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(fanPt.x, fanPt.y, 2.3, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rectangular modern skylight on front-right deck quadrant
+      const skU = u1 - pad - 8.0;
+      const skV = v0 + pad + 7.5;
+      drawIsoBox(
+        ctx,
+        skU - 5.0,
+        skU + 5.0,
+        skV - 4.0,
+        skV + 4.0,
+        deckZ,
+        deckZ + 1.8,
+        {
+          roof: '#bae6fd',
+          leftWall: '#334155',
+          rightWall: '#1e293b',
+          outline: ink,
+          ridge: 'none',
+        },
+        invScale,
+        0.8
+      );
+    }
+    return;
+  }
+
+  // ============================================================================
+  // ERA C2: MODERN BARN / "NOWOCZESNA STODOŁA" (Variant 7)
+  // ============================================================================
+  {
+    const plinthH = 2.8;
+    const wallL = '#e5e7eb';
+    const wallR = '#c7cdd6';
+
+    // 1. Crisp light-grey plaster walls + dark anthracite plinth
+    drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], wallL, ink, 1.1 * invScale);
+    drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], wallR, ink, 1.1 * invScale);
+    drawPlinth(plinthH, '#334155', '#1e293b');
+
+    // Warm vertical timber inlay framing the modern barn entrance
+    drawVerticalWoodCladding(frontOnRight, 0.36, 0.64, plinthH, h - 0.2, 5);
+
+    const gZ0 = plinthH + 1.0;
+    const gZ1 = isTwoStory ? 18.0 : h - 2.8;
+    const uZ0 = 22.0;
+    const uZ1 = h - 2.6;
+
+    // 2. Tall narrow anthracite-framed windows on front wall + sleek dark door
+    drawModernWindow(frontOnRight, 0.11, 0.27, gZ0, gZ1, 1);
+    drawModernWindow(frontOnRight, 0.73, 0.89, gZ0, gZ1, 1);
+    if (isTwoStory) {
+      drawModernWindow(frontOnRight, 0.11, 0.27, uZ0, uZ1, 1);
+      drawModernWindow(frontOnRight, 0.42, 0.58, uZ0, uZ1, 1);
+      drawModernWindow(frontOnRight, 0.73, 0.89, uZ0, uZ1, 1);
+    }
+    drawEntrance(frontOnRight, 0.41, 0.59, isTwoStory ? 16.0 : 15.6, {
+      doorL: '#1e293b',
+      doorR: '#0f172a',
+      canopyL: '#334155',
+      canopyR: '#1e293b',
+      stepColor: '#cbd5e1',
+      modernFlat: true,
+      glassSlit: true,
+    });
+
+    // 3. Tall narrow paired windows on side wall (under the wood-clad gable)
+    const sideOnRight = !frontOnRight;
+    drawModernWindow(sideOnRight, 0.15, 0.33, gZ0, gZ1, 1);
+    drawModernWindow(sideOnRight, 0.67, 0.85, gZ0, gZ1, 1);
+    if (isTwoStory) {
+      drawModernWindow(sideOnRight, 0.15, 0.33, uZ0, uZ1, 1);
+      drawModernWindow(sideOnRight, 0.67, 0.85, uZ0, uZ1, 1);
+    }
+
+    // 4. Capless (bezokapowy) standing-seam dark anthracite gable roof + wood-clad gable + slim black chimney
+    drawGableRoof({
+      ridgeRise: 14.5,
+      overhang: 0.4,
+      eaveDrop: 0.0,
+      slopeBright: '#3b4758',
+      slopeDark: '#232c3a',
+      gableWallL: wallL,
+      gableWallR: wallR,
+      woodGable: true,
+      standingSeam: true,
+      gableWindow: 'modern_slit',
+      chimney: {
+        halfW: 1.55,
+        extraH: 6.2,
+        wallL: '#334155',
+        wallR: '#1e293b',
+        capColor: '#0f172a',
+      },
+    });
+  }
 }
 
 /**
@@ -4398,13 +5748,15 @@ export function buildSceneSpriteAtlas(
         const slotId = `b:${buildingArchetypeToSlot.size}`;
         const bldg = entry.item.building;
         const extraPad =
-          bldg.typ === 'szkola_podstawowa' || bldg.typ === 'liceum'
-            ? BUILDING_SPRITE_PAD + 20
-            : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
-              ? BUILDING_SPRITE_PAD + 16
-              : bldg.typ === 'kiosk' && bldg.height >= 21
-                ? BUILDING_SPRITE_PAD + 10
-                : BUILDING_SPRITE_PAD;
+          bldg.typ === 'dom'
+            ? BUILDING_SPRITE_PAD + 24
+            : bldg.typ === 'szkola_podstawowa' || bldg.typ === 'liceum'
+              ? BUILDING_SPRITE_PAD + 20
+              : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
+                ? BUILDING_SPRITE_PAD + 16
+                : bldg.typ === 'kiosk' && bldg.height >= 21
+                  ? BUILDING_SPRITE_PAD + 10
+                  : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,

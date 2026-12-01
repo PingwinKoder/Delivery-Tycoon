@@ -379,10 +379,78 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     },
   ]),
   dom: buildPalettes('dom', [
-    { roof: '#c97b5d', leftWall: '#e5d5c1', rightWall: '#bfa991' },
-    { roof: '#b5674e', leftWall: '#e0d3c5', rightWall: '#b6a595' },
-    { roof: '#cf9e6e', leftWall: '#e8dcc9', rightWall: '#c2b29b' },
-    { roof: '#8f695a', leftWall: '#e4ded5', rightWall: '#bdb6ac' },
+    // 0: Classic warm cream house with terracotta gable roof
+    {
+      roof: '#c45b3b',
+      leftWall: '#f5ead6',
+      rightWall: '#d9c8ad',
+      footprintFill: 'rgba(196, 91, 59, 0.34)',
+      footprintStroke: '#9a3412',
+      accent: '#ea580c',
+    },
+    // 1: Classic warm sand house with brick-red hipped roof
+    {
+      roof: '#a63e36',
+      leftWall: '#f0dec2',
+      rightWall: '#d2bba0',
+      footprintFill: 'rgba(166, 62, 54, 0.34)',
+      footprintStroke: '#881337',
+      accent: '#dc2626',
+    },
+    // 2: Classic soft sage house with dark graphite gable roof
+    {
+      roof: '#475569',
+      leftWall: '#dce5d5',
+      rightWall: '#bcc9b4',
+      footprintFill: 'rgba(71, 85, 105, 0.34)',
+      footprintStroke: '#334155',
+      accent: '#64748b',
+    },
+    // 3: Older weathered ochre plaster cottage with aged brown gable roof
+    {
+      roof: '#7c533c',
+      leftWall: '#d9c69e',
+      rightWall: '#b9a37b',
+      footprintFill: 'rgba(124, 83, 60, 0.34)',
+      footprintStroke: '#5c3d2e',
+      accent: '#a16207',
+    },
+    // 4: Older dusty blue-grey cottage with patinated brick gable roof
+    {
+      roof: '#8c4e41',
+      leftWall: '#c5cdd4',
+      rightWall: '#a3aeb8',
+      footprintFill: 'rgba(140, 78, 65, 0.34)',
+      footprintStroke: '#6b3a30',
+      accent: '#9a5a4a',
+    },
+    // 5: Modernist white & graphite villa (flat roof + solar panels)
+    {
+      roof: '#334155',
+      leftWall: '#f8fafc',
+      rightWall: '#dce3ec',
+      footprintFill: 'rgba(51, 65, 85, 0.34)',
+      footprintStroke: '#1e293b',
+      accent: '#38bdf8',
+    },
+    // 6: Modernist off-white & timber villa (flat roof + AC/skylight)
+    {
+      roof: '#3f4b5b',
+      leftWall: '#f4f5f0',
+      rightWall: '#d7dad2',
+      footprintFill: 'rgba(63, 75, 91, 0.34)',
+      footprintStroke: '#334155',
+      accent: '#b45309',
+    },
+    // 7: Modern barn (light grey & wood gable + capless anthracite roof)
+    {
+      roof: '#2d3748',
+      leftWall: '#e5e7eb',
+      rightWall: '#c7cdd6',
+      footprintFill: 'rgba(45, 55, 72, 0.36)',
+      footprintStroke: '#1e293b',
+      accent: '#d97706',
+    },
   ]),
   mechanik: buildPalettes('mechanik', [
     { roof: '#374151', leftWall: '#5c6674', rightWall: '#434c59' },
