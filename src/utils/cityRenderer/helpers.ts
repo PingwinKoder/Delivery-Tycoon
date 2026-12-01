@@ -21,7 +21,7 @@ export const GROUND_PALETTE = {
   hazardGraphite: '#262b33',
 } as const;
 
-export const STATIC_GROUND_BUFFER_SCALE = 1.25;
+export const STATIC_GROUND_BUFFER_SCALE = 1.75;
 export const STATIC_GROUND_TILE_PIXEL_SIZE = 1024;
 export const STATIC_GROUND_TILE_OVERLAP_WORLD = 1; // Overlap world unit to prevent sub-pixel seams between tiles
 export const STATIC_GRID_INV_SCALE = 1 / Math.sqrt(1.65);
@@ -36,11 +36,11 @@ export const FENCE_OUTLINE = '#3d2817';
 export const FENCE_PICKET_SEAM = 'rgba(61, 40, 23, 0.56)';
 export const FENCE_RIDGE_SEAM = 'rgba(61, 40, 23, 0.48)';
 
-export const BUILDING_SPRITE_SCALE = 1.25;
+export const BUILDING_SPRITE_SCALE = 2.0;
 export const BUILDING_SPRITE_PAD = 3;
 export const BUILDING_SPRITE_INV_SCALE = 1 / Math.sqrt(1.65);
 
-export const FENCE_SPRITE_SCALE = 1.25;
+export const FENCE_SPRITE_SCALE = 2.0;
 export const FENCE_SPRITE_PAD = 2;
 export const FENCE_SPRITE_INV_SCALE = 1 / Math.sqrt(1.65);
 

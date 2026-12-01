@@ -1231,15 +1231,17 @@ function drawSingleFamilyHouse3DVector(
     y: a.y + (c.y - a.y) * t,
   });
 
-  // Align the main entrance & roof ridge parallel to the bordering street:
-  // - uMax (visible right wall) & uMin (opposite rear wall) -> ridge along v, entrance on visible right wall (u1)
-  // - vMin (visible left wall) & vMax (opposite rear wall) -> ridge along u, entrance on visible left wall (v0)
+  // Align the roof ridge parallel to the bordering street:
+  // - uMax (visible right wall) & uMin (opposite rear wall) -> ridge along v
+  // - vMin (visible left wall) & vMax (opposite rear wall) -> ridge along u
+  // Front entrance (door, canopy, steps) is drawn ONLY when the street lies on a visible camera wall (uMax or vMin).
   const frontOnRight =
     b.streetSide === 'uMax' || b.streetSide === 'uMin'
       ? true
       : b.streetSide === 'vMin' || b.streetSide === 'vMax'
         ? false
         : lenV > lenU;
+  const hasVisibleStreetEntrance = b.streetSide === 'uMax' || b.streetSide === 'vMin';
 
   // Wall-local mapper: f in [0..1] always progresses left-to-right on screen on BOTH visible walls
   const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
@@ -2062,7 +2064,7 @@ function drawSingleFamilyHouse3DVector(
     const uWinZ0 = 23.0;
     const uWinZ1 = h - 4.5;
 
-    // 2. Front wall windows & entrance
+    // 2. Front street-facing wall (with entrance if visible to camera) or symmetrical garden facade
     drawClassicWindow(frontOnRight, 0.1, 0.29, gWinZ0, gWinZ1, winOpts);
     drawClassicWindow(frontOnRight, 0.71, 0.9, gWinZ0, gWinZ1, winOpts);
     if (isTwoStory) {
@@ -2070,13 +2072,18 @@ function drawSingleFamilyHouse3DVector(
       drawClassicWindow(frontOnRight, 0.405, 0.595, uWinZ0, uWinZ1, winOpts);
       drawClassicWindow(frontOnRight, 0.71, 0.9, uWinZ0, uWinZ1, winOpts);
     }
-    drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.4, {
-      doorL: spec.doorL,
-      doorR: spec.doorR,
-      canopyL: spec.canopyL,
-      canopyR: spec.canopyR,
-      stepColor: '#e2e8f0',
-    });
+    if (hasVisibleStreetEntrance) {
+      drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.4, {
+        doorL: spec.doorL,
+        doorR: spec.doorR,
+        canopyL: spec.canopyL,
+        canopyR: spec.canopyR,
+        stepColor: '#e2e8f0',
+      });
+    } else {
+      // Rear/garden wall facing camera: symmetrical center window instead of street entrance
+      drawClassicWindow(frontOnRight, 0.405, 0.595, gWinZ0, gWinZ1, winOpts);
+    }
 
     // 3. Side wall windows
     const sideOnRight = !frontOnRight;
@@ -2216,21 +2223,27 @@ function drawSingleFamilyHouse3DVector(
     const uWinZ0 = 23.0;
     const uWinZ1 = h - 4.6;
 
-    // 2. Front wall shuttered windows & timber door with posted porch
-    drawClassicWindow(frontOnRight, 0.13, 0.27, gWinZ0, gWinZ1, winOpts);
-    drawClassicWindow(frontOnRight, 0.73, 0.87, gWinZ0, gWinZ1, winOpts);
+    // 2. Front street-facing wall (with porch if visible) or symmetrical shuttered garden facade
+    if (hasVisibleStreetEntrance) {
+      drawClassicWindow(frontOnRight, 0.13, 0.27, gWinZ0, gWinZ1, winOpts);
+      drawClassicWindow(frontOnRight, 0.73, 0.87, gWinZ0, gWinZ1, winOpts);
+      drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.2, {
+        doorL: oldSpec.doorL,
+        doorR: oldSpec.doorR,
+        canopyL: oldSpec.canopyL,
+        canopyR: oldSpec.canopyR,
+        stepColor: '#cbd5e1',
+        porchPosts: true,
+      });
+    } else {
+      // Rear/garden wall facing camera: balanced shuttered windows, no front door or porch
+      drawClassicWindow(frontOnRight, 0.16, 0.32, gWinZ0, gWinZ1, winOpts);
+      drawClassicWindow(frontOnRight, 0.68, 0.84, gWinZ0, gWinZ1, winOpts);
+    }
     if (isTwoStory) {
       drawClassicWindow(frontOnRight, 0.16, 0.32, uWinZ0, uWinZ1, winOpts);
       drawClassicWindow(frontOnRight, 0.68, 0.84, uWinZ0, uWinZ1, winOpts);
     }
-    drawEntrance(frontOnRight, 0.39, 0.61, isTwoStory ? 15.8 : 15.2, {
-      doorL: oldSpec.doorL,
-      doorR: oldSpec.doorR,
-      canopyL: oldSpec.canopyL,
-      canopyR: oldSpec.canopyR,
-      stepColor: '#cbd5e1',
-      porchPosts: true,
-    });
 
     // 3. Side wall shuttered windows
     const sideOnRight = !frontOnRight;
@@ -2324,15 +2337,20 @@ function drawSingleFamilyHouse3DVector(
       drawIsoQuad(ctx, [bFloor1, bFloorF1, bRail1, bRailB1], 'rgba(186, 230, 253, 0.42)', ink, 0.65 * invScale);
     }
 
-    drawEntrance(frontOnRight, 0.14, 0.34, isTwoStory ? 16.2 : 15.8, {
-      doorL: '#1e293b',
-      doorR: '#0f172a',
-      canopyL: '#334155',
-      canopyR: '#1e293b',
-      stepColor: '#e2e8f0',
-      modernFlat: true,
-      glassSlit: true,
-    });
+    if (hasVisibleStreetEntrance) {
+      drawEntrance(frontOnRight, 0.14, 0.34, isTwoStory ? 16.2 : 15.8, {
+        doorL: '#1e293b',
+        doorR: '#0f172a',
+        canopyL: '#334155',
+        canopyR: '#1e293b',
+        stepColor: '#e2e8f0',
+        modernFlat: true,
+        glassSlit: true,
+      });
+    } else {
+      // Rear/garden elevation facing camera: sleek vertical window in accent bay, no street entrance
+      drawModernWindow(frontOnRight, 0.14, 0.34, gZ0, gZ1, 1);
+    }
 
     // Side wall: vertical accent window + wide panoramic living-room window
     drawModernWindow(sideOnRight, 0.14, 0.32, gZ0, gZ1, 1);
@@ -2506,15 +2524,20 @@ function drawSingleFamilyHouse3DVector(
       drawModernWindow(frontOnRight, 0.42, 0.58, uZ0, uZ1, 1);
       drawModernWindow(frontOnRight, 0.73, 0.89, uZ0, uZ1, 1);
     }
-    drawEntrance(frontOnRight, 0.41, 0.59, isTwoStory ? 16.0 : 15.6, {
-      doorL: '#1e293b',
-      doorR: '#0f172a',
-      canopyL: '#334155',
-      canopyR: '#1e293b',
-      stepColor: '#cbd5e1',
-      modernFlat: true,
-      glassSlit: true,
-    });
+    if (hasVisibleStreetEntrance) {
+      drawEntrance(frontOnRight, 0.41, 0.59, isTwoStory ? 16.0 : 15.6, {
+        doorL: '#1e293b',
+        doorR: '#0f172a',
+        canopyL: '#334155',
+        canopyR: '#1e293b',
+        stepColor: '#cbd5e1',
+        modernFlat: true,
+        glassSlit: true,
+      });
+    } else {
+      // Rear/garden wall facing camera: wide modern terrace window inside timber inlay, no street entrance
+      drawModernWindow(frontOnRight, 0.4, 0.6, gZ0, gZ1, 2);
+    }
 
     // 3. Tall narrow paired windows on side wall (under the wood-clad gable)
     const sideOnRight = !frontOnRight;
@@ -6419,8 +6442,15 @@ export function buildStaticScene3DBuffer(
   const scale = options?.scale ?? STATIC_GROUND_BUFFER_SCALE;
   const tilePixelSize = options?.tilePixelSize ?? STATIC_GROUND_TILE_PIXEL_SIZE;
   const rawStep = Math.floor(tilePixelSize / scale);
-  // Align step to a multiple of 4 at 1.25x so tile pixel sizes are exact integers (no seam drift)
-  const stepAlign = Math.abs(scale - 1.25) < 1e-6 ? 4 : 1;
+  // Align step so tile pixel sizes are exact integers at 1.25x, 1.5x, 1.75x and 2.0x (no sub-pixel seams)
+  const stepAlign =
+    Math.abs(scale - 1.5) < 1e-6
+      ? 2
+      : Math.abs(scale - 1.75) < 1e-6
+        ? 4
+        : Math.abs(scale - 1.25) < 1e-6
+          ? 4
+          : 1;
   const tileWorldStep = Math.max(64, Math.floor(rawStep / stepAlign) * stepAlign);
 
   const cols = Math.ceil(MAP_WIDTH / tileWorldStep);

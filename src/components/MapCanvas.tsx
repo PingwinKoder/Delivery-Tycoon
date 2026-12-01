@@ -34,6 +34,7 @@ import {
   renderStreetNames,
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
+import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
 import {
   GAS_STATION_PRICE_PYLONS,
   type ParkedScooterRenderEntry,
@@ -932,7 +933,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       }
     };
 
-    // Pre-build 1.25x tiled static ground buffer & shared 2048x2048 building/fence Texture Atlas
+    // Pre-build high-resolution tiled static ground buffer, shared 2048x2048 Texture Atlas & static 3D tile buffer
     // (rebuilt strictly when road grid, footprint mode, warehouse tier, or parking spots change)
     const ensureStaticCaches = () => {
       const {
@@ -942,6 +943,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         parkingNavNetworks: curParkingNavNetworks,
         footprintOnly: isFootprintOnly,
       } = propsRef.current;
+
+      const isMobileOrTouch =
+        window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
+      const groundScale = isMobileOrTouch ? 1.5 : STATIC_GROUND_BUFFER_SCALE;
+      const atlasScale = isMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
+      const scene3DScale = isMobileOrTouch ? 1.5 : 2.0;
 
       const groundKey = `g0:f${isFootprintOnly ? 1 : 0}:w${curBaseDepot.warehouseTier}:p${curBaseDepot.parking.spots.length}`;
       if (texturesRef.current && groundBufferRef.current?.key !== groundKey) {
@@ -954,7 +961,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             parkingNavNetworks: curParkingNavNetworks,
             showGrid: false,
             footprintOnly: isFootprintOnly,
-            scale: STATIC_GROUND_BUFFER_SCALE,
+            scale: groundScale,
             tilePixelSize: STATIC_GROUND_TILE_PIXEL_SIZE,
           },
           groundKey,
@@ -977,7 +984,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           sceneSpriteAtlasRef.current = buildSceneSpriteAtlas(
             curBuildings,
             spriteKey,
-            undefined,
+            atlasScale,
             sceneSpriteAtlasRef.current
           );
         }
@@ -993,9 +1000,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           staticScene3DBufferRef.current = null;
         }
       } else if (staticScene3DBufferRef.current?.key !== spriteKey) {
-        const isMobileOrTouch =
-          window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-        const scene3DScale = isMobileOrTouch ? 1.0 : STATIC_GROUND_BUFFER_SCALE;
         staticScene3DBufferRef.current = buildStaticScene3DBuffer(
           curBuildings,
           sceneSpriteAtlasRef.current,
