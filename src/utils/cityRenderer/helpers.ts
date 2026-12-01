@@ -11,8 +11,8 @@ export const GROUND_PALETTE = {
   sidewalkFill: '#dfd9ce',
   sidewalkHighlight: '#efeae0',
   sidewalkJoint: 'rgba(38, 43, 51, 0.25)',
-  concreteBase: '#d6d1c6',
-  concreteJoint: 'rgba(38, 43, 51, 0.21)',
+  concreteBase: '#d3cec3',
+  concreteJoint: 'rgba(38, 43, 51, 0.08)',
   asphaltBase: '#424852',
   asphaltCurbShadow: '#2c323c',
   markingWhite: '#f8fafc',
@@ -187,7 +187,7 @@ export function createGrassPatternCanvas(size: number, seed: number): HTMLCanvas
 export function createProceduralTextures(ctx: CanvasRenderingContext2D): ProceduralTextures {
   const grassCanvas = createGrassPatternCanvas(256, 104729);
   const asphaltCanvas = createNoisePatternCanvas(128, [66, 72, 82], 3.6, 2.4, 224737, 0.08);
-  const concreteCanvas = createNoisePatternCanvas(128, [214, 209, 198], 2.2, 2.8, 350377, 0.04);
+  const concreteCanvas = createNoisePatternCanvas(128, [211, 206, 195], 2.2, 2.8, 350377, 0.04);
 
   return {
     grassPattern: ctx.createPattern(grassCanvas, 'repeat'),

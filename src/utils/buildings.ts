@@ -6320,13 +6320,57 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const minSide = Math.min(lw, lh);
 
       const candidates: Array<{ u: number; v: number }> = [];
-      if (isDense) {
-        const outU = (opts.outerSignU ?? -1) < 0 ? inU0 : inU1;
-        const innU = (opts.outerSignU ?? -1) < 0 ? inU1 : inU0;
-        const outV = (opts.outerSignV ?? -1) < 0 ? inV0 : inV1;
-        const innV = (opts.outerSignV ?? -1) < 0 ? inV1 : inV0;
-        const lerpCoord = (a: number, b: number, t: number) => round1(a + (b - a) * t);
+      const outU = (opts.outerSignU ?? -1) < 0 ? inU0 : inU1;
+      const innU = (opts.outerSignU ?? -1) < 0 ? inU1 : inU0;
+      const outV = (opts.outerSignV ?? -1) < 0 ? inV0 : inV1;
+      const innV = (opts.outerSignV ?? -1) < 0 ? inV1 : inV0;
+      const lerpCoord = (a: number, b: number, t: number) => round1(a + (b - a) * t);
 
+      if (maxSide >= 75 && minSide >= 65) {
+        // Very large lawn quadrant: symmetrical 3x3 grid (up to 8–9 trees after central circle clip)
+        const fracs = [0.14, 0.5, 0.86];
+        for (const fu of fracs) {
+          for (const fv of fracs) {
+            candidates.push({
+              u: round1(inU0 + inW * fu),
+              v: round1(inV0 + inH * fv),
+            });
+          }
+        }
+      } else if (maxSide >= 58 && minSide >= 48) {
+        // Large lawn quadrant: symmetrical 3x2 or 2x3 grid depending on longer axis (up to 5–6 trees)
+        const fracsLong = [0.15, 0.5, 0.85];
+        const fracsShort = [0.22, 0.78];
+        const uFracs = lw >= lh ? fracsLong : fracsShort;
+        const vFracs = lw >= lh ? fracsShort : fracsLong;
+        for (const fu of uFracs) {
+          for (const fv of vFracs) {
+            candidates.push({
+              u: round1(inU0 + inW * fu),
+              v: round1(inV0 + inH * fv),
+            });
+          }
+        }
+      } else if (maxSide >= 45 && minSide >= 34) {
+        // Medium-large lawn quadrant: 2x2 corners ([0.18, 0.82]) + 5th tree in outer zone so 4 remain after circle clip
+        const f0 = 0.18;
+        const f1 = 0.82;
+        candidates.push(
+          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f0) },
+          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f0) },
+          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f1) },
+          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f1) }
+        );
+        let fifthPt = { u: lerpCoord(outU, innU, 0.44), v: lerpCoord(outV, innV, 0.44) };
+        if (
+          opts.excludeCircle &&
+          Math.hypot(fifthPt.u - opts.excludeCircle.u, fifthPt.v - opts.excludeCircle.v) <
+            opts.excludeCircle.r
+        ) {
+          fifthPt = { u: lerpCoord(outU, innU, 0.34), v: lerpCoord(outV, innV, 0.34) };
+        }
+        candidates.push(fifthPt);
+      } else if (isDense) {
         if (maxSide >= 28 && minSide >= 22) {
           // Dense symmetrical mini-park quadrant: 3–4 trees hugging the outer edges & mid-lawn around the central circle
           candidates.push(
@@ -6355,16 +6399,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         } else {
           candidates.push({ u: round1((inU0 + inU1) * 0.5), v: round1((inV0 + inV1) * 0.5) });
         }
-      } else if (maxSide >= 45 && minSide >= 34) {
-        // Large lawn quadrant: 4 symmetrical corners (3–4 trees if central circle clips inner corner)
-        const f0 = 0.2;
-        const f1 = 0.8;
-        candidates.push(
-          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f0) },
-          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f0) },
-          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f1) },
-          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f1) }
-        );
       } else if (maxSide >= 45) {
         // Elongated lawn strip: 3 evenly spaced symmetrical trees along centerline
         const fracs = [0.16, 0.5, 0.84];
@@ -6400,8 +6434,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
 
       const isLargeTree = opts.treeSize === 'large';
-      const minSpatialDist = isDense ? 8.2 : 10.5;
-      const localPad = isDense ? 1.7 : 2.2;
+      const minSpatialDist = isDense ? 8.2 : 9.0;
+      const localPad = isDense ? 1.7 : 1.8;
       for (let ci = 0; ci < candidates.length; ci++) {
         const pt = candidates[ci];
         if (

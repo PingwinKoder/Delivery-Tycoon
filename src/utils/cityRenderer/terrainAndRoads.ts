@@ -248,30 +248,22 @@ export function drawConcretePlot(
   const w = plot.uMax - plot.uMin;
   const h = plot.vMax - plot.vMin;
 
-  // Flush warm architectural concrete slab spanning all the way to the sidewalk edge
+  // Smooth warm urban architectural concrete slab spanning all the way to the sidewalk edge
   ctx.fillStyle = concreteFill;
   ctx.fillRect(plot.uMin, plot.vMin, w, h);
 
-  // Crisp architectural expansion joint grid across the paved quarter
   ctx.save();
-  ctx.strokeStyle = GROUND_PALETTE.concreteJoint;
-  ctx.lineWidth = 1.0;
-  ctx.beginPath();
-  const step = 48;
-  for (let u = plot.uMin + step; u < plot.uMax - 8; u += step) {
-    ctx.moveTo(u, plot.vMin);
-    ctx.lineTo(u, plot.vMax);
+  // Soft inner curb shadow along the outer edges of the quarter
+  if (w > 8 && h > 8) {
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.08)';
+    ctx.lineWidth = 3.5;
+    ctx.strokeRect(plot.uMin + 2.25, plot.vMin + 2.25, w - 4.5, h - 4.5);
   }
-  for (let v = plot.vMin + step; v < plot.vMax - 8; v += step) {
-    ctx.moveTo(plot.uMin, v);
-    ctx.lineTo(plot.uMax, v);
-  }
-  ctx.stroke();
 
   // Subtle light pavement highlight seam just inside the boundary
-  ctx.strokeStyle = 'rgba(255, 252, 245, 0.5)';
+  ctx.strokeStyle = 'rgba(255, 252, 245, 0.42)';
   ctx.lineWidth = 1.1;
-  ctx.strokeRect(plot.uMin + 1.8, plot.vMin + 1.8, w - 3.6, h - 3.6);
+  ctx.strokeRect(plot.uMin + 1.6, plot.vMin + 1.6, w - 3.2, h - 3.2);
 
   // Sharp dark ink contour framing the concrete plot / BAZA yard
   ctx.strokeStyle = GROUND_PALETTE.inkOutline;
