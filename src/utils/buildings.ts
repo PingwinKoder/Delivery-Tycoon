@@ -5193,7 +5193,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
-  // 6. Trees & occasional pocket benches on open unfenced green patches inside residential house quarters
+  // 6. Trees on open unfenced green patches inside residential house quarters (no benches near houses/garages)
   let resSeed = 918273;
   const nextResRand = () => {
     resSeed = (resSeed * 1664525 + 1013904223) >>> 0;
@@ -5241,7 +5241,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const minSpacing = isInnerHouseQuarter ? 20 : 14;
     const skipThreshold = isInnerHouseQuarter ? 0.63 : 0.3;
 
-    let benchesInQuarter = 0;
     for (let u = q.uMin + 6; u <= q.uMax - 6; u += 14) {
       for (let v = q.vMin + 6; v <= q.vMax - 6; v += 14) {
         const ju = u + (nextResRand() - 0.5) * 6;
@@ -5260,21 +5259,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
         const roll = nextResRand();
         if (roll < skipThreshold) continue;
-
-        // Place pocket benches on green clearings (up to 4 per house quarter, pad = 3.5 from buildings & fences)
-        if (
-          benchesInQuarter < 4 &&
-          roll > 0.8 &&
-          !raw.some((b) => rectsOverlap(b, probeBox, 3.5)) &&
-          !houseYards.some((hy) => rectsOverlap(hy, probeBox, 3.5))
-        ) {
-          const axis = nextResRand() < 0.5 ? 'u' : 'v';
-          const facing: 1 | -1 = nextResRand() < 0.5 ? 1 : -1;
-          recordSpatialProp(ju, jv);
-          urbanProps.push(makeBenchProp(ju, jv, axis, facing));
-          benchesInQuarter += 1;
-          continue;
-        }
 
         const isConifer = nextResRand() < 0.28;
         const crownRadius = isConifer ? 7.5 + nextResRand() * 2.2 : 8.2 + nextResRand() * 2.8;
@@ -6251,17 +6235,12 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     }
   }
 
-  // 12. 3D props for all urban block-quarter plazas:
-  //     - 'promenade': 6–8 trees, 4–6 benches, 3–4 lamps, 1–2 city bike racks
-  //     - 'clinic_gym': 4–5 outdoor gym stations, 6–8 trees, 4–6 benches, 2–3 lamps
-  //     - 'block_square': wooden pergola or 1–2 bike racks, 6–10 trees, 4–6 benches, 2–4 lamps
-  //     - 'green_island': optional glass-and-steel bus shelter along main avenues, 2–4 trees, 1–2 benches, 1–2 lamps
-  let plazaPropSeed = 918273;
-  const nextPlazaRand = () => {
-    plazaPropSeed = (plazaPropSeed * 1664525 + 1013904223) >>> 0;
-    return plazaPropSeed / 4294967296;
-  };
-
+  // 12. 3D props for all urban block-quarter plazas (no benches on urban plazas/squares/islands;
+  //     trees placed symmetrically inside each individual green lawn quadrant/strip):
+  //     - 'promenade': symmetrical trees on flanking green strips, 3–4 lamps, 1–2 city bike racks
+  //     - 'clinic_gym': 4–5 outdoor gym stations, symmetrical trees in each lawn quadrant, 2–3 lamps
+  //     - 'block_square': wooden pergola or 1–2 bike racks, symmetrical trees in all 4 lawn quadrants, 2–4 lamps
+  //     - 'green_island': optional glass-and-steel bus shelter along main avenues, symmetrical trees, 1–2 lamps
   const makeBikeRackProp = (u: number, v: number, axis: 'u' | 'v'): UrbanProp3D => {
     const halfU = axis === 'u' ? 7.0 : 3.5;
     const halfV = axis === 'u' ? 3.5 : 7.0;
@@ -6309,7 +6288,110 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (!isBuildingVisibleInMap(box.uMin, box.uMax, box.vMin, box.vMax, visH)) return false;
       if (placedBoxes.some((pb) => rectsOverlap(pb, box, localPad))) return false;
       if (raw.some((b) => rectsOverlap(b, box, 3.0))) return false;
+      if (parcelLockerSlots.some((s) => rectsOverlap(s, box, 4.0))) return false;
       return true;
+    };
+
+    const placeSymmetricalTreesInLawnRect = (
+      lawn: { uMin: number; uMax: number; vMin: number; vMax: number },
+      opts: {
+        quadrantIndex: number;
+        outerSignU?: -1 | 1;
+        outerSignV?: -1 | 1;
+        excludeBox?: { uMin: number; uMax: number; vMin: number; vMax: number };
+        excludeCircle?: { u: number; v: number; r: number };
+        treeSize?: 'normal' | 'large';
+      }
+    ) => {
+      const lw = lawn.uMax - lawn.uMin;
+      const lh = lawn.vMax - lawn.vMin;
+      const margin = 4.5;
+      if (lw < margin * 2 + 2 || lh < margin * 2 + 2) return;
+
+      const inU0 = lawn.uMin + margin;
+      const inU1 = lawn.uMax - margin;
+      const inV0 = lawn.vMin + margin;
+      const inV1 = lawn.vMax - margin;
+      const inW = inU1 - inU0;
+      const inH = inV1 - inV0;
+      const maxSide = Math.max(lw, lh);
+      const minSide = Math.min(lw, lh);
+
+      const candidates: Array<{ u: number; v: number }> = [];
+      if (maxSide >= 45 && minSide >= 34) {
+        // Large lawn quadrant: 4 symmetrical corners (3–4 trees if central circle clips inner corner)
+        const f0 = 0.2;
+        const f1 = 0.8;
+        candidates.push(
+          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f0) },
+          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f0) },
+          { u: round1(inU0 + inW * f0), v: round1(inV0 + inH * f1) },
+          { u: round1(inU0 + inW * f1), v: round1(inV0 + inH * f1) }
+        );
+      } else if (maxSide >= 45) {
+        // Elongated lawn strip: 3 evenly spaced symmetrical trees along centerline
+        const fracs = [0.16, 0.5, 0.84];
+        for (const f of fracs) {
+          candidates.push(
+            lw >= lh
+              ? { u: round1(inU0 + inW * f), v: round1((inV0 + inV1) * 0.5) }
+              : { u: round1((inU0 + inU1) * 0.5), v: round1(inV0 + inH * f) }
+          );
+        }
+      } else if (maxSide >= 30 && minSide >= 22) {
+        // Medium lawn quadrant (30–44u): 2 symmetrical trees along the longer axis
+        const fracs = [0.26, 0.74];
+        for (const f of fracs) {
+          candidates.push(
+            lw >= lh
+              ? { u: round1(inU0 + inW * f), v: round1((inV0 + inV1) * 0.5) }
+              : { u: round1((inU0 + inU1) * 0.5), v: round1(inV0 + inH * f) }
+          );
+        }
+      } else {
+        // Compact lawn quadrant (22–29u): 1 centered tree (nudged outward if central circle reaches center)
+        let cu = round1((inU0 + inU1) * 0.5);
+        let cv = round1((inV0 + inV1) * 0.5);
+        if (
+          opts.excludeCircle &&
+          Math.hypot(cu - opts.excludeCircle.u, cv - opts.excludeCircle.v) < opts.excludeCircle.r
+        ) {
+          cu = round1(cu + (opts.outerSignU ?? 0) * Math.min(inW * 0.32, 4.5));
+          cv = round1(cv + (opts.outerSignV ?? 0) * Math.min(inH * 0.32, 4.5));
+        }
+        candidates.push({ u: cu, v: cv });
+      }
+
+      const isLargeTree = opts.treeSize === 'large';
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const pt = candidates[ci];
+        if (
+          opts.excludeCircle &&
+          Math.hypot(pt.u - opts.excludeCircle.u, pt.v - opts.excludeCircle.v) < opts.excludeCircle.r
+        ) {
+          continue;
+        }
+        const tBox = { uMin: pt.u - 3.0, uMax: pt.u + 3.0, vMin: pt.v - 3.0, vMax: pt.v + 3.0 };
+        if (opts.excludeBox && rectsOverlap(opts.excludeBox, tBox, 3.2)) continue;
+        if (!canPlaceLocal(tBox, 34, 2.2)) continue;
+        if (hasNearbySpatialProp(pt.u, pt.v, 10.5)) continue;
+
+        placedBoxes.push(tBox);
+        recordSpatialProp(pt.u, pt.v);
+        const isConifer = (ci + opts.quadrantIndex) % 3 === 0;
+        const crown = isLargeTree ? (isConifer ? 8 : 9) : isConifer ? 7 : 8;
+        const height = isLargeTree ? (isConifer ? 32 : 29) : isConifer ? 30 : 27;
+        urbanProps.push(
+          makeTreeProp(
+            pt.u,
+            pt.v,
+            isConifer ? 'conifer' : 'deciduous',
+            crown,
+            height,
+            (ci + opts.quadrantIndex + upIdx) % 4
+          )
+        );
+      }
     };
 
     if (up.kind === 'promenade') {
@@ -6345,53 +6427,30 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         lampsPlaced++;
       }
 
-      // 4–6 benches facing the cobblestone promenade
-      const insetPerp = Math.min(11, Math.max(4.5, Math.min(pw, ph) * 0.22));
-      const benchFracs = [0.2, 0.5, 0.8];
-      let benchesPlaced = 0;
-      for (const frac of benchFracs) {
-        const pair: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = alongU
-          ? [
-              { u: round1(up.uMin + pw * frac), v: round1(up.vMin + insetPerp), axis: 'u', facing: 1 },
-              { u: round1(up.uMin + pw * frac), v: round1(up.vMax - insetPerp), axis: 'u', facing: -1 },
-            ]
-          : [
-              { u: round1(up.uMin + insetPerp), v: round1(up.vMin + ph * frac), axis: 'v', facing: 1 },
-              { u: round1(up.uMax - insetPerp), v: round1(up.vMin + ph * frac), axis: 'v', facing: -1 },
-            ];
-        for (const bc of pair) {
-          if (benchesPlaced >= 6) break;
-          const bBox = { uMin: bc.u - 3.8, uMax: bc.u + 3.8, vMin: bc.v - 3.8, vMax: bc.v + 3.8 };
-          if (!canPlaceLocal(bBox, 12, 2.5)) continue;
-          placedBoxes.push(bBox);
-          urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
-          benchesPlaced++;
-        }
-      }
-
-      // 6–8 trees along the flanking green strips of the promenade
-      const treeStripInset = Math.min(7.5, Math.min(pw, ph) * 0.14);
-      const treeFracs = [0.12, 0.36, 0.64, 0.88];
-      let treesPlaced = 0;
-      for (let ti = 0; ti < treeFracs.length && treesPlaced < 8; ti++) {
+      // Symmetrical trees along both flanking green strips of the promenade (3–4 per side, mirrored)
+      const stripInset = Math.min(14, Math.min(pw, ph) * 0.22);
+      const treeCenterInset = Math.max(4.5, stripInset * 0.5);
+      const longSpan = Math.max(pw, ph);
+      const treeFracs = longSpan >= 92 ? [0.14, 0.38, 0.62, 0.86] : [0.18, 0.5, 0.82];
+      for (let ti = 0; ti < treeFracs.length; ti++) {
         const frac = treeFracs[ti];
-        const pts = alongU
+        const pair = alongU
           ? [
-              { u: round1(up.uMin + pw * frac), v: round1(up.vMin + treeStripInset) },
-              { u: round1(up.uMin + pw * frac), v: round1(up.vMax - treeStripInset) },
+              { u: round1(up.uMin + pw * frac), v: round1(up.vMin + treeCenterInset) },
+              { u: round1(up.uMin + pw * frac), v: round1(up.vMax - treeCenterInset) },
             ]
           : [
-              { u: round1(up.uMin + treeStripInset), v: round1(up.vMin + ph * frac) },
-              { u: round1(up.uMax - treeStripInset), v: round1(up.vMin + ph * frac) },
+              { u: round1(up.uMin + treeCenterInset), v: round1(up.vMin + ph * frac) },
+              { u: round1(up.uMax - treeCenterInset), v: round1(up.vMin + ph * frac) },
             ];
-        for (const pt of pts) {
-          if (treesPlaced >= 8) break;
-          const tBox = { uMin: pt.u - 3.2, uMax: pt.u + 3.2, vMin: pt.v - 3.2, vMax: pt.v + 3.2 };
-          if (!canPlaceLocal(tBox, 32, 2.8)) continue;
-          if (hasNearbySpatialProp(pt.u, pt.v, 11.5)) continue;
+        for (let sideIdx = 0; sideIdx < pair.length; sideIdx++) {
+          const pt = pair[sideIdx];
+          const tBox = { uMin: pt.u - 3.0, uMax: pt.u + 3.0, vMin: pt.v - 3.0, vMax: pt.v + 3.0 };
+          if (!canPlaceLocal(tBox, 32, 2.4)) continue;
+          if (hasNearbySpatialProp(pt.u, pt.v, 10.5)) continue;
           placedBoxes.push(tBox);
           recordSpatialProp(pt.u, pt.v);
-          const isConifer = treesPlaced % 4 === 2;
+          const isConifer = ti % 3 === 1;
           urbanProps.push(
             makeTreeProp(
               pt.u,
@@ -6399,10 +6458,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
               isConifer ? 'conifer' : 'deciduous',
               isConifer ? 7 : 8,
               isConifer ? 30 : 27,
-              (treesPlaced + upIdx) % 4
+              (ti + sideIdx + upIdx) % 4
             )
           );
-          treesPlaced++;
         }
       }
     } else if (up.kind === 'clinic_gym') {
@@ -6471,52 +6529,27 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         gymLampsPlaced++;
       }
 
-      // 4–6 benches around the outdoor gym & walkways
-      const gymBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
-        { u: round1(midU - 12), v: round1(gymArea.vMin - 4.2), axis: 'u', facing: 1 },
-        { u: round1(midU + 12), v: round1(gymArea.vMin - 4.2), axis: 'u', facing: 1 },
-        { u: round1(midU - 12), v: round1(gymArea.vMax + 4.2), axis: 'u', facing: -1 },
-        { u: round1(midU + 12), v: round1(gymArea.vMax + 4.2), axis: 'u', facing: -1 },
-        { u: round1(gymArea.uMin - 4.2), v: midV, axis: 'v', facing: 1 },
-        { u: round1(gymArea.uMax + 4.2), v: midV, axis: 'v', facing: -1 },
+      // Symmetrical trees inside each of the 4 green lawn quadrants around the crossing walkways & gym pad
+      const hw = 4.25;
+      const gymQuadrants: Array<{
+        rect: { uMin: number; uMax: number; vMin: number; vMax: number };
+        signU: -1 | 1;
+        signV: -1 | 1;
+      }> = [
+        { rect: { uMin: up.uMin, uMax: midU - hw, vMin: up.vMin, vMax: midV - hw }, signU: -1, signV: -1 },
+        { rect: { uMin: midU + hw, uMax: up.uMax, vMin: up.vMin, vMax: midV - hw }, signU: 1, signV: -1 },
+        { rect: { uMin: up.uMin, uMax: midU - hw, vMin: midV + hw, vMax: up.vMax }, signU: -1, signV: 1 },
+        { rect: { uMin: midU + hw, uMax: up.uMax, vMin: midV + hw, vMax: up.vMax }, signU: 1, signV: 1 },
       ];
-      let gymBenchesPlaced = 0;
-      for (const bc of gymBenches) {
-        if (gymBenchesPlaced >= 6) break;
-        const bBox = { uMin: bc.u - 3.6, uMax: bc.u + 3.6, vMin: bc.v - 3.6, vMax: bc.v + 3.6 };
-        if (!canPlaceLocal(bBox, 12, 2.0)) continue;
-        if (rectsOverlap(gymArea, bBox, 1.5)) continue;
-        placedBoxes.push(bBox);
-        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
-        gymBenchesPlaced++;
-      }
-
-      // 6–8 trees across the surrounding green lawn quadrants
-      let gymTrees = 0;
-      for (let tu = up.uMin + 6; tu <= up.uMax - 6 && gymTrees < 8; tu += 16) {
-        for (let tv = up.vMin + 6; tv <= up.vMax - 6 && gymTrees < 8; tv += 16) {
-          const ju = round1(tu + (nextPlazaRand() - 0.5) * 4);
-          const jv = round1(tv + (nextPlazaRand() - 0.5) * 4);
-          if (Math.abs(ju - midU) < 6.5 || Math.abs(jv - midV) < 6.5) continue;
-          const tBox = { uMin: ju - 3.2, uMax: ju + 3.2, vMin: jv - 3.2, vMax: jv + 3.2 };
-          if (rectsOverlap(gymArea, tBox, 3.5)) continue;
-          if (!canPlaceLocal(tBox, 34, 2.8)) continue;
-          if (hasNearbySpatialProp(ju, jv, 12.5)) continue;
-          placedBoxes.push(tBox);
-          recordSpatialProp(ju, jv);
-          const isConifer = gymTrees % 3 === 1;
-          urbanProps.push(
-            makeTreeProp(
-              ju,
-              jv,
-              isConifer ? 'conifer' : 'deciduous',
-              isConifer ? 7 : 8,
-              isConifer ? 30 : 27,
-              gymTrees % 4
-            )
-          );
-          gymTrees++;
-        }
+      for (let qi = 0; qi < gymQuadrants.length; qi++) {
+        const qd = gymQuadrants[qi];
+        placeSymmetricalTreesInLawnRect(qd.rect, {
+          quadrantIndex: qi,
+          outerSignU: qd.signU,
+          outerSignV: qd.signV,
+          excludeBox: gymArea,
+          treeSize: 'normal',
+        });
       }
     } else if (up.kind === 'block_square') {
       const centerR = Math.min(pw, ph) * 0.2;
@@ -6583,57 +6616,38 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         sqLampsPlaced++;
       }
 
-      // 4–6 park benches framing the crossing stone walkways
-      const bOff = Math.max(15, Math.min(28, centerR + 8));
-      const sqBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
-        { u: round1(midU - bOff), v: round1(midV - 7.5), axis: 'u', facing: 1 },
-        { u: round1(midU + bOff), v: round1(midV - 7.5), axis: 'u', facing: 1 },
-        { u: round1(midU - bOff), v: round1(midV + 7.5), axis: 'u', facing: -1 },
-        { u: round1(midU + bOff), v: round1(midV + 7.5), axis: 'u', facing: -1 },
-        { u: round1(midU - 7.5), v: round1(midV - bOff), axis: 'v', facing: 1 },
-        { u: round1(midU + 7.5), v: round1(midV + bOff), axis: 'v', facing: -1 },
+      // Symmetrical trees inside EACH of the 4 green lawn quadrants separately
+      // (pathW = 10 -> half-width 5u, central stone circle radius = centerR)
+      const hw = 5.0;
+      const sqQuadrants: Array<{
+        rect: { uMin: number; uMax: number; vMin: number; vMax: number };
+        signU: -1 | 1;
+        signV: -1 | 1;
+      }> = [
+        { rect: { uMin: up.uMin, uMax: midU - hw, vMin: up.vMin, vMax: midV - hw }, signU: -1, signV: -1 },
+        { rect: { uMin: midU + hw, uMax: up.uMax, vMin: up.vMin, vMax: midV - hw }, signU: 1, signV: -1 },
+        { rect: { uMin: up.uMin, uMax: midU - hw, vMin: midV + hw, vMax: up.vMax }, signU: -1, signV: 1 },
+        { rect: { uMin: midU + hw, uMax: up.uMax, vMin: midV + hw, vMax: up.vMax }, signU: 1, signV: 1 },
       ];
-      let sqBenchesPlaced = 0;
-      for (const bc of sqBenches) {
-        if (sqBenchesPlaced >= 6) break;
-        const bBox = { uMin: bc.u - 3.6, uMax: bc.u + 3.6, vMin: bc.v - 3.6, vMax: bc.v + 3.6 };
-        if (!canPlaceLocal(bBox, 12, 2.2)) continue;
-        placedBoxes.push(bBox);
-        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
-        sqBenchesPlaced++;
-      }
-
-      // 6–10 trees across all 4 green lawn quadrants of the neighborhood square
-      let sqTrees = 0;
-      const maxTrees = pw * ph >= 9500 ? 10 : 8;
-      const step = pw * ph >= 9500 ? 18 : 15;
-      for (let tu = up.uMin + 7; tu <= up.uMax - 7 && sqTrees < maxTrees; tu += step) {
-        for (let tv = up.vMin + 7; tv <= up.vMax - 7 && sqTrees < maxTrees; tv += step) {
-          const ju = round1(tu + (nextPlazaRand() - 0.5) * 4.5);
-          const jv = round1(tv + (nextPlazaRand() - 0.5) * 4.5);
-          if (Math.abs(ju - midU) < 8.5 || Math.abs(jv - midV) < 8.5) continue;
-          if (Math.hypot(ju - midU, jv - midV) < centerR + 5.5) continue;
-          const tBox = { uMin: ju - 3.2, uMax: ju + 3.2, vMin: jv - 3.2, vMax: jv + 3.2 };
-          if (!canPlaceLocal(tBox, 34, 2.8)) continue;
-          if (hasNearbySpatialProp(ju, jv, 13.0)) continue;
-          placedBoxes.push(tBox);
-          recordSpatialProp(ju, jv);
-          const isConifer = sqTrees % 3 === 0;
-          urbanProps.push(
-            makeTreeProp(
-              ju,
-              jv,
-              isConifer ? 'conifer' : 'deciduous',
-              isConifer ? 8 : 9,
-              isConifer ? 32 : 29,
-              (sqTrees + upIdx) % 4
-            )
-          );
-          sqTrees++;
-        }
+      for (let qi = 0; qi < sqQuadrants.length; qi++) {
+        const qd = sqQuadrants[qi];
+        placeSymmetricalTreesInLawnRect(qd.rect, {
+          quadrantIndex: qi,
+          outerSignU: qd.signU,
+          outerSignV: qd.signV,
+          excludeCircle: { u: midU, v: midV, r: centerR + 4.8 },
+          treeSize: 'large',
+        });
       }
     } else {
       // 'green_island': medium urban greenery island + optional glass-and-steel bus shelter along main avenues
+      const turfLawn = {
+        uMin: round1(up.uMin + 2.4),
+        uMax: round1(up.uMax - 2.4),
+        vMin: round1(up.vMin + 2.4),
+        vMax: round1(up.vMax - 2.4),
+      };
+
       if (up.busShelterSide) {
         const side = up.busShelterSide;
         const axis: 'u' | 'v' = side === 'vMin' || side === 'vMax' ? 'u' : 'v';
@@ -6678,6 +6692,11 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             minY: c.y - 24,
             maxY: c.y + 14,
           });
+          // Trim turf lawn rect past the shelter so remaining trees sit symmetrically on the open turf
+          if (side === 'uMin') turfLawn.uMin = Math.max(turfLawn.uMin, round1(shBox.uMax + 2.5));
+          else if (side === 'uMax') turfLawn.uMax = Math.min(turfLawn.uMax, round1(shBox.uMin - 2.5));
+          else if (side === 'vMin') turfLawn.vMin = Math.max(turfLawn.vMin, round1(shBox.vMax + 2.5));
+          else turfLawn.vMax = Math.min(turfLawn.vMax, round1(shBox.vMin - 2.5));
         }
       }
 
@@ -6696,49 +6715,11 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         islLampsPlaced++;
       }
 
-      // 1–2 benches
-      const islBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
-        { u: midU, v: round1(up.vMin + 5.5), axis: 'u', facing: 1 },
-        { u: midU, v: round1(up.vMax - 5.5), axis: 'u', facing: -1 },
-      ];
-      let islBenchesPlaced = 0;
-      for (const bc of islBenches) {
-        if (islBenchesPlaced >= 2) break;
-        const bBox = { uMin: bc.u - 3.6, uMax: bc.u + 3.6, vMin: bc.v - 3.6, vMax: bc.v + 3.6 };
-        if (!canPlaceLocal(bBox, 12, 2.5)) continue;
-        placedBoxes.push(bBox);
-        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
-        islBenchesPlaced++;
-      }
-
-      // 2–4 decorative trees neatly spaced on the green island
-      const treeSpots = [
-        { u: round1(up.uMin + pw * 0.28), v: round1(up.vMin + ph * 0.3) },
-        { u: round1(up.uMin + pw * 0.72), v: round1(up.vMin + ph * 0.7) },
-        { u: round1(up.uMin + pw * 0.72), v: round1(up.vMin + ph * 0.3) },
-        { u: round1(up.uMin + pw * 0.28), v: round1(up.vMin + ph * 0.7) },
-      ];
-      let islTrees = 0;
-      for (let ti = 0; ti < treeSpots.length && islTrees < 4; ti++) {
-        const pt = treeSpots[ti];
-        const tBox = { uMin: pt.u - 3.2, uMax: pt.u + 3.2, vMin: pt.v - 3.2, vMax: pt.v + 3.2 };
-        if (!canPlaceLocal(tBox, 32, 2.6)) continue;
-        if (hasNearbySpatialProp(pt.u, pt.v, 11.5)) continue;
-        placedBoxes.push(tBox);
-        recordSpatialProp(pt.u, pt.v);
-        const isConifer = (ti + upIdx) % 3 === 0;
-        urbanProps.push(
-          makeTreeProp(
-            pt.u,
-            pt.v,
-            isConifer ? 'conifer' : 'deciduous',
-            isConifer ? 7 : 8,
-            isConifer ? 30 : 27,
-            (ti + upIdx) % 4
-          )
-        );
-        islTrees++;
-      }
+      // Symmetrical trees inside the green island turf
+      placeSymmetricalTreesInLawnRect(turfLawn, {
+        quadrantIndex: upIdx % 4,
+        treeSize: 'normal',
+      });
     }
   }
 
