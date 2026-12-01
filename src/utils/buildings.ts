@@ -275,18 +275,79 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     { roof: '#0f766e', leftWall: '#115e59', rightWall: '#134e4a' },
   ]),
   sklep: buildPalettes('sklep', [
-    { roof: '#6b8cae', leftWall: '#52708f', rightWall: '#3b536c' },
-    { roof: '#5f84a6', leftWall: '#476887', rightWall: '#334d66' },
+    // 0: Fresh Eco-Market (emerald green + crisp light facade)
+    {
+      roof: '#475569',
+      leftWall: '#f1f5f0',
+      rightWall: '#d6dfd4',
+      footprintFill: 'rgba(22, 163, 74, 0.34)',
+      footprintStroke: '#15803d',
+      accent: '#22c55e',
+    },
+    // 1: Warm Navy & Amber Hypermarket
+    {
+      roof: '#3f4a59',
+      leftWall: '#edf2f7',
+      rightWall: '#cfd9e6',
+      footprintFill: 'rgba(30, 64, 175, 0.34)',
+      footprintStroke: '#1d4ed8',
+      accent: '#f59e0b',
+    },
+    // 2: Classic Red & Cream Market
+    {
+      roof: '#4b5563',
+      leftWall: '#faf3e8',
+      rightWall: '#e2d6c3',
+      footprintFill: 'rgba(220, 38, 38, 0.34)',
+      footprintStroke: '#b91c1c',
+      accent: '#ef4444',
+    },
+    // 3: Modern Graphite & Turquoise/Lime Market
+    {
+      roof: '#334155',
+      leftWall: '#e2e8f0',
+      rightWall: '#c2ccd8',
+      footprintFill: 'rgba(13, 148, 136, 0.36)',
+      footprintStroke: '#0f766e',
+      accent: '#14b8a6',
+    },
   ]),
   kiosk: buildPalettes('kiosk', [
-    { roof: '#6cd9c6', leftWall: '#4bbca8', rightWall: '#338f80' },
+    // 0: Press / Newsstand kiosk (emerald green + mint-cream)
     {
-      roof: '#7fd0f2',
-      leftWall: '#58aed4',
-      rightWall: '#3b82a3',
-      footprintFill: 'rgba(14, 165, 233, 0.40)',
-      footprintStroke: '#0284c7',
-      accent: '#7dd3fc',
+      roof: '#0f766e',
+      leftWall: '#ecfdf5',
+      rightWall: '#cceee0',
+      footprintFill: 'rgba(16, 185, 129, 0.38)',
+      footprintStroke: '#047857',
+      accent: '#10b981',
+    },
+    // 1: Florist kiosk (magenta-rose + pastel blush)
+    {
+      roof: '#831843',
+      leftWall: '#fdf2f8',
+      rightWall: '#f2d3e3',
+      footprintFill: 'rgba(219, 39, 119, 0.38)',
+      footprintStroke: '#be185d',
+      accent: '#ec4899',
+    },
+    // 2: Small bakery / ice-cream kiosk (warm amber + vanilla)
+    {
+      roof: '#92400e',
+      leftWall: '#fef9eb',
+      rightWall: '#f0e2be',
+      footprintFill: 'rgba(217, 119, 6, 0.38)',
+      footprintStroke: '#b45309',
+      accent: '#f59e0b',
+    },
+    // 3: Urban service kiosk (cobalt blue + cool light grey)
+    {
+      roof: '#1e3a8a',
+      leftWall: '#f1f5f9',
+      rightWall: '#d4deea',
+      footprintFill: 'rgba(37, 99, 235, 0.38)',
+      footprintStroke: '#1d4ed8',
+      accent: '#38bdf8',
     },
   ]),
   blok_wysoki: buildPalettes('blok_wysoki', [
@@ -2417,6 +2478,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           mV0 += deliveryReserve;
         }
 
+        const parkingStreetSide = marketOnHigh ? 'uMin' : 'uMax';
         placedMarket =
           tryPush({
             typ: 'sklep',
@@ -2426,7 +2488,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             uMax: mU1,
             vMin: mV0,
             vMax: mV1,
-            colorVariant: qIdx % 2,
+            colorVariant: qIdx % 4,
+            streetSide: parkingStreetSide,
           }) ??
           tryPush({
             typ: 'sklep',
@@ -2436,7 +2499,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             uMax: mU1,
             vMin: mV0 + 14,
             vMax: mV1 - 14,
-            colorVariant: qIdx % 2,
+            colorVariant: qIdx % 4,
+            streetSide: parkingStreetSide,
           });
 
         if (placedMarket) {
@@ -2464,6 +2528,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           mU1 -= deliveryReserve;
         }
 
+        const parkingStreetSide = marketOnHigh ? 'vMin' : 'vMax';
         placedMarket =
           tryPush({
             typ: 'sklep',
@@ -2473,7 +2538,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             uMax: mU1,
             vMin: mV0,
             vMax: mV1,
-            colorVariant: qIdx % 2,
+            colorVariant: qIdx % 4,
+            streetSide: parkingStreetSide,
           }) ??
           tryPush({
             typ: 'sklep',
@@ -2483,7 +2549,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             uMax: mU1 - 14,
             vMin: mV0,
             vMax: mV1,
-            colorVariant: qIdx % 2,
+            colorVariant: qIdx % 4,
+            streetSide: parkingStreetSide,
           });
 
         if (placedMarket) {
@@ -2506,7 +2573,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           uMax: mU1,
           vMin: mV0,
           vMax: mV1,
-          colorVariant: qIdx % 2,
+          colorVariant: qIdx % 4,
+          streetSide: 'uMax',
         });
         if (placedMarket) {
           queueParking(q, placedMarket.uMax + 14, bu1 - 4, bv0 + 4, bv1 - 4, 'market', 'v');
@@ -3092,7 +3160,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       uMax: spot.uMax,
       vMin: spot.vMin,
       vMax: spot.vMax,
-      colorVariant: idx % 2,
+      colorVariant: idx % 4,
     });
   });
 

@@ -1027,8 +1027,16 @@ function drawBuilding3DVector(
     drawClinic3DVector(ctx, b, p, invScale);
     return;
   }
-  if (b.typ === 'kiosk' && b.height >= 21) {
-    drawServicePavilion3DVector(ctx, b, p, invScale);
+  if (b.typ === 'sklep') {
+    drawMarket3DVector(ctx, b, p, invScale);
+    return;
+  }
+  if (b.typ === 'kiosk') {
+    if (b.height >= 21) {
+      drawServicePavilion3DVector(ctx, b, p, invScale);
+    } else {
+      drawSmallKiosk3DVector(ctx, b, p, invScale);
+    }
     return;
   }
 
@@ -3975,6 +3983,1756 @@ function drawServicePavilion3DVector(
   }
 }
 
+interface MarketChainTheme {
+  wallL: string;
+  wallR: string;
+  panelAltL: string;
+  panelAltR: string;
+  plinthL: string;
+  plinthR: string;
+  friezeL: string;
+  friezeR: string;
+  stripeL: string;
+  stripeR: string;
+  pillarL: string;
+  pillarR: string;
+  signBgL: string;
+  signBgR: string;
+  signAccent: string;
+  signSecondary: string;
+  cartHandle: string;
+  emblem: 'leaf' | 'star' | 'basket' | 'diamond';
+}
+
+const MARKET_CHAIN_THEMES: readonly MarketChainTheme[] = [
+  // 0: Fresh Eco-Market (emerald green + crisp light warm-white facade)
+  {
+    wallL: '#f3f7f2',
+    wallR: '#d7e2d5',
+    panelAltL: '#eaf1e8',
+    panelAltR: '#cdd9cb',
+    plinthL: '#64748b',
+    plinthR: '#475569',
+    friezeL: '#16a34a',
+    friezeR: '#15803d',
+    stripeL: '#a3e635',
+    stripeR: '#84cc16',
+    pillarL: '#475569',
+    pillarR: '#334155',
+    signBgL: '#ffffff',
+    signBgR: '#e2e8f0',
+    signAccent: '#16a34a',
+    signSecondary: '#84cc16',
+    cartHandle: '#16a34a',
+    emblem: 'leaf',
+  },
+  // 1: Warm Navy & Amber Hypermarket
+  {
+    wallL: '#eef2f6',
+    wallR: '#cfd8e4',
+    panelAltL: '#e2e8f0',
+    panelAltR: '#c3cedd',
+    plinthL: '#475569',
+    plinthR: '#334155',
+    friezeL: '#1e3a8a',
+    friezeR: '#172554',
+    stripeL: '#f59e0b',
+    stripeR: '#d97706',
+    pillarL: '#334155',
+    pillarR: '#1e293b',
+    signBgL: '#1e3a8a',
+    signBgR: '#172554',
+    signAccent: '#fbbf24',
+    signSecondary: '#fef3c7',
+    cartHandle: '#f59e0b',
+    emblem: 'star',
+  },
+  // 2: Classic Red & Cream Market
+  {
+    wallL: '#faf3e8',
+    wallR: '#e2d5c1',
+    panelAltL: '#f2e8d9',
+    panelAltR: '#d8cab4',
+    plinthL: '#57534e',
+    plinthR: '#44403c',
+    friezeL: '#dc2626',
+    friezeR: '#b91c1c',
+    stripeL: '#fde047',
+    stripeR: '#eab308',
+    pillarL: '#475569',
+    pillarR: '#334155',
+    signBgL: '#fffbeb',
+    signBgR: '#fef3c7',
+    signAccent: '#dc2626',
+    signSecondary: '#facc15',
+    cartHandle: '#dc2626',
+    emblem: 'basket',
+  },
+  // 3: Modern Graphite & Turquoise/Lime Market
+  {
+    wallL: '#e6ecf2',
+    wallR: '#c5d0dc',
+    panelAltL: '#dbe3ec',
+    panelAltR: '#b8c5d3',
+    plinthL: '#334155',
+    plinthR: '#1e293b',
+    friezeL: '#1e293b',
+    friezeR: '#0f172a',
+    stripeL: '#14b8a6',
+    stripeR: '#0d9488',
+    pillarL: '#334155',
+    pillarR: '#1e293b',
+    signBgL: '#1e293b',
+    signBgR: '#0f172a',
+    signAccent: '#2dd4bf',
+    signSecondary: '#a3e635',
+    cartHandle: '#14b8a6',
+    emblem: 'diamond',
+  },
+];
+
+/**
+ * Detailed cartoon-style 3D vector renderer for supermarkets / retail halls (`typ: 'sklep'`).
+ * Features 4 deterministic retail chain themes (`colorVariant % 4`), parking-oriented front entrance
+ * with protruding 3D portico on slender pillars, raised geometric chain logo signboard, tall glazed
+ * storefronts with promo posters, translucent blue polycarbonate shopping cart shelter with nested carts,
+ * side delivery roller shutter with yellow-black bollards & canopy, and a detailed flat membrane roof
+ * with skylights, HVAC units, and roof access hatch.
+ */
+function drawMarket3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const variant = Math.abs(b.colorVariant) % MARKET_CHAIN_THEMES.length;
+  const theme = MARKET_CHAIN_THEMES[variant];
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const ink = '#1e293b';
+
+  // Determine front (customer entrance) visible wall:
+  // uMax -> right visible wall, vMin -> left visible wall; if parking lies behind (uMin/vMax),
+  // place the attractive storefront + auxiliary portico on the longer camera-facing wall.
+  const frontOnRight =
+    b.streetSide === 'uMax'
+      ? true
+      : b.streetSide === 'vMin'
+        ? false
+        : lenV > lenU;
+  const sideOnRight = !frontOnRight;
+  const frontLen = frontOnRight ? lenV : lenU;
+  const sideLen = sideOnRight ? lenV : lenU;
+
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const wallBox = (onRight: boolean, f0: number, f1: number, out0: number, out1: number) => {
+    const a = Math.min(f0, f1);
+    const c = Math.max(f0, f1);
+    return onRight
+      ? { uMin: u1 + out0, uMax: u1 + out1, vMin: v0 + lenV * a, vMax: v0 + lenV * c }
+      : { uMin: u0 + lenU * a, uMax: u0 + lenU * c, vMin: v0 - out1, vMax: v0 - out0 };
+  };
+
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.85,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
+
+  const plinthH = 3.8;
+  const friezeBot = h - 6.0;
+  const stripeBot = friezeBot - 1.3;
+
+  // 1. Main building shell (left sunlit SW wall + right shaded SE wall)
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], theme.wallL, ink, 1.15 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], theme.wallR, ink, 1.15 * invScale);
+
+  // Subtle vertical composite cladding ribs & alternating panels on both visible walls
+  const drawFacadePanels = (onRight: boolean) => {
+    const wallLen = onRight ? lenV : lenU;
+    const bays = Math.max(6, Math.round(wallLen / 13));
+    for (let i = 0; i < bays; i++) {
+      const f0 = i / bays;
+      const f1 = (i + 1) / bays;
+      if (i % 2 === 1) {
+        drawWallQuad(
+          onRight,
+          f0,
+          f1,
+          plinthH,
+          stripeBot,
+          onRight ? theme.panelAltR : theme.panelAltL
+        );
+      }
+      if (i > 0) {
+        const a = wallPt(onRight, f0, plinthH);
+        const c = wallPt(onRight, f0, stripeBot);
+        ctx.strokeStyle = 'rgba(30, 41, 59, 0.16)';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+        ctx.stroke();
+      }
+    }
+  };
+  drawFacadePanels(false);
+  drawFacadePanels(true);
+
+  // Darker architectural base plinth wrapping both walls
+  drawWallQuad(false, 0, 1, 0, plinthH, theme.plinthL, ink, 0.85);
+  drawWallQuad(true, 0, 1, 0, plinthH, theme.plinthR, ink, 0.85);
+
+  // Bold colored chain fascia band + secondary contrast stripe below roofline
+  drawWallQuad(false, 0, 1, stripeBot, friezeBot, theme.stripeL, ink, 0.75);
+  drawWallQuad(true, 0, 1, stripeBot, friezeBot, theme.stripeR, ink, 0.75);
+  drawWallQuad(false, 0, 1, friezeBot, h, theme.friezeL, ink, 0.9);
+  drawWallQuad(true, 0, 1, friezeBot, h, theme.friezeR, ink, 0.9);
+
+  // 2. Front Facade: wide automatic glass entrance + tall promotional display windows
+  const entCenter = frontOnRight ? 0.56 : 0.44;
+  const entHalf = Math.min(0.14, Math.max(0.095, 16.5 / Math.max(60, frontLen)));
+  const entF0 = entCenter - entHalf;
+  const entF1 = entCenter + entHalf;
+
+  // Storefront glass window bands flanking the entrance
+  const promoColors = ['#fde047', '#fb7185', '#4ade80', '#38bdf8', '#fb923c'];
+  const drawStorefrontSpan = (spanF0: number, spanF1: number, seedOffset: number) => {
+    const spanLen = (spanF1 - spanF0) * frontLen;
+    if (spanLen < 12) return;
+    const winZ0 = plinthH + 0.6;
+    const winZ1 = stripeBot - 1.2;
+    const panes = Math.max(2, Math.round(spanLen / 13.5));
+
+    // Outer dark aluminum storefront frame
+    drawWallQuad(
+      frontOnRight,
+      spanF0,
+      spanF1,
+      winZ0,
+      winZ1,
+      frontOnRight ? '#7dd3fc' : '#bae6fd',
+      ink,
+      0.95
+    );
+    // Subtle dark lower interior shelf silhouette inside store
+    drawWallQuad(
+      frontOnRight,
+      spanF0 + 0.004,
+      spanF1 - 0.004,
+      winZ0 + 0.3,
+      winZ0 + 4.4,
+      frontOnRight ? 'rgba(30, 41, 59, 0.36)' : 'rgba(51, 65, 85, 0.28)'
+    );
+
+    // Individual glass panes, diagonal reflections & colorful sale posters
+    for (let pi = 0; pi < panes; pi++) {
+      const pf0 = spanF0 + ((spanF1 - spanF0) * pi) / panes;
+      const pf1 = spanF0 + ((spanF1 - spanF0) * (pi + 1)) / panes;
+      const pw = pf1 - pf0;
+
+      // Diagonal white reflection streak
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, pf0 + pw * 0.12, winZ1 - 0.4),
+          wallPt(frontOnRight, pf0 + pw * 0.36, winZ1 - 0.4),
+          wallPt(frontOnRight, pf0 + pw * 0.2, winZ0 + 0.6),
+          wallPt(frontOnRight, pf0 + pw * 0.06, winZ0 + 0.6),
+        ],
+        'rgba(255, 255, 255, 0.42)'
+      );
+
+      // Promotional poster / sale banner inside alternating panes
+      if ((pi + seedOffset + variant) % 2 === 0) {
+        const posterColor = promoColors[(pi + seedOffset + variant) % promoColors.length];
+        drawWallQuad(
+          frontOnRight,
+          pf0 + pw * 0.24,
+          pf0 + pw * 0.78,
+          winZ0 + 3.2,
+          winZ1 - 2.6,
+          posterColor,
+          ink,
+          0.6
+        );
+        // Tiny dark header strip on poster
+        drawWallQuad(
+          frontOnRight,
+          pf0 + pw * 0.3,
+          pf0 + pw * 0.72,
+          winZ1 - 4.4,
+          winZ1 - 3.3,
+          'rgba(15, 23, 42, 0.65)'
+        );
+      }
+
+      // Vertical aluminum mullion between panes
+      if (pi > 0) {
+        const m0 = wallPt(frontOnRight, pf0, winZ0);
+        const m1 = wallPt(frontOnRight, pf0, winZ1);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 0.85 * invScale;
+        ctx.beginPath();
+        ctx.moveTo(m0.x, m0.y);
+        ctx.lineTo(m1.x, m1.y);
+        ctx.stroke();
+      }
+    }
+
+    // Horizontal transom bar across upper storefront
+    const tr0 = wallPt(frontOnRight, spanF0, winZ1 - 2.4);
+    const tr1 = wallPt(frontOnRight, spanF1, winZ1 - 2.4);
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
+    ctx.lineWidth = 0.75 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(tr0.x, tr0.y);
+    ctx.lineTo(tr1.x, tr1.y);
+    ctx.stroke();
+  };
+
+  drawStorefrontSpan(0.04, entF0 - 0.03, 0);
+  drawStorefrontSpan(entF1 + 0.03, 0.96, 2);
+
+  // Automatic double-sliding glazed entrance doors
+  const doorTop = stripeBot - 0.5;
+  // Dark welcome threshold mat on sidewalk
+  drawIsoQuad(
+    ctx,
+    [
+      wallPt(frontOnRight, entF0 - 0.01, 0.1, 0),
+      wallPt(frontOnRight, entF1 + 0.01, 0.1, 0),
+      wallPt(frontOnRight, entF1 + 0.01, 0.1, 4.6),
+      wallPt(frontOnRight, entF0 - 0.01, 0.1, 4.6),
+    ],
+    '#334155',
+    ink,
+    0.7 * invScale
+  );
+  // Outer aluminum entrance portal frame
+  drawWallQuad(frontOnRight, entF0, entF1, 0.2, doorTop, '#334155', ink, 1.0);
+  // Warm illuminated interior vestibule visible behind glass doors
+  const doorInner0 = entF0 + (entF1 - entF0) * 0.08;
+  const doorInner1 = entF1 - (entF1 - entF0) * 0.08;
+  const doorMid = (doorInner0 + doorInner1) * 0.5;
+  drawWallQuad(frontOnRight, doorInner0, doorInner1, 0.6, doorTop - 0.9, '#fef3c7');
+  drawWallQuad(frontOnRight, doorInner0, doorInner1, 0.6, 4.5, '#cbd5e1');
+  // Twin translucent sliding glass leaves
+  drawWallQuad(
+    frontOnRight,
+    doorInner0,
+    doorMid - 0.004,
+    0.6,
+    doorTop - 1.0,
+    'rgba(56, 189, 248, 0.54)',
+    ink,
+    0.8
+  );
+  drawWallQuad(
+    frontOnRight,
+    doorMid + 0.004,
+    doorInner1,
+    0.6,
+    doorTop - 1.0,
+    'rgba(125, 211, 252, 0.58)',
+    ink,
+    0.8
+  );
+  // Diagonal glass glare across both sliding doors
+  drawIsoQuad(
+    ctx,
+    [
+      wallPt(frontOnRight, doorInner0 + (doorInner1 - doorInner0) * 0.14, doorTop - 1.4),
+      wallPt(frontOnRight, doorInner0 + (doorInner1 - doorInner0) * 0.34, doorTop - 1.4),
+      wallPt(frontOnRight, doorInner0 + (doorInner1 - doorInner0) * 0.18, 2.2),
+      wallPt(frontOnRight, doorInner0 + (doorInner1 - doorInner0) * 0.08, 2.2),
+    ],
+    'rgba(255, 255, 255, 0.48)'
+  );
+  // Horizontal metallic push-bars + sensor box above doors
+  const pb0 = wallPt(frontOnRight, doorInner0 + 0.005, 6.2);
+  const pb1 = wallPt(frontOnRight, doorInner1 - 0.005, 6.2);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.0 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(pb0.x, pb0.y);
+  ctx.lineTo(pb1.x, pb1.y);
+  ctx.stroke();
+  drawWallQuad(
+    frontOnRight,
+    entCenter - 0.028,
+    entCenter + 0.028,
+    doorTop - 1.6,
+    doorTop - 0.4,
+    '#0f172a'
+  );
+
+  // 3. Side Facade (Delivery & Service Zone): roller shutter gate, bumper bollards, rain canopy, staff door, vent & meter box
+  const dockF0 = 0.14;
+  const dockF1 = Math.min(0.46, dockF0 + Math.max(0.22, 26 / Math.max(60, sideLen)));
+  const dockTop = stripeBot - 1.2;
+
+  // Delivery roller shutter frame & corrugated metal slats
+  drawWallQuad(sideOnRight, dockF0, dockF1, 0.4, dockTop, '#334155', ink, 1.0);
+  drawWallQuad(
+    sideOnRight,
+    dockF0 + 0.014,
+    dockF1 - 0.014,
+    0.8,
+    dockTop - 0.8,
+    sideOnRight ? '#7b8a9e' : '#94a3b8',
+    ink,
+    0.8
+  );
+  for (let z = 2.6; z < dockTop - 1.2; z += 2.1) {
+    const l0 = wallPt(sideOnRight, dockF0 + 0.016, z);
+    const l1 = wallPt(sideOnRight, dockF1 - 0.016, z);
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.46)';
+    ctx.lineWidth = 0.65 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(l0.x, l0.y);
+    ctx.lineTo(l1.x, l1.y);
+    ctx.stroke();
+  }
+
+  // Staff / technical door + tiny step & safety lamp
+  const staffF0 = Math.min(0.62, dockF1 + 0.09);
+  const staffF1 = Math.min(0.74, staffF0 + Math.max(0.075, 9.5 / Math.max(60, sideLen)));
+  drawWallQuad(
+    sideOnRight,
+    staffF0,
+    staffF1,
+    0.6,
+    13.6,
+    sideOnRight ? '#475569' : '#64748b',
+    ink,
+    0.85
+  );
+  drawWallQuad(
+    sideOnRight,
+    staffF0 + (staffF1 - staffF0) * 0.26,
+    staffF1 - (staffF1 - staffF0) * 0.26,
+    8.6,
+    11.8,
+    '#bae6fd',
+    ink,
+    0.6
+  );
+  drawWallQuad(
+    sideOnRight,
+    (staffF0 + staffF1) * 0.5 - 0.014,
+    (staffF0 + staffF1) * 0.5 + 0.014,
+    14.4,
+    15.5,
+    '#fef08a',
+    ink,
+    0.55
+  );
+
+  // Exhaust ventilation louver grille & electrical utility meter box
+  const ventF0 = Math.min(0.82, staffF1 + 0.07);
+  const ventF1 = Math.min(0.94, ventF0 + 0.11);
+  if (ventF1 > ventF0 + 0.04) {
+    drawWallQuad(sideOnRight, ventF0, ventF1, 10.8, 16.0, '#334155', ink, 0.8);
+    for (let z = 11.7; z <= 15.2; z += 1.15) {
+      const vA = wallPt(sideOnRight, ventF0 + 0.01, z);
+      const vB = wallPt(sideOnRight, ventF1 - 0.01, z);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(vA.x, vA.y);
+      ctx.lineTo(vB.x, vB.y);
+      ctx.stroke();
+    }
+    // Utility meter box below louver
+    drawWallQuad(
+      sideOnRight,
+      ventF0 + 0.012,
+      ventF1 - 0.025,
+      4.8,
+      9.4,
+      sideOnRight ? '#94a3b8' : '#cbd5e1',
+      ink,
+      0.75
+    );
+    drawWallQuad(
+      sideOnRight,
+      ventF0 + 0.028,
+      ventF0 + 0.045,
+      7.4,
+      8.5,
+      '#facc15',
+      ink,
+      0.45
+    );
+  }
+
+  // Yellow-black safety bollards flanking the delivery roller gate (back-to-front order)
+  const bollardHalf = Math.min(0.014, 1.1 / Math.max(50, sideLen));
+  const bollardFs = sideOnRight
+    ? [dockF1 + 0.022, dockF0 - 0.022]
+    : [dockF0 - 0.022, dockF1 + 0.022];
+  for (let bi = 0; bi < bollardFs.length; bi++) {
+    const bf = bollardFs[bi];
+    const bb = wallBox(sideOnRight, bf - bollardHalf, bf + bollardHalf, 1.0, 2.8);
+    drawIsoBox(
+      ctx,
+      bb.uMin,
+      bb.uMax,
+      bb.vMin,
+      bb.vMax,
+      0,
+      5.0,
+      { roof: '#facc15', leftWall: '#facc15', rightWall: '#eab308', outline: ink, ridge: 'none' },
+      invScale,
+      0.75
+    );
+    // Dark hazard collar band mid-bollard
+    drawIsoBox(
+      ctx,
+      bb.uMin,
+      bb.uMax,
+      bb.vMin,
+      bb.vMax,
+      2.2,
+      3.5,
+      { roof: ink, leftWall: ink, rightWall: '#0f172a', outline: ink, ridge: 'none' },
+      invScale,
+      0.55
+    );
+  }
+
+  // Small protruding steel rain canopy above the delivery roller gate
+  const dockCanopyBox = wallBox(sideOnRight, dockF0 - 0.025, dockF1 + 0.025, 0, 4.6);
+  drawIsoBox(
+    ctx,
+    dockCanopyBox.uMin,
+    dockCanopyBox.uMax,
+    dockCanopyBox.vMin,
+    dockCanopyBox.vMax,
+    dockTop - 0.2,
+    dockTop + 1.5,
+    {
+      roof: '#64748b',
+      leftWall: '#475569',
+      rightWall: '#334155',
+      outline: ink,
+    },
+    invScale,
+    0.85
+  );
+
+  // 4. Flat Bitumen Membrane Roof with Raised Dark Parapet, Skylights, HVAC Units & Access Hatch
+  const ov = 0.8;
+  const parTop = h + 1.8;
+  // Slightly overhanging dark parapet fascia lip
+  drawIsoBox(
+    ctx,
+    u0 - ov,
+    u1 + ov,
+    v0 - ov,
+    v1 + ov,
+    h - 0.3,
+    parTop,
+    {
+      roof: '#64748b',
+      leftWall: '#334155',
+      rightWall: '#1e293b',
+      outline: ink,
+      ridge: 'rgba(255, 255, 255, 0.22)',
+    },
+    invScale,
+    1.1
+  );
+
+  // Recessed dark membrane roof deck inside the parapet wall
+  const parIn = 3.0;
+  const deckZ = h + 0.6;
+  const dkB = isoPtZ(u0 + parIn, v1 - parIn, deckZ);
+  const dkR = isoPtZ(u1 - parIn, v1 - parIn, deckZ);
+  const dkF = isoPtZ(u1 - parIn, v0 + parIn, deckZ);
+  const dkL = isoPtZ(u0 + parIn, v0 + parIn, deckZ);
+  drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], '#475569', ink, 0.85 * invScale);
+
+  // Subtle inner vertical parapet lips along back-left (uMin) and back-right (vMax) for crisp depth
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(u0 + parIn, v0 + parIn, deckZ),
+      isoPtZ(u0 + parIn, v1 - parIn, deckZ),
+      isoPtZ(u0 + parIn, v1 - parIn, parTop),
+      isoPtZ(u0 + parIn, v0 + parIn, parTop),
+    ],
+    '#334155',
+    ink,
+    0.65 * invScale
+  );
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(u0 + parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v1 - parIn, parTop),
+      isoPtZ(u0 + parIn, v1 - parIn, parTop),
+    ],
+    '#273449',
+    ink,
+    0.65 * invScale
+  );
+
+  // Rolled roofing membrane seam lines across roof deck
+  const roofAlongU = lenU >= lenV;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = 0.75 * invScale;
+  if (roofAlongU) {
+    const seamCount = Math.max(4, Math.floor((lenV - parIn * 2) / 14));
+    for (let si = 1; si < seamCount; si++) {
+      const sv = v0 + parIn + ((lenV - parIn * 2) * si) / seamCount;
+      const a = isoPtZ(u0 + parIn + 0.5, sv, deckZ);
+      const c = isoPtZ(u1 - parIn - 0.5, sv, deckZ);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.stroke();
+    }
+  } else {
+    const seamCount = Math.max(4, Math.floor((lenU - parIn * 2) / 14));
+    for (let si = 1; si < seamCount; si++) {
+      const su = u0 + parIn + ((lenU - parIn * 2) * si) / seamCount;
+      const a = isoPtZ(su, v0 + parIn + 0.5, deckZ);
+      const c = isoPtZ(su, v1 - parIn - 0.5, deckZ);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.stroke();
+    }
+  }
+
+  // Build rooftop equipment list (2–3 elongated skylights, 2–3 HVAC units, 1 access hatch) and depth-sort back-to-front
+  type RoofProp = {
+    kind: 'skylight' | 'hvac' | 'hatch';
+    uMin: number;
+    uMax: number;
+    vMin: number;
+    vMax: number;
+    hTop: number;
+  };
+  const roofProps: RoofProp[] = [];
+  const innerU0 = u0 + parIn + 7;
+  const innerU1 = u1 - parIn - 7;
+  const innerV0 = v0 + parIn + 7;
+  const innerV1 = v1 - parIn - 7;
+  const inSpanU = Math.max(24, innerU1 - innerU0);
+  const inSpanV = Math.max(24, innerV1 - innerV0);
+
+  const skylightCount = Math.max(2, Math.min(3, Math.floor(Math.max(inSpanU, inSpanV) / 48)));
+  for (let i = 0; i < skylightCount; i++) {
+    const t = (i + 0.5) / skylightCount;
+    if (roofAlongU) {
+      const cu = innerU0 + inSpanU * t;
+      const cv = innerV0 + inSpanV * 0.34;
+      const hw = Math.min(18, (inSpanU / skylightCount) * 0.34);
+      const hd = Math.min(7.5, inSpanV * 0.11);
+      roofProps.push({
+        kind: 'skylight',
+        uMin: cu - hw,
+        uMax: cu + hw,
+        vMin: cv - hd,
+        vMax: cv + hd,
+        hTop: deckZ + 2.5,
+      });
+    } else {
+      const cv = innerV0 + inSpanV * t;
+      const cu = innerU0 + inSpanU * 0.66;
+      const hw = Math.min(7.5, inSpanU * 0.11);
+      const hd = Math.min(18, (inSpanV / skylightCount) * 0.34);
+      roofProps.push({
+        kind: 'skylight',
+        uMin: cu - hw,
+        uMax: cu + hw,
+        vMin: cv - hd,
+        vMax: cv + hd,
+        hTop: deckZ + 2.5,
+      });
+    }
+  }
+
+  // 2–3 Industrial HVAC units along the mechanical strip of the roof
+  const hvacCount = Math.max(2, Math.min(3, Math.floor(Math.max(inSpanU, inSpanV) / 56) + 1));
+  for (let i = 0; i < hvacCount; i++) {
+    const t = 0.22 + (hvacCount > 1 ? (i / (hvacCount - 1)) * 0.52 : 0.26);
+    if (roofAlongU) {
+      const cu = innerU0 + inSpanU * t;
+      const cv = innerV0 + inSpanV * 0.76;
+      roofProps.push({
+        kind: 'hvac',
+        uMin: cu - 7.0,
+        uMax: cu + 7.0,
+        vMin: cv - 5.5,
+        vMax: cv + 5.5,
+        hTop: deckZ + (i % 2 === 0 ? 4.8 : 4.1),
+      });
+    } else {
+      const cv = innerV0 + inSpanV * t;
+      const cu = innerU0 + inSpanU * 0.24;
+      roofProps.push({
+        kind: 'hvac',
+        uMin: cu - 5.5,
+        uMax: cu + 5.5,
+        vMin: cv - 7.0,
+        vMax: cv + 7.0,
+        hTop: deckZ + (i % 2 === 0 ? 4.8 : 4.1),
+      });
+    }
+  }
+
+  // Roof access hatch near rear corner
+  const hatchU = roofAlongU ? innerU1 - 8 : innerU0 + 7;
+  const hatchV = roofAlongU ? innerV1 - 8 : innerV1 - 8;
+  roofProps.push({
+    kind: 'hatch',
+    uMin: hatchU - 4.5,
+    uMax: hatchU + 4.5,
+    vMin: hatchV - 4.5,
+    vMax: hatchV + 4.5,
+    hTop: deckZ + 2.6,
+  });
+
+  // Depth-sort rooftop props back-to-front by isometric depth (u - v)
+  roofProps.sort(
+    (a, c) => a.uMin + a.uMax - (a.vMin + a.vMax) - (c.uMin + c.uMax - (c.vMin + c.vMax))
+  );
+
+  for (let i = 0; i < roofProps.length; i++) {
+    const rp = roofProps[i];
+    if (rp.kind === 'skylight') {
+      drawIsoBox(
+        ctx,
+        rp.uMin,
+        rp.uMax,
+        rp.vMin,
+        rp.vMax,
+        deckZ,
+        rp.hTop,
+        {
+          roof: '#bae6fd',
+          leftWall: '#475569',
+          rightWall: '#334155',
+          outline: ink,
+        },
+        invScale,
+        0.8
+      );
+      // Skylight cross-mullions & crisp glass glint
+      const skyU = rp.uMax - rp.uMin;
+      const skyV = rp.vMax - rp.vMin;
+      const steps = 3;
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.58)';
+      ctx.lineWidth = 0.65 * invScale;
+      for (let s = 1; s < steps; s++) {
+        const frac = s / steps;
+        const p0 =
+          skyU >= skyV
+            ? isoPtZ(rp.uMin + skyU * frac, rp.vMin, rp.hTop)
+            : isoPtZ(rp.uMin, rp.vMin + skyV * frac, rp.hTop);
+        const p1 =
+          skyU >= skyV
+            ? isoPtZ(rp.uMin + skyU * frac, rp.vMax, rp.hTop)
+            : isoPtZ(rp.uMax, rp.vMin + skyV * frac, rp.hTop);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      // Subtle specular glass streak along skylight center
+      const g0 = isoPtZ(rp.uMin + skyU * 0.12, rp.vMin + skyV * 0.25, rp.hTop);
+      const g1 = isoPtZ(rp.uMax - skyU * 0.12, rp.vMax - skyV * 0.25, rp.hTop);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(g0.x, g0.y);
+      ctx.lineTo(g1.x, g1.y);
+      ctx.stroke();
+    } else if (rp.kind === 'hvac') {
+      drawIsoBox(
+        ctx,
+        rp.uMin,
+        rp.uMax,
+        rp.vMin,
+        rp.vMax,
+        deckZ,
+        rp.hTop,
+        {
+          roof: '#e2e8f0',
+          leftWall: '#cbd5e1',
+          rightWall: '#94a3b8',
+          outline: ink,
+        },
+        invScale,
+        0.8
+      );
+      // Dark circular fan grille on top of HVAC unit
+      const fanC = isoPtZ((rp.uMin + rp.uMax) * 0.5, (rp.vMin + rp.vMax) * 0.5, rp.hTop + 0.1);
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(fanC.x, fanC.y, 4.2, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.6 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(fanC.x - 3.0, fanC.y);
+      ctx.lineTo(fanC.x + 3.0, fanC.y);
+      ctx.moveTo(fanC.x, fanC.y - 1.5);
+      ctx.lineTo(fanC.x, fanC.y + 1.5);
+      ctx.stroke();
+    } else {
+      // Roof access hatch
+      drawIsoBox(
+        ctx,
+        rp.uMin,
+        rp.uMax,
+        rp.vMin,
+        rp.vMax,
+        deckZ,
+        rp.hTop,
+        {
+          roof: '#94a3b8',
+          leftWall: '#64748b',
+          rightWall: '#475569',
+          outline: ink,
+        },
+        invScale,
+        0.8
+      );
+    }
+  }
+
+  // 5. Protruding Front Structures: Entrance Portico on 3 Slender Pillars + Shopping Cart Shelter
+  // Determine placement & draw whichever sits further back first for exact 3D Painter's order
+  const canopyF0 = Math.max(0.03, entF0 - 0.04);
+  const canopyF1 = Math.min(0.97, entF1 + 0.06);
+
+  const cartSpan = Math.min(0.2, Math.max(0.13, 25 / Math.max(60, frontLen)));
+  let cartF0 = canopyF1 + 0.05;
+  let cartF1 = cartF0 + cartSpan;
+  if (cartF1 > 0.95) {
+    cartF1 = canopyF0 - 0.05;
+    cartF0 = Math.max(0.04, cartF1 - cartSpan);
+  }
+  const hasCartShelter = cartF1 - cartF0 >= 0.09;
+
+  const drawEntrancePortico = () => {
+    const portOut = 9.6;
+    const portBot = stripeBot - 0.4;
+    const portTop = h - 2.6;
+
+    // Ground shadow cast beneath the protruding portico
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(frontOnRight, canopyF0, 0.05, 0.2),
+        wallPt(frontOnRight, canopyF1, 0.05, 0.2),
+        wallPt(frontOnRight, canopyF1, 0.05, portOut + 1.2),
+        wallPt(frontOnRight, canopyF0, 0.05, portOut + 1.2),
+      ],
+      'rgba(15, 23, 42, 0.22)'
+    );
+
+    // 3 slender 3D support pillars (left outer, right-of-doors, right outer) drawn back-to-front
+    const pHalf = Math.min(0.011, 1.15 / Math.max(60, frontLen));
+    const pMid = canopyF0 + (canopyF1 - canopyF0) * 0.72;
+    const rawPillars = [canopyF0 + pHalf * 1.8, pMid, canopyF1 - pHalf * 1.8];
+    const orderedPillars = frontOnRight ? [...rawPillars].reverse() : rawPillars;
+
+    for (let i = 0; i < orderedPillars.length; i++) {
+      const pf = orderedPillars[i];
+      // Concrete protective plinth boot at pillar base
+      const bootBox = wallBox(frontOnRight, pf - pHalf * 1.35, pf + pHalf * 1.35, portOut - 2.4, portOut - 0.2);
+      drawIsoBox(
+        ctx,
+        bootBox.uMin,
+        bootBox.uMax,
+        bootBox.vMin,
+        bootBox.vMax,
+        0,
+        2.0,
+        {
+          roof: '#94a3b8',
+          leftWall: '#64748b',
+          rightWall: '#475569',
+          outline: ink,
+          ridge: 'none',
+        },
+        invScale,
+        0.7
+      );
+      // Slender painted steel column rising to canopy underside
+      const colBox = wallBox(frontOnRight, pf - pHalf, pf + pHalf, portOut - 2.0, portOut - 0.6);
+      drawIsoBox(
+        ctx,
+        colBox.uMin,
+        colBox.uMax,
+        colBox.vMin,
+        colBox.vMax,
+        2.0,
+        portBot,
+        {
+          roof: theme.pillarL,
+          leftWall: theme.pillarL,
+          rightWall: theme.pillarR,
+          outline: ink,
+          ridge: 'none',
+        },
+        invScale,
+        0.75
+      );
+    }
+
+    // 3D extruded overhanging portico canopy slab with chain-colored fascia & stripe
+    const canBox = wallBox(frontOnRight, canopyF0, canopyF1, 0, portOut);
+    drawIsoBox(
+      ctx,
+      canBox.uMin,
+      canBox.uMax,
+      canBox.vMin,
+      canBox.vMax,
+      portBot,
+      portTop,
+      {
+        roof: '#cbd5e1',
+        leftWall: theme.friezeL,
+        rightWall: theme.friezeR,
+        outline: ink,
+      },
+      invScale,
+      1.0
+    );
+    // Secondary accent stripe along bottom edge of portico fascia
+    drawWallQuad(
+      frontOnRight,
+      canopyF0,
+      canopyF1,
+      portBot,
+      portBot + 1.1,
+      frontOnRight ? theme.stripeR : theme.stripeL,
+      ink,
+      0.65,
+      portOut
+    );
+    // Subtle warm under-canopy downlight glow line
+    const glow0 = wallPt(frontOnRight, canopyF0 + 0.02, portBot - 0.2, portOut - 0.6);
+    const glow1 = wallPt(frontOnRight, canopyF1 - 0.02, portBot - 0.2, portOut - 0.6);
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.72)';
+    ctx.lineWidth = 1.0 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(glow0.x, glow0.y);
+    ctx.lineTo(glow1.x, glow1.y);
+    ctx.stroke();
+
+    // Raised 3D chain signboard + geometric emblem mounted cleanly above the portico entrance
+    const signHalf = (canopyF1 - canopyF0) * 0.36;
+    const signMidF = (canopyF0 + canopyF1) * 0.5;
+    const signF0 = signMidF - signHalf;
+    const signF1 = signMidF + signHalf;
+    const signBot = portTop;
+    const signTop = h + 4.4;
+    const signOut = portOut - 0.2;
+    const signBox = wallBox(frontOnRight, signF0, signF1, signOut - 1.8, signOut);
+
+    drawIsoBox(
+      ctx,
+      signBox.uMin,
+      signBox.uMax,
+      signBox.vMin,
+      signBox.vMax,
+      signBot,
+      signTop,
+      {
+        roof: theme.friezeL,
+        leftWall: theme.signBgL,
+        rightWall: theme.signBgR,
+        outline: ink,
+      },
+      invScale,
+      0.95
+    );
+
+    // Inner brand accent border strip + clean geometric emblem mapped strictly on sign plane
+    const sw = signF1 - signF0;
+    const sZMid = (signBot + signTop) * 0.5;
+    const sH = signTop - signBot;
+    drawWallQuad(
+      frontOnRight,
+      signF0 + sw * 0.04,
+      signF1 - sw * 0.04,
+      signBot + 0.5,
+      signBot + 1.35,
+      theme.signSecondary,
+      undefined,
+      0,
+      signOut
+    );
+
+    const emF = signF0 + sw * 0.26;
+    const emW = sw * 0.16;
+    const emZ = sZMid + 0.35;
+    const emR = sH * 0.28;
+
+    if (theme.emblem === 'leaf') {
+      // Stylized green eco-leaf polygon + white central vein
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, emF - emW, emZ - emR * 0.6, signOut),
+          wallPt(frontOnRight, emF, emZ - emR, signOut),
+          wallPt(frontOnRight, emF + emW * 1.1, emZ + emR, signOut),
+          wallPt(frontOnRight, emF - emW * 0.15, emZ + emR * 0.75, signOut),
+        ],
+        theme.signAccent,
+        ink,
+        0.65 * invScale
+      );
+      const vA = wallPt(frontOnRight, emF - emW * 0.65, emZ - emR * 0.4, signOut);
+      const vB = wallPt(frontOnRight, emF + emW * 0.7, emZ + emR * 0.65, signOut);
+      ctx.strokeStyle = '#fefce8';
+      ctx.lineWidth = 0.7 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(vA.x, vA.y);
+      ctx.lineTo(vB.x, vB.y);
+      ctx.stroke();
+    } else if (theme.emblem === 'star') {
+      // Crisp 4-pointed golden hypermarket star
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, emF, emZ + emR * 1.1, signOut),
+          wallPt(frontOnRight, emF + emW * 0.45, emZ + emR * 0.32, signOut),
+          wallPt(frontOnRight, emF + emW * 1.1, emZ, signOut),
+          wallPt(frontOnRight, emF + emW * 0.45, emZ - emR * 0.32, signOut),
+          wallPt(frontOnRight, emF, emZ - emR * 1.1, signOut),
+          wallPt(frontOnRight, emF - emW * 0.45, emZ - emR * 0.32, signOut),
+          wallPt(frontOnRight, emF - emW * 1.1, emZ, signOut),
+          wallPt(frontOnRight, emF - emW * 0.45, emZ + emR * 0.32, signOut),
+        ],
+        theme.signAccent,
+        ink,
+        0.6 * invScale
+      );
+    } else if (theme.emblem === 'basket') {
+      // Bold crimson shopping basket + arched handle
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, emF - emW * 0.72, emZ - emR * 0.85, signOut),
+          wallPt(frontOnRight, emF + emW * 0.72, emZ - emR * 0.85, signOut),
+          wallPt(frontOnRight, emF + emW * 0.96, emZ + emR * 0.35, signOut),
+          wallPt(frontOnRight, emF - emW * 0.96, emZ + emR * 0.35, signOut),
+        ],
+        theme.signAccent,
+        ink,
+        0.65 * invScale
+      );
+      const hL = wallPt(frontOnRight, emF - emW * 0.55, emZ + emR * 0.35, signOut);
+      const hTop = wallPt(frontOnRight, emF, emZ + emR * 1.15, signOut);
+      const hR = wallPt(frontOnRight, emF + emW * 0.55, emZ + emR * 0.35, signOut);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.85 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(hL.x, hL.y);
+      ctx.lineTo(hTop.x, hTop.y);
+      ctx.lineTo(hR.x, hR.y);
+      ctx.stroke();
+    } else {
+      // Modern turquoise + lime geometric twin diamond mark
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, emF - emW * 0.95, emZ, signOut),
+          wallPt(frontOnRight, emF - emW * 0.15, emZ + emR * 0.95, signOut),
+          wallPt(frontOnRight, emF + emW * 0.5, emZ, signOut),
+          wallPt(frontOnRight, emF - emW * 0.15, emZ - emR * 0.95, signOut),
+        ],
+        theme.signAccent,
+        ink,
+        0.6 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, emF + emW * 0.05, emZ, signOut),
+          wallPt(frontOnRight, emF + emW * 0.65, emZ + emR * 0.75, signOut),
+          wallPt(frontOnRight, emF + emW * 1.15, emZ, signOut),
+          wallPt(frontOnRight, emF + emW * 0.65, emZ - emR * 0.75, signOut),
+        ],
+        theme.signSecondary,
+        ink,
+        0.55 * invScale
+      );
+    }
+
+    // Two clean bold stylized brand bars beside the geometric emblem (crisp at any zoom, no blurry text)
+    drawWallQuad(
+      frontOnRight,
+      signF0 + sw * 0.46,
+      signF1 - sw * 0.1,
+      emZ + 0.15,
+      emZ + emR * 0.82,
+      theme.signAccent,
+      undefined,
+      0,
+      signOut
+    );
+    drawWallQuad(
+      frontOnRight,
+      signF0 + sw * 0.46,
+      signF1 - sw * 0.24,
+      emZ - emR * 0.72,
+      emZ - 0.12,
+      theme.signSecondary,
+      undefined,
+      0,
+      signOut
+    );
+  };
+
+  const drawCartShelter = () => {
+    if (!hasCartShelter) return;
+    const out0 = 1.8;
+    const out1 = 9.4;
+    const shEave = 7.4;
+    const shApex = 9.3;
+
+    // Concrete cart bay floor pad + soft shelter shadow
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(frontOnRight, cartF0, 0.05, out0),
+        wallPt(frontOnRight, cartF1, 0.05, out0),
+        wallPt(frontOnRight, cartF1, 0.05, out1),
+        wallPt(frontOnRight, cartF0, 0.05, out1),
+      ],
+      'rgba(15, 23, 42, 0.18)',
+      'rgba(100, 116, 139, 0.75)',
+      0.8 * invScale
+    );
+
+    // Back steel posts & rear bumper bar
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.05 * invScale;
+    const backPostFs = [cartF0 + 0.006, cartF1 - 0.006];
+    for (let i = 0; i < backPostFs.length; i++) {
+      const p0 = wallPt(frontOnRight, backPostFs[i], 0, out0 + 0.5);
+      const p1 = wallPt(frontOnRight, backPostFs[i], shEave, out0 + 0.5);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+    const rb0 = wallPt(frontOnRight, cartF0 + 0.006, 2.8, out0 + 0.5);
+    const rb1 = wallPt(frontOnRight, cartF1 - 0.006, 2.8, out0 + 0.5);
+    ctx.beginPath();
+    ctx.moveTo(rb0.x, rb0.y);
+    ctx.lineTo(rb1.x, rb1.y);
+    ctx.stroke();
+
+    // Row of 4 cartoon silver shopping carts with brand-colored handles inside the shelter (back-to-front)
+    const cartCount = 4;
+    const innerPad = (cartF1 - cartF0) * 0.09;
+    const usableSpan = cartF1 - cartF0 - innerPad * 2;
+    const slotW = usableSpan / cartCount;
+    const indices = frontOnRight ? [3, 2, 1, 0] : [0, 1, 2, 3];
+
+    for (let idx = 0; idx < indices.length; idx++) {
+      const ci = indices[idx];
+      const cf0 = cartF0 + innerPad + ci * slotW + slotW * 0.14;
+      const cf1 = cartF0 + innerPad + (ci + 1) * slotW - slotW * 0.14;
+      const cOut0 = out0 + 1.4;
+      const cOut1 = out1 - 1.4;
+
+      // Tiny dark wheels/undercarriage shadow
+      const wh0 = wallPt(frontOnRight, (cf0 + cf1) * 0.5, 0.5, cOut0 + 0.8);
+      const wh1 = wallPt(frontOnRight, (cf0 + cf1) * 0.5, 0.5, cOut1 - 0.6);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(wh0.x, wh0.y);
+      ctx.lineTo(wh1.x, wh1.y);
+      ctx.stroke();
+
+      // Silver wire shopping basket
+      const cBox = wallBox(frontOnRight, cf0, cf1, cOut0, cOut1 - 0.8);
+      drawIsoBox(
+        ctx,
+        cBox.uMin,
+        cBox.uMax,
+        cBox.vMin,
+        cBox.vMax,
+        1.5,
+        4.3,
+        {
+          roof: '#e2e8f0',
+          leftWall: '#cbd5e1',
+          rightWall: '#94a3b8',
+          outline: '#334155',
+          ridge: 'none',
+        },
+        invScale,
+        0.65
+      );
+
+      // Colored brand plastic push-handle at outer end of cart
+      const hA = wallPt(frontOnRight, cf0, 4.9, cOut1 - 0.2);
+      const hB = wallPt(frontOnRight, cf1, 4.9, cOut1 - 0.2);
+      const hStemA = wallPt(frontOnRight, cf0, 3.8, cOut1 - 0.8);
+      const hStemB = wallPt(frontOnRight, cf1, 3.8, cOut1 - 0.8);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(hStemA.x, hStemA.y);
+      ctx.lineTo(hA.x, hA.y);
+      ctx.moveTo(hStemB.x, hStemB.y);
+      ctx.lineTo(hB.x, hB.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = theme.cartHandle;
+      ctx.lineWidth = 1.35 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(hA.x, hA.y);
+      ctx.lineTo(hB.x, hB.y);
+      ctx.stroke();
+    }
+
+    // Front steel shelter posts + side protective rails
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.05 * invScale;
+    for (let i = 0; i < backPostFs.length; i++) {
+      const fPost = backPostFs[i];
+      const fp0 = wallPt(frontOnRight, fPost, 0, out1 - 0.4);
+      const fp1 = wallPt(frontOnRight, fPost, shEave, out1 - 0.4);
+      const railB = wallPt(frontOnRight, fPost, 2.8, out0 + 0.5);
+      const railF = wallPt(frontOnRight, fPost, 2.8, out1 - 0.4);
+      ctx.beginPath();
+      ctx.moveTo(fp0.x, fp0.y);
+      ctx.lineTo(fp1.x, fp1.y);
+      ctx.moveTo(railB.x, railB.y);
+      ctx.lineTo(railF.x, railF.y);
+      ctx.stroke();
+    }
+
+    // Translucent bluish arched polycarbonate canopy roof (3 smooth arched segments)
+    const archFs = [
+      cartF0,
+      cartF0 + (cartF1 - cartF0) * 0.28,
+      cartF0 + (cartF1 - cartF0) * 0.72,
+      cartF1,
+    ];
+    const archZs = [shEave, shApex, shApex, shEave];
+    const segFills = [
+      'rgba(147, 197, 253, 0.52)',
+      'rgba(186, 230, 253, 0.62)',
+      'rgba(125, 211, 252, 0.46)',
+    ];
+    const segOrder = frontOnRight ? [2, 1, 0] : [0, 1, 2];
+
+    for (let si = 0; si < segOrder.length; si++) {
+      const k = segOrder[si];
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, archFs[k], archZs[k], out0),
+          wallPt(frontOnRight, archFs[k + 1], archZs[k + 1], out0),
+          wallPt(frontOnRight, archFs[k + 1], archZs[k + 1], out1),
+          wallPt(frontOnRight, archFs[k], archZs[k], out1),
+        ],
+        segFills[k],
+        'rgba(30, 41, 59, 0.55)',
+        0.7 * invScale
+      );
+    }
+
+    // Crisp curved dark steel arch ribs along back, center & front edge of shelter
+    const ribOuts = [out0, (out0 + out1) * 0.5, out1];
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.85 * invScale;
+    for (let ri = 0; ri < ribOuts.length; ri++) {
+      const ro = ribOuts[ri];
+      ctx.beginPath();
+      for (let ai = 0; ai < archFs.length; ai++) {
+        const pt = wallPt(frontOnRight, archFs[ai], archZs[ai], ro);
+        if (ai === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.stroke();
+    }
+
+    // Glossy white polycarbonate highlight streak along crown
+    const hl0 = wallPt(frontOnRight, (archFs[1] + archFs[2]) * 0.5, shApex + 0.1, out0 + 0.8);
+    const hl1 = wallPt(frontOnRight, (archFs[1] + archFs[2]) * 0.5, shApex + 0.1, out1 - 0.8);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 0.9 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(hl0.x, hl0.y);
+    ctx.lineTo(hl1.x, hl1.y);
+    ctx.stroke();
+  };
+
+  // Draw portico & cart shelter strictly back-to-front along the visible front wall
+  const cartFurtherBack = frontOnRight ? cartF0 > canopyF0 : cartF0 < canopyF0;
+  if (cartFurtherBack) {
+    drawCartShelter();
+    drawEntrancePortico();
+  } else {
+    drawEntrancePortico();
+    drawCartShelter();
+  }
+}
+
+interface SmallKioskTheme {
+  wallL: string;
+  wallR: string;
+  plinthL: string;
+  plinthR: string;
+  friezeL: string;
+  friezeR: string;
+  awningMain: string;
+  awningStripe: string;
+  valance: string;
+  roof: string;
+  counterTop: string;
+  windowGlass: string;
+  accent: string;
+  kind: 'press' | 'florist' | 'bakery' | 'service';
+}
+
+const SMALL_KIOSK_THEMES: readonly SmallKioskTheme[] = [
+  // 0: Prasa / Kiosk Ruchu (emerald green + mint-cream)
+  {
+    wallL: '#ecfdf5',
+    wallR: '#cceee0',
+    plinthL: '#065f46',
+    plinthR: '#064e3b',
+    friezeL: '#10b981',
+    friezeR: '#059669',
+    awningMain: '#059669',
+    awningStripe: '#ffffff',
+    valance: '#047857',
+    roof: '#334155',
+    counterTop: '#64748b',
+    windowGlass: '#bae6fd',
+    accent: '#fbbf24',
+    kind: 'press',
+  },
+  // 1: Kwiaciarnia (florist magenta-rose + blush pastel)
+  {
+    wallL: '#fdf2f8',
+    wallR: '#f1d2e3',
+    plinthL: '#831843',
+    plinthR: '#6b1236',
+    friezeL: '#ec4899',
+    friezeR: '#db2777',
+    awningMain: '#db2777',
+    awningStripe: '#fff1f2',
+    valance: '#be185d',
+    roof: '#4c1d38',
+    counterTop: '#92400e',
+    windowGlass: '#e0f2fe',
+    accent: '#4ade80',
+    kind: 'florist',
+  },
+  // 2: Mała Piekarnia / Lodziarnia (warm amber-coral + vanilla)
+  {
+    wallL: '#fef9eb',
+    wallR: '#efe0bd',
+    plinthL: '#78350f',
+    plinthR: '#5c280b',
+    friezeL: '#f59e0b',
+    friezeR: '#d97706',
+    awningMain: '#ea580c',
+    awningStripe: '#fffbeb',
+    valance: '#c2410c',
+    roof: '#5c3426',
+    counterTop: '#b45309',
+    windowGlass: '#fef3c7',
+    accent: '#f43f5e',
+    kind: 'bakery',
+  },
+  // 3: Punkt Usługowy (cobalt blue + cool light grey)
+  {
+    wallL: '#f1f5f9',
+    wallR: '#d3dee9',
+    plinthL: '#1e3a8a',
+    plinthR: '#172554',
+    friezeL: '#0284c7',
+    friezeR: '#0369a1',
+    awningMain: '#2563eb',
+    awningStripe: '#eff6ff',
+    valance: '#1d4ed8',
+    roof: '#1e293b',
+    counterTop: '#475569',
+    windowGlass: '#bae6fd',
+    accent: '#38bdf8',
+    kind: 'service',
+  },
+];
+
+/**
+ * Detailed cartoon-style 3D vector renderer for small freestanding urban kiosks
+ * (`typ: 'kiosk'` with `height < 21`): 4 lively variants (newsstand/press, florist,
+ * small bakery/ice-cream shop, service kiosk) featuring striped awnings, sales windows
+ * with protruding counter ledges, themed display stands (magazines/flowers/pastries/vitrine),
+ * colored roof fascia, and mini rooftop AC unit / antenna.
+ */
+function drawSmallKiosk3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const variant = Math.abs(b.colorVariant) % SMALL_KIOSK_THEMES.length;
+  const theme = SMALL_KIOSK_THEMES[variant];
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const ink = '#1e293b';
+
+  const frontOnRight =
+    b.streetSide === 'uMax' ? true : b.streetSide === 'vMin' ? false : lenV > lenU;
+  const sideOnRight = !frontOnRight;
+
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const wallBox = (onRight: boolean, f0: number, f1: number, out0: number, out1: number) => {
+    const a = Math.min(f0, f1);
+    const c = Math.max(f0, f1);
+    return onRight
+      ? { uMin: u1 + out0, uMax: u1 + out1, vMin: v0 + lenV * a, vMax: v0 + lenV * c }
+      : { uMin: u0 + lenU * a, uMax: u0 + lenU * c, vMin: v0 - out1, vMax: v0 - out0 };
+  };
+
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.8,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
+
+  const plinthH = 3.0;
+  const friezeBot = h - 3.6;
+
+  // 1. Main kiosk walls + solid colored plinth + bold upper fascia band
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], theme.wallL, ink, 1.05 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], theme.wallR, ink, 1.05 * invScale);
+  drawWallQuad(false, 0, 1, 0, plinthH, theme.plinthL, ink, 0.75);
+  drawWallQuad(true, 0, 1, 0, plinthH, theme.plinthR, ink, 0.75);
+  drawWallQuad(false, 0, 1, friezeBot, h, theme.friezeL, ink, 0.85);
+  drawWallQuad(true, 0, 1, friezeBot, h, theme.friezeR, ink, 0.85);
+
+  // 2. Front wall: large glazed sales window + interior counter + protruding pay ledge + themed display case
+  const winF0 = 0.08;
+  const winF1 = 0.68;
+  const winZ0 = 6.2;
+  const winZ1 = friezeBot - 0.8;
+
+  // Glazed sales window with dark frame & pass-through opening
+  drawWallQuad(frontOnRight, winF0, winF1, winZ0, winZ1, theme.windowGlass, ink, 0.85);
+  // Warm/cozy interior shadow depth inside kiosk window
+  drawWallQuad(
+    frontOnRight,
+    winF0 + 0.03,
+    winF1 - 0.03,
+    winZ0 + 0.2,
+    winZ0 + 2.6,
+    'rgba(30, 41, 59, 0.25)'
+  );
+  // Dark service pass-through hatch in lower center of window
+  drawWallQuad(
+    frontOnRight,
+    winF0 + 0.16,
+    winF0 + 0.36,
+    winZ0 + 0.1,
+    winZ0 + 3.4,
+    '#1e293b',
+    '#475569',
+    0.55
+  );
+  // Crisp diagonal white glass reflection
+  drawIsoQuad(
+    ctx,
+    [
+      wallPt(frontOnRight, winF0 + 0.06, winZ1 - 0.4),
+      wallPt(frontOnRight, winF0 + 0.22, winZ1 - 0.4),
+      wallPt(frontOnRight, winF0 + 0.12, winZ0 + 0.5),
+      wallPt(frontOnRight, winF0 + 0.03, winZ0 + 0.5),
+    ],
+    'rgba(255, 255, 255, 0.48)'
+  );
+
+  // Protruding 3D customer counter / windowsill ledge below the sales window
+  const counterBox = wallBox(frontOnRight, winF0 - 0.02, winF1 + 0.02, 0, 2.2);
+  drawIsoBox(
+    ctx,
+    counterBox.uMin,
+    counterBox.uMax,
+    counterBox.vMin,
+    counterBox.vMax,
+    winZ0 - 1.2,
+    winZ0,
+    {
+      roof: theme.counterTop,
+      leftWall: '#475569',
+      rightWall: '#334155',
+      outline: ink,
+      ridge: 'none',
+    },
+    invScale,
+    0.75
+  );
+
+  // Small themed showcase / display stand right beside the sales window (f: 0.74..0.94)
+  const dispF0 = 0.74;
+  const dispF1 = 0.94;
+  if (theme.kind === 'press') {
+    // Magazine & newspaper rack with colorful miniature covers
+    drawWallQuad(frontOnRight, dispF0, dispF1, 3.6, winZ1 - 0.4, '#334155', ink, 0.75);
+    const magColors = ['#ef4444', '#facc15', '#38bdf8', '#4ade80', '#f97316', '#e879f9'];
+    for (let r = 0; r < 2; r++) {
+      const mz0 = 4.4 + r * 4.2;
+      const mz1 = mz0 + 3.1;
+      for (let c = 0; c < 2; c++) {
+        const mf0 = dispF0 + 0.02 + c * 0.085;
+        const mf1 = mf0 + 0.072;
+        drawWallQuad(
+          frontOnRight,
+          mf0,
+          mf1,
+          mz0,
+          mz1,
+          magColors[(r * 2 + c) % magColors.length],
+          ink,
+          0.45
+        );
+      }
+    }
+  } else if (theme.kind === 'florist') {
+    // Outdoor wooden flower display bench with colorful floral blooms
+    const benchBox = wallBox(frontOnRight, dispF0 - 0.03, dispF1 + 0.02, 0, 2.8);
+    drawIsoBox(
+      ctx,
+      benchBox.uMin,
+      benchBox.uMax,
+      benchBox.vMin,
+      benchBox.vMax,
+      0.2,
+      4.2,
+      {
+        roof: '#b45309',
+        leftWall: '#92400e',
+        rightWall: '#78350f',
+        outline: ink,
+        ridge: 'none',
+      },
+      invScale,
+      0.7
+    );
+    // Colorful flower bucket tops bursting with blooms
+    const blooms = [
+      { f: dispF0 + 0.04, out: 1.5, color: '#f43f5e' },
+      { f: dispF0 + 0.1, out: 1.7, color: '#facc15' },
+      { f: dispF0 + 0.16, out: 1.4, color: '#a855f7' },
+      { f: dispF0 + 0.08, out: 0.9, color: '#fb7185' },
+    ];
+    for (let bi = 0; bi < blooms.length; bi++) {
+      const bl = blooms[bi];
+      const bp = wallPt(frontOnRight, bl.f, 5.4, bl.out);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y + 0.7, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = bl.color;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.55 * invScale;
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, 1.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (theme.kind === 'bakery') {
+    // Warm illuminated pastry/ice-cream display case + mini chalkboard menu plaque
+    drawWallQuad(frontOnRight, dispF0, dispF1, 3.8, winZ1 - 0.6, '#fef3c7', ink, 0.75);
+    drawWallQuad(frontOnRight, dispF0 + 0.02, dispF1 - 0.02, 8.2, 11.4, '#1e293b', ink, 0.55);
+    // Tiny ice-cream / pastry accents on shelf
+    drawWallQuad(frontOnRight, dispF0 + 0.03, dispF0 + 0.09, 4.6, 6.6, '#fb7185', ink, 0.45);
+    drawWallQuad(frontOnRight, dispF0 + 0.11, dispF1 - 0.03, 4.6, 6.6, '#fbbf24', ink, 0.45);
+  } else {
+    // Illuminated blue service vitrine / display cabinet
+    drawWallQuad(frontOnRight, dispF0, dispF1, 3.8, winZ1 - 0.6, '#0f172a', ink, 0.75);
+    drawWallQuad(frontOnRight, dispF0 + 0.025, dispF1 - 0.025, 4.5, winZ1 - 1.3, '#38bdf8');
+    drawWallQuad(frontOnRight, dispF0 + 0.04, dispF1 - 0.04, 8.6, 10.6, '#f8fafc');
+    drawWallQuad(frontOnRight, dispF0 + 0.04, dispF1 - 0.04, 5.4, 7.2, '#fde047');
+  }
+
+  // 3. Side wall: compact staff door + framed display / poster board so no side is bare
+  drawWallQuad(
+    sideOnRight,
+    0.14,
+    0.46,
+    0.4,
+    12.4,
+    sideOnRight ? '#475569' : '#64748b',
+    ink,
+    0.8
+  );
+  drawWallQuad(sideOnRight, 0.22, 0.38, 7.6, 10.8, theme.windowGlass, ink, 0.55);
+  drawWallQuad(sideOnRight, 0.56, 0.88, 5.0, 12.2, '#ffffff', ink, 0.75);
+  drawWallQuad(sideOnRight, 0.6, 0.84, 8.8, 11.4, theme.friezeL);
+  drawWallQuad(sideOnRight, 0.6, 0.84, 5.8, 8.0, theme.accent);
+
+  // 4. Bold striped overhanging awning over the sales window & display stand
+  const awT0 = wallPt(frontOnRight, 0.04, friezeBot + 0.4, 0);
+  const awT1 = wallPt(frontOnRight, 0.96, friezeBot + 0.4, 0);
+  const awB0 = wallPt(frontOnRight, 0.04, friezeBot - 2.9, 4.4);
+  const awB1 = wallPt(frontOnRight, 0.96, friezeBot - 2.9, 4.4);
+  drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], theme.awningMain);
+  const stripeCount = 8;
+  for (let s = 1; s < stripeCount; s += 2) {
+    const f0 = s / stripeCount;
+    const f1 = (s + 1) / stripeCount;
+    drawIsoQuad(
+      ctx,
+      [lerp2(awT0, awT1, f0), lerp2(awT0, awT1, f1), lerp2(awB0, awB1, f1), lerp2(awB0, awB1, f0)],
+      theme.awningStripe
+    );
+  }
+  drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, ink, 0.85 * invScale);
+  // Crisp front valance drop flap along awning lip
+  drawIsoQuad(
+    ctx,
+    [awB0, awB1, { x: awB1.x, y: awB1.y + 1.45 }, { x: awB0.x, y: awB0.y + 1.45 }],
+    theme.valance,
+    ink,
+    0.7 * invScale
+  );
+
+  // 5. Overhanging framed flat roof + mini rooftop AC box & antenna/accent
+  const ov = 1.0;
+  drawIsoBox(
+    ctx,
+    u0 - ov,
+    u1 + ov,
+    v0 - ov,
+    v1 + ov,
+    h - 0.2,
+    h + 1.4,
+    {
+      roof: theme.roof,
+      leftWall: theme.friezeL,
+      rightWall: theme.friezeR,
+      outline: ink,
+    },
+    invScale,
+    1.0
+  );
+
+  // Compact white/grey rooftop AC unit near back-left corner
+  const acU0 = u0 + 3.2;
+  const acV0 = v1 - 7.6;
+  drawIsoBox(
+    ctx,
+    acU0,
+    acU0 + 5.2,
+    acV0,
+    acV0 + 4.4,
+    h + 1.4,
+    h + 4.1,
+    {
+      roof: '#e2e8f0',
+      leftWall: '#cbd5e1',
+      rightWall: '#94a3b8',
+      outline: ink,
+    },
+    invScale,
+    0.7
+  );
+
+  // Rooftop antenna mast (variants 0 & 3) or colorful small round shop sign (variants 1 & 2)
+  if (theme.kind === 'press' || theme.kind === 'service') {
+    const antBase = isoPtZ(u1 - 4.2, v1 - 4.2, h + 1.4);
+    const antTop = { x: antBase.x, y: antBase.y - 7.5 };
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.9 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(antBase.x, antBase.y);
+    ctx.lineTo(antTop.x, antTop.y);
+    ctx.moveTo(antTop.x - 2.4, antTop.y + 1.8);
+    ctx.lineTo(antTop.x + 2.4, antTop.y + 0.6);
+    ctx.moveTo(antTop.x - 1.6, antTop.y + 3.6);
+    ctx.lineTo(antTop.x + 1.6, antTop.y + 2.8);
+    ctx.stroke();
+  } else {
+    const signC = wallPt(frontOnRight, 0.5, h + 3.4, -0.8);
+    ctx.fillStyle = theme.friezeL;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.8 * invScale;
+    ctx.beginPath();
+    ctx.arc(signC.x, signC.y, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(signC.x, signC.y, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 const DECIDUOUS_TREE_PALETTES = [
   { dark: '#1e5631', mid: '#2f7d32', light: '#5cb85c' },
   { dark: '#235d3a', mid: '#3a8c4a', light: '#6cc070' },
@@ -6302,15 +8060,19 @@ export function buildSceneSpriteAtlas(
         const slotId = `b:${buildingArchetypeToSlot.size}`;
         const bldg = entry.item.building;
         const extraPad =
-          bldg.typ === 'dom'
-            ? BUILDING_SPRITE_PAD + 24
-            : bldg.typ === 'szkola_podstawowa' || bldg.typ === 'liceum'
-              ? BUILDING_SPRITE_PAD + 20
-              : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
-                ? BUILDING_SPRITE_PAD + 16
-                : bldg.typ === 'garaz' || (bldg.typ === 'kiosk' && bldg.height >= 21)
-                  ? BUILDING_SPRITE_PAD + 10
-                  : BUILDING_SPRITE_PAD;
+          bldg.typ === 'sklep'
+            ? BUILDING_SPRITE_PAD + 28
+            : bldg.typ === 'dom'
+              ? BUILDING_SPRITE_PAD + 24
+              : bldg.typ === 'szkola_podstawowa' || bldg.typ === 'liceum'
+                ? BUILDING_SPRITE_PAD + 20
+                : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
+                  ? BUILDING_SPRITE_PAD + 16
+                  : bldg.typ === 'kiosk'
+                    ? BUILDING_SPRITE_PAD + 12
+                    : bldg.typ === 'garaz'
+                      ? BUILDING_SPRITE_PAD + 10
+                      : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,
