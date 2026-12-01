@@ -1,6 +1,8 @@
 import type { Building } from '../../types/building';
 import { formatBuildingAddress } from '../../types/building';
 import type {
+  CargoCategory,
+  CargoLicenseTier,
   LongTermDurationMonths,
   LongTermOrderOffer,
   OrderDeliveryStop,
@@ -28,9 +30,12 @@ import {
   TWO_DAY_LONG_TERM_MIN_COMPLETED_ORDERS,
   TWO_DAY_LONG_TERM_OFFER_CHANCE,
   WAREHOUSE_TIERS,
+  clampCargoLicenseTier,
+  getCargoCategoryConfig,
   getReputationTierConfig,
   getRolling30DaySatisfaction,
   getSatisfactionRateBiasExponent,
+  getUnlockedCargoCategories,
   nextRng,
   rngInt,
   rngPick,
@@ -66,6 +71,28 @@ export const KIOSK_CLIENT_NAMES = [
   'Pracownia Optyczna Fokus',
 ] as const;
 
+export const CLINIC_CLIENT_NAMES = [
+  'Przychodnia Zdrowia — Rejestracja',
+  'Centrum Medyczne i Laboratorium',
+  'Poradnia Specjalistyczna Vita',
+] as const;
+
+export const CAFE_CLIENT_NAMES = [
+  'Kawiarnia i Pizzeria Bella',
+  'Bistro Aromat i Wypieki',
+  'Pizzeria Rzemieślnicza Napoletana',
+] as const;
+
+export const ELEMENTARY_SCHOOL_CLIENT_NAMES = [
+  'Szkoła Podstawowa nr 1',
+  'Sekretariat Szkoły Podstawowej',
+] as const;
+
+export const HIGH_SCHOOL_CLIENT_NAMES = [
+  'Liceum Ogólnokształcące nr 1',
+  'Sekretariat Liceum',
+] as const;
+
 /** Business weekdays (Poniedziałek–Piątek: 0..4) allowed for long-term pickup schedules */
 export const LONG_TERM_PICKUP_WEEKDAYS: readonly number[] = [0, 1, 2, 3, 4] as const;
 
@@ -77,6 +104,51 @@ export const TWO_DAY_WEEKDAY_PAIRS: readonly (readonly [number, number])[] = [
   [1, 3], // Wtorek, Czwartek
   [2, 4], // Środa, Piątek
 ] as const;
+
+// ============================================================================
+// Cargo Category Weighted Roll
+// ============================================================================
+
+/**
+ * Draws a cargo category strictly from the player's unlocked tiers (`tier <= unlockedCargoTier`),
+ * always including `'standard'`, weighted so newly bought licenses visibly appear in offers.
+ */
+export function rollCargoCategory(
+  rngState: number,
+  unlockedCargoTier: CargoLicenseTier
+): { category: CargoCategory; nextState: number } {
+  const safeTier = clampCargoLicenseTier(unlockedCargoTier);
+  if (safeTier <= 0) {
+    return { category: 'standard', nextState: rngState };
+  }
+
+  const unlocked = getUnlockedCargoCategories(safeTier);
+  let totalWeight = 0;
+  const weights: number[] = new Array(unlocked.length);
+  for (let i = 0; i < unlocked.length; i++) {
+    const cfg = unlocked[i];
+    const w =
+      cfg.tier === 0
+        ? 16
+        : 14 + cfg.tier * 3 + (cfg.tier === safeTier ? 6 : 0);
+    weights[i] = w;
+    totalWeight += w;
+  }
+
+  const step = nextRng(rngState);
+  let cursor = step.value * totalWeight;
+  for (let i = 0; i < unlocked.length; i++) {
+    cursor -= weights[i];
+    if (cursor < 0) {
+      return { category: unlocked[i].id, nextState: step.nextState };
+    }
+  }
+
+  return {
+    category: unlocked[unlocked.length - 1]?.id ?? 'standard',
+    nextState: step.nextState,
+  };
+}
 
 // ============================================================================
 // Real Map Building Pools & Location Builders
@@ -102,18 +174,28 @@ function toOrderLocation(building: Building): OrderLocation {
   };
 }
 
-export function getBuildingPools(buildings: readonly Building[]): {
+export function getBuildingPools(
+  buildings: readonly Building[],
+  cargoCategory: CargoCategory = 'standard'
+): {
   pickupBuildings: Building[];
   deliveryBuildings: Building[];
+  preferredPickups: Building[];
+  preferredDeliveries: Building[];
 } {
   const validDeliverable = buildings.filter(
     (b) => b.typ !== 'baza' && b.dostepnyDlaDostaw !== false && b.deliveryStopPoint !== undefined
   );
 
-  const commercialPickups = validDeliverable.filter(
-    (b) => b.typ === 'sklep' || b.typ === 'dworzec' || b.typ === 'kiosk'
+  const clinics = validDeliverable.filter((b) => b.typ === 'przychodnia');
+  const cafes = validDeliverable.filter((b) => b.typ === 'kawiarnia');
+  const schools = validDeliverable.filter(
+    (b) => b.typ === 'szkola_podstawowa' || b.typ === 'liceum'
   );
-  const residentialDeliveries = validDeliverable.filter(
+  const shops = validDeliverable.filter((b) => b.typ === 'sklep');
+  const kiosks = validDeliverable.filter((b) => b.typ === 'kiosk');
+  const stations = validDeliverable.filter((b) => b.typ === 'dworzec');
+  const residential = validDeliverable.filter(
     (b) =>
       b.typ === 'dom' ||
       b.typ === 'blok_maly' ||
@@ -121,11 +203,63 @@ export function getBuildingPools(buildings: readonly Building[]): {
       b.typ === 'blok_wysoki'
   );
 
+  if (cargoCategory === 'medical') {
+    const medicalPickups = [...clinics, ...kiosks, ...schools, ...shops];
+    const medicalDeliveries = [...clinics, ...schools, ...kiosks, ...residential];
+    return {
+      pickupBuildings: medicalPickups.length > 0 ? medicalPickups : validDeliverable,
+      deliveryBuildings: medicalDeliveries.length > 0 ? medicalDeliveries : validDeliverable,
+      preferredPickups: clinics.length > 0 ? clinics : kiosks,
+      preferredDeliveries: [...clinics, ...schools],
+    };
+  }
+
+  if (cargoCategory === 'luxury' || cargoCategory === 'furniture') {
+    const upscalePickups = [...cafes, ...shops, ...kiosks, ...stations];
+    const upscaleDeliveries = [...residential, ...cafes, ...shops];
+    return {
+      pickupBuildings: upscalePickups.length > 0 ? upscalePickups : validDeliverable,
+      deliveryBuildings: upscaleDeliveries.length > 0 ? upscaleDeliveries : validDeliverable,
+      preferredPickups: cafes,
+      preferredDeliveries: cafes,
+    };
+  }
+
+  // 'standard' | 'clothing' | 'electronics': include schools in delivery pool alongside residential
+  const generalPickups = [...shops, ...stations, ...kiosks, ...cafes];
+  const generalDeliveries = [...residential, ...schools, ...cafes];
   return {
-    pickupBuildings: commercialPickups.length > 0 ? commercialPickups : validDeliverable,
-    deliveryBuildings:
-      residentialDeliveries.length > 0 ? residentialDeliveries : validDeliverable,
+    pickupBuildings: generalPickups.length > 0 ? generalPickups : validDeliverable,
+    deliveryBuildings: generalDeliveries.length > 0 ? generalDeliveries : validDeliverable,
+    preferredPickups: [],
+    preferredDeliveries: schools,
   };
+}
+
+function pickThematicPickupBuilding(
+  rngState: number,
+  pools: ReturnType<typeof getBuildingPools>,
+  cargoCategory: CargoCategory
+): { building: Building; nextState: number } {
+  let state = rngState;
+  if (pools.preferredPickups.length > 0) {
+    const prefChance =
+      cargoCategory === 'medical'
+        ? 0.45
+        : cargoCategory === 'luxury' || cargoCategory === 'furniture'
+          ? 0.24
+          : 0;
+    if (prefChance > 0) {
+      const roll = nextRng(state);
+      state = roll.nextState;
+      if (roll.value < prefChance) {
+        const picked = rngPick(state, pools.preferredPickups);
+        return { building: picked.value, nextState: picked.nextState };
+      }
+    }
+  }
+  const picked = rngPick(state, pools.pickupBuildings);
+  return { building: picked.value, nextState: picked.nextState };
 }
 
 function pickClientNameForBuilding(
@@ -140,6 +274,22 @@ function pickClientNameForBuilding(
     const picked = rngPick(rngState, KIOSK_CLIENT_NAMES);
     return { clientName: picked.value, nextState: picked.nextState };
   }
+  if (building.typ === 'przychodnia') {
+    const picked = rngPick(rngState, CLINIC_CLIENT_NAMES);
+    return { clientName: picked.value, nextState: picked.nextState };
+  }
+  if (building.typ === 'kawiarnia') {
+    const picked = rngPick(rngState, CAFE_CLIENT_NAMES);
+    return { clientName: picked.value, nextState: picked.nextState };
+  }
+  if (building.typ === 'szkola_podstawowa') {
+    const picked = rngPick(rngState, ELEMENTARY_SCHOOL_CLIENT_NAMES);
+    return { clientName: picked.value, nextState: picked.nextState };
+  }
+  if (building.typ === 'liceum') {
+    const picked = rngPick(rngState, HIGH_SCHOOL_CLIENT_NAMES);
+    return { clientName: picked.value, nextState: picked.nextState };
+  }
   const picked = rngPick(rngState, SHOP_CLIENT_NAMES);
   return { clientName: picked.value, nextState: picked.nextState };
 }
@@ -149,7 +299,8 @@ export function buildDeliveryStops(
   orderId: string,
   totalPackages: number,
   pickupBuildingId: string,
-  deliveryPool: readonly Building[]
+  deliveryPool: readonly Building[],
+  preferredDeliveries: readonly Building[] = []
 ): { stops: OrderDeliveryStop[]; nextState: number } {
   let state = rngState;
   const eligible = deliveryPool.filter((b) => b.id !== pickupBuildingId);
@@ -167,6 +318,20 @@ export function buildDeliveryStops(
 
   const chosen: Building[] = [];
   const usedIds = new Set<string>();
+
+  // Optional thematic delivery seed (e.g. Clinic / Schools / Cafe) so landmark destinations participate
+  const eligiblePreferred = preferredDeliveries.filter((b) => b.id !== pickupBuildingId);
+  if (eligiblePreferred.length > 0 && targetStopCount >= 1) {
+    const prefRoll = nextRng(state);
+    state = prefRoll.nextState;
+    if (prefRoll.value < 0.4) {
+      const prefPick = rngPick(state, eligiblePreferred);
+      state = prefPick.nextState;
+      usedIds.add(prefPick.value.id);
+      chosen.push(prefPick.value);
+    }
+  }
+
   let guard = 0;
 
   while (chosen.length < targetStopCount && guard < targetStopCount * 8) {
@@ -238,15 +403,23 @@ export function generateSingleOffer(
   usedOrderNumbers?: ReadonlySet<number>,
   completedOrdersCount = 0,
   rollingSatisfaction = INITIAL_COMPANY_SATISFACTION,
-  warehouseTier: WarehouseTier = 1
+  warehouseTier: WarehouseTier = 1,
+  unlockedCargoTier: CargoLicenseTier = 0
 ): { offer: OrderOffer; nextState: number } {
   let state = rngState;
   const tier = getReputationTierConfig(reputationLevel);
-  const { pickupBuildings, deliveryBuildings } = getBuildingPools(buildings);
 
-  const pickupPick = rngPick(state, pickupBuildings);
+  const cargoPick = rollCargoCategory(state, unlockedCargoTier);
+  state = cargoPick.nextState;
+  const cargoCategory = cargoPick.category;
+  const cargoConfig = getCargoCategoryConfig(cargoCategory);
+
+  const pools = getBuildingPools(buildings, cargoCategory);
+  const { deliveryBuildings, preferredDeliveries } = pools;
+
+  const pickupPick = pickThematicPickupBuilding(state, pools, cargoCategory);
   state = pickupPick.nextState;
-  const pickupBuilding = pickupPick.value;
+  const pickupBuilding = pickupPick.building;
   const pickupLocation = toOrderLocation(pickupBuilding);
 
   const clientPick = pickClientNameForBuilding(state, pickupBuilding);
@@ -260,7 +433,7 @@ export function generateSingleOffer(
     rateBiasExponent
   );
   state = ratePick.nextState;
-  const ratePerPackage = ratePick.value;
+  const ratePerPackage = roundCurrency(ratePick.value * cargoConfig.multiplier);
 
   const createdDate = getCalendarDateFromElapsedDays(Math.floor(currentMinutes / MINUTES_PER_DAY));
   const createdAtGameDay = createdDate.gameDay;
@@ -332,7 +505,8 @@ export function generateSingleOffer(
       id,
       packagesPerWeek,
       pickupBuilding.id,
-      deliveryBuildings
+      deliveryBuildings,
+      preferredDeliveries
     );
     state = sampleStops.nextState;
 
@@ -346,6 +520,7 @@ export function generateSingleOffer(
       reputationTierAtCreation: reputationLevel,
       pickupLocation,
       ratePerPackage,
+      cargoCategory,
       createdAtGameDay,
       createdAtMinutes: currentMinutes,
       expiresAtGameDay,
@@ -418,7 +593,8 @@ export function generateSingleOffer(
     id,
     totalPackages,
     pickupBuilding.id,
-    deliveryBuildings
+    deliveryBuildings,
+    preferredDeliveries
   );
   state = stopsResult.nextState;
 
@@ -433,6 +609,7 @@ export function generateSingleOffer(
     reputationTierAtCreation: reputationLevel,
     pickupLocation,
     ratePerPackage,
+    cargoCategory,
     createdAtGameDay,
     createdAtMinutes: currentMinutes,
     expiresAtGameDay,
@@ -453,9 +630,9 @@ export function generateSingleOffer(
  * - 14-day completion window after acceptance (`durationDays = 14`)
  * - Target warehouse tier & package count (40%–60% of target capacity):
  *   - Tier 1 -> target Tier 2 (65 cap -> 26–39 packages)
- *   - Tier 2/3 -> 50/50 roll between current tier and tier + 1
+ *   - Tier 2/3 -> alternating current tier / tier + 1
  *   - Tier 4 -> always target Tier 4 (180 cap -> 72–108 packages)
- * - Rate per package: 0.85x–1.15x of a normal reputation-tier rate
+ * - Rate per package: 0.85x–1.15x of normal reputation-tier rate, scaled by unlocked cargo category multiplier
  */
 export function generateSpecialOffer(
   state: OrderEconomyState,
@@ -468,11 +645,19 @@ export function generateSpecialOffer(
 } {
   let rng = state.randomRngState;
   const tier = getReputationTierConfig(state.reputationLevel);
-  const { pickupBuildings, deliveryBuildings } = getBuildingPools(buildings);
 
-  const pickupPick = rngPick(rng, pickupBuildings);
+  const unlockedCargoTier = clampCargoLicenseTier(state.unlockedCargoTier ?? 0);
+  const cargoPick = rollCargoCategory(rng, unlockedCargoTier);
+  rng = cargoPick.nextState;
+  const cargoCategory = cargoPick.category;
+  const cargoConfig = getCargoCategoryConfig(cargoCategory);
+
+  const pools = getBuildingPools(buildings, cargoCategory);
+  const { deliveryBuildings, preferredDeliveries } = pools;
+
+  const pickupPick = pickThematicPickupBuilding(rng, pools, cargoCategory);
   rng = pickupPick.nextState;
-  const pickupBuilding = pickupPick.value;
+  const pickupBuilding = pickupPick.building;
   const pickupLocation = toOrderLocation(pickupBuilding);
 
   const clientPick = pickClientNameForBuilding(rng, pickupBuilding);
@@ -497,7 +682,10 @@ export function generateSpecialOffer(
     SPECIAL_OFFER_RATE_MULTIPLIER_MIN +
     rateMultStep.value *
       (SPECIAL_OFFER_RATE_MULTIPLIER_MAX - SPECIAL_OFFER_RATE_MULTIPLIER_MIN);
-  const ratePerPackage = Math.max(0.05, roundCurrency(baseRatePick.value * rateMultiplier));
+  const ratePerPackage = Math.max(
+    0.05,
+    roundCurrency(baseRatePick.value * rateMultiplier * cargoConfig.multiplier)
+  );
 
   const currentWarehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
   const useHigherTier = Boolean(state.specialOfferHigherTierNext);
@@ -545,7 +733,8 @@ export function generateSpecialOffer(
     id,
     totalPackages,
     pickupBuilding.id,
-    deliveryBuildings
+    deliveryBuildings,
+    preferredDeliveries
   );
   rng = stopsResult.nextState;
 
@@ -561,6 +750,7 @@ export function generateSpecialOffer(
     reputationTierAtCreation: state.reputationLevel,
     pickupLocation,
     ratePerPackage,
+    cargoCategory,
     createdAtGameDay,
     createdAtMinutes: currentMinutes,
     expiresAtGameDay,
@@ -626,6 +816,7 @@ export function generateOffersBatch(
   const currentGameDay = Math.floor(Math.max(0, currentMinutes) / MINUTES_PER_DAY) + 1;
   const rollingSatisfaction = getRolling30DaySatisfaction(state, currentGameDay);
   const warehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
+  const unlockedCargoTier = clampCargoLicenseTier(state.unlockedCargoTier ?? 0);
 
   for (let i = 0; i < toGenerate; i++) {
     const generated = generateSingleOffer(
@@ -637,7 +828,8 @@ export function generateOffersBatch(
       usedOrderNumbers,
       state.completedOrdersCount,
       rollingSatisfaction,
-      warehouseTier
+      warehouseTier,
+      unlockedCargoTier
     );
     usedOrderNumbers.add(generated.offer.orderNumber);
     newOffers.push(generated.offer);

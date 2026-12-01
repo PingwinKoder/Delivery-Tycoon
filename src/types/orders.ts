@@ -8,6 +8,27 @@ export type OrderKind = 'short_term' | 'long_term';
 
 export type OrderStatus = 'pending' | 'active' | 'completed' | 'terminated' | 'expired';
 
+export type CargoCategory =
+  | 'standard'
+  | 'clothing'
+  | 'furniture'
+  | 'electronics'
+  | 'medical'
+  | 'luxury';
+
+export type CargoLicenseTier = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface CargoCategoryConfig {
+  id: CargoCategory;
+  tier: CargoLicenseTier;
+  /** Percentage bonus added to per-package rate (0, 5, 10, 15, 20, 25) */
+  bonusPct: number;
+  /** Multiplier applied to base per-package rate (1.00 .. 1.25) */
+  multiplier: number;
+  /** One-time USD license purchase cost (0 for base 'standard' category) */
+  cost: number;
+}
+
 export interface ReputationTierConfig {
   level: ReputationLevel;
   name: string;
@@ -56,6 +77,8 @@ export interface OrderOfferBase {
   pickupLocation: OrderLocation;
   /** USD earned per delivered package (rounded to cents) */
   ratePerPackage: number;
+  /** Cargo category of this order (missing in legacy saves -> treated as 'standard') */
+  cargoCategory?: CargoCategory;
   /** 1-based gameplay day when offer appeared */
   createdAtGameDay: number;
   createdAtMinutes: number;
@@ -645,4 +668,6 @@ export interface OrderEconomyState {
   quickBoxLicenseOwned: boolean;
   /** Owned QuickBox parcel lockers (under construction or active) across the 8 city slots */
   quickBoxes: OwnedQuickBox[];
+  /** Highest unlocked sequential cargo license tier (0 = standard only, 1..5 = licensed categories) */
+  unlockedCargoTier: CargoLicenseTier;
 }

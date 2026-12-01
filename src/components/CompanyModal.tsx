@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
+  Award,
   Ban,
   Bike,
   Building2,
@@ -22,6 +23,7 @@ import {
 import { getMonthName, t, translateOrderText } from '../i18n/translations';
 import type {
   ActiveVehicleSelection,
+  CargoCategory,
   CompanyCourier,
   CourierQualification,
   OrderEconomyState,
@@ -39,12 +41,14 @@ import {
   BASE_FUEL_PRICE_PER_LITER,
   BICYCLE_PURCHASE_COST,
   BIKE_COURIER_CAPACITY,
+  CARGO_CATEGORIES,
   CAT_B_COURSE_COST,
   COURIER_INSURANCE_COST,
   HIRED_BIKE_COURIER_SALARY,
   HIRED_VAN_DRIVER_SALARY,
   INITIAL_COMPANY_SATISFACTION,
   LOW_DURABILITY_SPEED_THRESHOLD,
+  MAX_CARGO_LICENSE_TIER,
   MAX_EMPLOYEES,
   MAX_PARKING_SPOTS,
   MAX_TWO_WHEELERS,
@@ -58,6 +62,7 @@ import {
   REPAIR_AVAILABLE_DURABILITY_THRESHOLD,
   SCOOTER_MODELS,
   SCOOTER_MODEL_IDS_ORDER,
+  STANDARD_CARGO_CATEGORY,
   VAN_MODELS,
   VAN_MODEL_IDS_BY_CONDITION,
   WAREHOUSE_TIERS,
@@ -65,6 +70,7 @@ import {
   calculateVehicleRefuelCost,
   calculateVehicleRepairCost,
   canCourierDriveVehicle,
+  clampCargoLicenseTier,
   countHiredCouriers,
   createEmptyCurrentMonthLedger,
   findCourierAssignedToVehicle,
@@ -91,7 +97,7 @@ import {
   vehiclesEqual,
 } from '../utils/orderEconomy';
 
-type CompanyTabId = 'base' | 'fleet' | 'employees' | 'finances';
+type CompanyTabId = 'base' | 'fleet' | 'employees' | 'licenses' | 'finances';
 
 function formatMissingFunds(cost: number, balance: number, lang: SupportedLanguage): string {
   const missing = Math.round(Math.max(0, cost - balance) * 100) / 100;
@@ -439,6 +445,24 @@ interface CompanyModalProps {
   onAssignCourierVehicle: (slotIndex: number, vehicle: ActiveVehicleSelection | null) => void;
   onBuyQuickBoxLicense: () => void;
   onEnterQuickBoxPlacementMode: () => void;
+  onBuyNextCargoLicense: () => void;
+}
+
+function getCargoBonusBadgeClass(category: CargoCategory): string {
+  switch (category) {
+    case 'clothing':
+      return 'bg-sky-500/15 border-sky-400/45 text-sky-200';
+    case 'furniture':
+      return 'bg-amber-500/15 border-amber-400/45 text-amber-200';
+    case 'electronics':
+      return 'bg-indigo-500/15 border-indigo-400/45 text-indigo-200';
+    case 'medical':
+      return 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200';
+    case 'luxury':
+      return 'bg-fuchsia-500/15 border-fuchsia-400/45 text-fuchsia-200';
+    default:
+      return 'bg-slate-700/60 border-slate-600/80 text-slate-300';
+  }
 }
 
 interface CourierVehicleDropdownProps {
@@ -655,6 +679,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   onAssignCourierVehicle,
   onBuyQuickBoxLicense,
   onEnterQuickBoxPlacementMode,
+  onBuyNextCargoLicense,
 }) => {
   const [activeTab, setActiveTab] = useState<CompanyTabId>('base');
   const [vanShopCondition, setVanShopCondition] = useState<VanCondition>('used');
@@ -969,6 +994,27 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
             >
               <Users className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
               <span>{t(language, 'company.tabEmployees')}</span>
+            </button>
+
+            <button
+              id="company-tab-licenses"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'licenses'}
+              aria-controls="company-panel-licenses"
+              onClick={() => setActiveTab('licenses')}
+              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'licenses'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+                }`}
+            >
+              <Award className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
+              <span>{t(language, 'company.tabLicenses')}</span>
+              <span
+                className={`font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs ${activeTab === 'licenses' ? 'text-slate-900' : 'text-slate-400'}`}
+              >
+                ({clampCargoLicenseTier(economyState.unlockedCargoTier ?? 0)}/{MAX_CARGO_LICENSE_TIER})
+              </span>
             </button>
 
             <button
@@ -2992,6 +3038,154 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     </div>
                   )}
                 </section>
+              </div>
+            );
+          })()}
+
+          {/* TAB 4: CARGO CATEGORY LICENSES */}
+          {activeTab === 'licenses' && (() => {
+            const unlockedTier = clampCargoLicenseTier(economyState.unlockedCargoTier ?? 0);
+            return (
+              <div
+                id="company-panel-licenses"
+                role="tabpanel"
+                aria-labelledby="company-tab-licenses"
+                className="space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5"
+              >
+                {/* Header Summary */}
+                <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+                      <Award className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
+                      <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100 truncate">
+                        {t(language, 'company.licensesTitle')}
+                      </h3>
+                    </div>
+                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-slate-400 leading-snug">
+                      {t(language, 'company.licensesSubtitle')}
+                    </p>
+                  </div>
+                  <span className="self-start sm:self-center px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-amber-500/15 border border-amber-400/45 text-amber-300 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums whitespace-nowrap shrink-0">
+                    {t(language, 'company.licensesLevelBadge', {
+                      current: unlockedTier,
+                      max: MAX_CARGO_LICENSE_TIER,
+                    })}
+                  </span>
+                </section>
+
+                {/* Free Base Category Card: Standard Parcels */}
+                <article className="rounded-lg bg-[#162030] border border-emerald-500/45 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <Package className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-300 shrink-0" aria-hidden="true" />
+                      <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100">
+                        {t(language, `cargo.${STANDARD_CARGO_CATEGORY.id}.name`)}
+                      </h4>
+                      <span className={`px-1.5 py-0.5 rounded border text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums ${getCargoBonusBadgeClass('standard')}`}>
+                        +0%
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-slate-300">
+                        {t(language, 'company.licensesFreeBadge')}
+                      </span>
+                    </div>
+                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-snug">
+                      {t(language, `cargo.${STANDARD_CARGO_CATEGORY.id}.desc`)}
+                    </p>
+                  </div>
+                  <span className="self-start sm:self-center inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
+                    <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t(language, 'company.licensesStatusActive')}</span>
+                  </span>
+                </article>
+
+                {/* Sequential 5 License Cards (Tier 1 -> Tier 5) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  {CARGO_CATEGORIES.map((cfg) => {
+                    const isUnlocked = cfg.tier <= unlockedTier;
+                    const isNext = cfg.tier === unlockedTier + 1;
+                    const isLocked = cfg.tier > unlockedTier + 1;
+                    const canAfford = economyState.balance >= cfg.cost;
+
+                    return (
+                      <article
+                        key={cfg.id}
+                        className={`rounded-lg p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-2 transition-colors ${
+                          isUnlocked
+                            ? 'bg-[#16222e] border border-emerald-500/50'
+                            : isNext
+                              ? 'bg-[#1a2234] border border-amber-400/65 shadow-sm'
+                              : 'bg-slate-900/65 border border-slate-800/90 opacity-70'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800/95 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums text-slate-300 shrink-0">
+                                {t(language, 'company.licensesTierLabel', { tier: cfg.tier })}
+                              </span>
+                              <h4 className={`text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold leading-snug ${isLocked ? 'text-slate-400' : 'text-slate-100'}`}>
+                                {t(language, `cargo.${cfg.id}.name`)}
+                              </h4>
+                            </div>
+                            <span
+                              className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded border text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums whitespace-nowrap shrink-0 ${getCargoBonusBadgeClass(cfg.id)}`}
+                            >
+                              +{cfg.bonusPct}%
+                            </span>
+                          </div>
+                          <p className={`text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-snug ${isLocked ? 'text-slate-500' : 'text-slate-400'}`}>
+                            {t(language, `cargo.${cfg.id}.desc`)}
+                          </p>
+                        </div>
+
+                        <div className="pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-2">
+                          <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums text-slate-400">
+                            {t(language, 'company.licensesBonusRate', { bonus: `+${cfg.bonusPct}%` })}
+                          </span>
+
+                          {isUnlocked ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
+                              <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
+                              <span>{t(language, 'company.licensesStatusUnlocked')}</span>
+                            </span>
+                          ) : isNext ? (
+                            <div className="flex flex-col items-end gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={!canAfford}
+                                onClick={onBuyNextCargoLicense}
+                                className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors whitespace-nowrap touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                                  canAfford
+                                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer focus-visible:outline-amber-300'
+                                    : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-80 focus-visible:outline-slate-400'
+                                }`}
+                              >
+                                {t(language, 'company.licensesBuyBtn', {
+                                  cost: formatCurrencyUsd(cfg.cost, false),
+                                })}
+                              </button>
+                              {!canAfford && (
+                                <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-mono-nums text-rose-400">
+                                  {formatMissingFunds(cfg.cost, economyState.balance, language)}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-500 shrink-0">
+                              <Lock className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
+                              <span className="font-semibold">
+                                {t(language, 'company.licensesStatusLocked')}
+                              </span>
+                              <span className="font-mono-nums text-slate-400">
+                                ({formatCurrencyUsd(cfg.cost, false)})
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
               </div>
             );
           })()}

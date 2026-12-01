@@ -61,6 +61,7 @@ import {
   INITIAL_WAREHOUSE_TIER,
   LOW_DURABILITY_SPEED_MULTIPLIER,
   LOW_DURABILITY_SPEED_THRESHOLD,
+  MAX_CARGO_LICENSE_TIER,
   MAX_EMPLOYEES,
   MAX_PARKING_SPOTS,
   MAX_TWO_WHEELERS,
@@ -83,6 +84,7 @@ import {
   VAN_REPAIR_COST_MULTIPLIER,
   WAREHOUSE_TIERS,
   calculateQuickBoxReadyTime,
+  clampCargoLicenseTier,
   clampFuelLiters,
   clampVehicleDurability,
   createClockRandomSeed,
@@ -92,6 +94,7 @@ import {
   createOwnedScooter,
   createOwnedVan,
   getBicycleResaleValue,
+  getNextCargoLicenseConfig,
   getScooterModelSpec,
   getScooterResaleValue,
   getVanModelSpec,
@@ -370,6 +373,7 @@ export function createInitialOrderEconomyState(
     nextFuelPriceChangeGameDay: INITIAL_NEXT_FUEL_PRICE_CHANGE_GAME_DAY,
     quickBoxLicenseOwned: false,
     quickBoxes: [],
+    unlockedCargoTier: 0,
   };
 
   // Day 1 starts with 2 deterministic unread offers immediately available
@@ -2133,5 +2137,33 @@ export function purchaseEmployeeLicense(state: OrderEconomyState): UpgradePurcha
     },
     purchased: true,
     cost: next.cost,
+  };
+}
+
+/**
+ * Purchases the next sequential cargo category license (1 -> 2 -> 3 -> 4 -> 5),
+ * deducting its one-time USD fee and unlocking higher-margin parcel offers.
+ */
+export function buyNextCargoLicense(state: OrderEconomyState): UpgradePurchaseResult {
+  const currentTier = clampCargoLicenseTier(state.unlockedCargoTier ?? 0);
+  if (currentTier >= MAX_CARGO_LICENSE_TIER) {
+    return { state, purchased: false, cost: 0, reason: 'max_reached' };
+  }
+  const nextConfig = getNextCargoLicenseConfig(currentTier);
+  if (!nextConfig) {
+    return { state, purchased: false, cost: 0, reason: 'max_reached' };
+  }
+  if (state.balance < nextConfig.cost) {
+    return { state, purchased: false, cost: nextConfig.cost, reason: 'insufficient_funds' };
+  }
+
+  return {
+    state: {
+      ...state,
+      balance: roundCurrency(state.balance - nextConfig.cost),
+      unlockedCargoTier: nextConfig.tier,
+    },
+    purchased: true,
+    cost: nextConfig.cost,
   };
 }

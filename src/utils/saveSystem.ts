@@ -1,6 +1,7 @@
 import type {
   ActiveOrder,
   ActiveVehicleSelection,
+  CargoLicenseTier,
   CompanyCourier,
   CurrentMonthLedger,
   OrderEconomyState,
@@ -33,6 +34,7 @@ import {
   SPECIAL_OFFER_INITIAL_MIN_DAY,
   WAREHOUSE_TIERS,
   calculateReputationLevel,
+  clampCargoLicenseTier,
   clampFuelLiters,
   clampFuelPrice,
   clampVehicleDurability,
@@ -44,6 +46,7 @@ import {
   getScooterModelSpec,
   getSeasonalTargetFuelPrice,
   getVanModelSpec,
+  isValidCargoCategory,
   isValidScooterModelId,
   isValidVanModelId,
 } from './orderEconomy/constantsAndHelpers';
@@ -128,6 +131,8 @@ export interface SavedGameState {
   quickBoxLicenseOwned?: boolean;
   /** Owned QuickBox parcel lockers (optional in legacy saves -> []) */
   quickBoxes?: OwnedQuickBox[];
+  /** Highest unlocked sequential cargo license tier (0..5; optional in legacy saves -> 0) */
+  unlockedCargoTier?: CargoLicenseTier;
   /** 1-based gameplay day when the next rare special order can appear (optional in legacy saves) */
   nextSpecialOfferGameDay?: number;
   /** Alternates target warehouse tier for Tier 2/3 special orders (optional in legacy saves -> false) */
@@ -908,6 +913,23 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         ? Math.floor(cloned.economyState.nextSpecialOfferGameDay)
         : fallbackNextSpecialDay;
 
+  const safeUnlockedCargoTier = clampCargoLicenseTier(
+    cloned.unlockedCargoTier ??
+      (isPlainObject(cloned.economyState) ? cloned.economyState.unlockedCargoTier : undefined) ??
+      0
+  );
+
+  const normalizeCargoCategoryOnItem = <T extends { cargoCategory?: unknown }>(item: T): T => {
+    if (item && typeof item === 'object' && 'cargoCategory' in item) {
+      const safeCat = isValidCargoCategory(item.cargoCategory) ? item.cargoCategory : 'standard';
+      return { ...item, cargoCategory: safeCat };
+    }
+    return item;
+  };
+
+  const normalizedOfferedOrders = safeOfferedOrders.map(normalizeCargoCategoryOnItem);
+  const normalizedActiveOrders = safeActiveOrders.map(normalizeCargoCategoryOnItem);
+
   const safeSpecialOfferHigherTierNext = Boolean(
     typeof cloned.specialOfferHigherTierNext === 'boolean'
       ? cloned.specialOfferHigherTierNext
@@ -934,6 +956,9 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       safeCouriers.length > 0
         ? safeCouriers.map(({ inRoute: _inRoute, ...companyCourier }) => companyCourier)
         : normalizedEconomyState.couriers;
+    const normalizedArchivedOrders = Array.isArray(normalizedEconomyState.archivedOrders)
+      ? normalizedEconomyState.archivedOrders.map(normalizeCargoCategoryOnItem)
+      : [];
 
     normalizedEconomyState = {
       ...normalizedEconomyState,
@@ -965,8 +990,9 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         vehicle: { ...r.vehicle },
       })),
       couriers: cleanCompanyCouriers,
-      pendingOffers: safeOfferedOrders,
-      activeOrders: safeActiveOrders,
+      pendingOffers: normalizedOfferedOrders,
+      activeOrders: normalizedActiveOrders,
+      archivedOrders: normalizedArchivedOrders,
       warehousePackages: safeWarehousePackages,
       warehouseInventory: mergedInventory.warehouseInventory,
       weeklyPriorityOrder: normalizeWeeklyPriorityOrderMap(
@@ -980,6 +1006,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       nextFuelPriceChangeGameDay: rawNextFuelChangeDay,
       quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
       quickBoxes: safeQuickBoxes.map((qb) => ({ ...qb })),
+      unlockedCargoTier: safeUnlockedCargoTier,
     };
   }
 
@@ -1005,6 +1032,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     nextFuelPriceChangeGameDay: rawNextFuelChangeDay,
     quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
     quickBoxes: safeQuickBoxes,
+    unlockedCargoTier: safeUnlockedCargoTier,
     nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
     specialOfferHigherTierNext: safeSpecialOfferHigherTierNext,
     recentDailyOfferCounts: safeRecentDailyOfferCounts,
@@ -1013,8 +1041,8 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     activeVehicle: safeActiveVehicle,
     pendingVehicleRepairs: safePendingRepairs,
     couriers: safeCouriers,
-    offeredOrders: safeOfferedOrders,
-    activeOrders: safeActiveOrders,
+    offeredOrders: normalizedOfferedOrders,
+    activeOrders: normalizedActiveOrders,
     weeklyPlan: safeWeeklyPlan,
     warehousePackages: safeWarehousePackages,
     warehouseInventory: mergedInventory.warehouseInventory,
@@ -1181,6 +1209,7 @@ export function createSavedGameState(
       ? Math.floor(economyState.nextSpecialOfferGameDay)
       : Math.max(SPECIAL_OFFER_INITIAL_MIN_DAY, gameDay + 14);
   const savedSpecialOfferHigherTierNext = Boolean(economyState.specialOfferHigherTierNext);
+  const savedUnlockedCargoTier = clampCargoLicenseTier(economyState.unlockedCargoTier ?? 0);
   const savedRecentDailyOfferCounts: number[] = Array.isArray(economyState.recentDailyOfferCounts)
     ? economyState.recentDailyOfferCounts
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
@@ -1226,6 +1255,7 @@ export function createSavedGameState(
     quickBoxes: Array.isArray(economyState.quickBoxes)
       ? economyState.quickBoxes.map((qb) => ({ ...qb }))
       : [],
+    unlockedCargoTier: savedUnlockedCargoTier,
     nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
     specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
     recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
@@ -1250,6 +1280,7 @@ export function createSavedGameState(
       quickBoxes: Array.isArray(economyState.quickBoxes)
         ? economyState.quickBoxes.map((qb) => ({ ...qb }))
         : [],
+      unlockedCargoTier: savedUnlockedCargoTier,
       nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
       specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
       recentDailyOfferCounts: [...savedRecentDailyOfferCounts],

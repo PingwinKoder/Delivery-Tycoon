@@ -1,5 +1,8 @@
 import type {
   ActiveOrder,
+  CargoCategory,
+  CargoCategoryConfig,
+  CargoLicenseTier,
   CurrentMonthLedger,
   OrderEconomyState,
   OwnedScooter,
@@ -613,6 +616,79 @@ export const EMPLOYEE_LICENSE_COSTS: Readonly<Record<number, number>> = {
   5: 7500,
   6: 10500,
 };
+
+/** Path 4: 5 sequential licensed cargo categories (unlocked strictly 1 -> 2 -> 3 -> 4 -> 5) */
+export const MAX_CARGO_LICENSE_TIER: CargoLicenseTier = 5;
+
+export const STANDARD_CARGO_CATEGORY: CargoCategoryConfig = {
+  id: 'standard',
+  tier: 0,
+  bonusPct: 0,
+  multiplier: 1.0,
+  cost: 0,
+};
+
+export const CARGO_CATEGORIES: readonly CargoCategoryConfig[] = [
+  { id: 'clothing', tier: 1, bonusPct: 5, multiplier: 1.05, cost: 1200 },
+  { id: 'furniture', tier: 2, bonusPct: 10, multiplier: 1.1, cost: 2500 },
+  { id: 'electronics', tier: 3, bonusPct: 15, multiplier: 1.15, cost: 4500 },
+  { id: 'medical', tier: 4, bonusPct: 20, multiplier: 1.2, cost: 7500 },
+  { id: 'luxury', tier: 5, bonusPct: 25, multiplier: 1.25, cost: 11500 },
+] as const;
+
+export const ALL_CARGO_CATEGORIES: readonly CargoCategoryConfig[] = [
+  STANDARD_CARGO_CATEGORY,
+  ...CARGO_CATEGORIES,
+] as const;
+
+const CARGO_CATEGORY_BY_ID: Readonly<Record<CargoCategory, CargoCategoryConfig>> = {
+  standard: STANDARD_CARGO_CATEGORY,
+  clothing: CARGO_CATEGORIES[0],
+  furniture: CARGO_CATEGORIES[1],
+  electronics: CARGO_CATEGORIES[2],
+  medical: CARGO_CATEGORIES[3],
+  luxury: CARGO_CATEGORIES[4],
+};
+
+export function clampCargoLicenseTier(value: unknown): CargoLicenseTier {
+  const num = Math.floor(Number(value));
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  if (num >= 5) return 5;
+  return num as CargoLicenseTier;
+}
+
+export function isValidCargoCategory(value: unknown): value is CargoCategory {
+  return (
+    value === 'standard' ||
+    value === 'clothing' ||
+    value === 'furniture' ||
+    value === 'electronics' ||
+    value === 'medical' ||
+    value === 'luxury'
+  );
+}
+
+export function getCargoCategoryConfig(category?: CargoCategory): CargoCategoryConfig {
+  if (category && isValidCargoCategory(category)) {
+    return CARGO_CATEGORY_BY_ID[category];
+  }
+  return STANDARD_CARGO_CATEGORY;
+}
+
+export function getNextCargoLicenseConfig(
+  unlockedTier: CargoLicenseTier
+): CargoCategoryConfig | null {
+  const safeTier = clampCargoLicenseTier(unlockedTier);
+  if (safeTier >= MAX_CARGO_LICENSE_TIER) return null;
+  return CARGO_CATEGORIES.find((cfg) => cfg.tier === safeTier + 1) ?? null;
+}
+
+export function getUnlockedCargoCategories(
+  unlockedTier: CargoLicenseTier
+): CargoCategoryConfig[] {
+  const safeTier = clampCargoLicenseTier(unlockedTier);
+  return ALL_CARGO_CATEGORIES.filter((cfg) => cfg.tier <= safeTier);
+}
 
 /** Offer inflow schedule constants */
 export const INITIAL_OFFERS_COUNT = 2;

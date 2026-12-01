@@ -20,6 +20,7 @@ import {
 } from '../i18n/translations';
 import type {
   ActiveOrder,
+  CargoCategory,
   OrderEconomyState,
   OrderOffer,
   WeeklyScheduleTask,
@@ -37,6 +38,7 @@ import {
   calculateMonthlyCompanyCosts,
   countUnreadOffers,
   formatCurrencyUsd,
+  getCargoCategoryConfig,
   getLongTermContractTotalPackages,
   getScheduledTasksForWeekday,
   roundCurrency,
@@ -44,6 +46,40 @@ import {
 import type { SupportedLanguage } from '../utils/settingsSystem';
 
 type OrdersTabId = 'offers' | 'special' | 'active' | 'schedule';
+
+function getOrderCargoBadgeClass(category: CargoCategory): string {
+  switch (category) {
+    case 'clothing':
+      return 'bg-sky-500/15 border-sky-400/45 text-sky-200';
+    case 'furniture':
+      return 'bg-amber-500/15 border-amber-400/45 text-amber-200';
+    case 'electronics':
+      return 'bg-indigo-500/15 border-indigo-400/45 text-indigo-200';
+    case 'medical':
+      return 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200';
+    case 'luxury':
+      return 'bg-fuchsia-500/15 border-fuchsia-400/45 text-fuchsia-200';
+    default:
+      return 'bg-slate-800/90 border-slate-600/75 text-slate-300';
+  }
+}
+
+const CargoCategoryBadge: React.FC<{
+  category?: CargoCategory;
+  language: SupportedLanguage;
+}> = ({ category, language }) => {
+  const cfg = getCargoCategoryConfig(category);
+  const shortLabel = t(language, `cargo.${cfg.id}.short`);
+  const badgeText = cfg.bonusPct > 0 ? `${shortLabel} +${cfg.bonusPct}%` : shortLabel;
+  return (
+    <span
+      title={t(language, `cargo.${cfg.id}.name`)}
+      className={`px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded border text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold font-mono-nums whitespace-nowrap shrink-0 ${getOrderCargoBadgeClass(cfg.id)}`}
+    >
+      {badgeText}
+    </span>
+  );
+};
 
 interface OrdersModalProps {
   isOpen: boolean;
@@ -1145,9 +1181,9 @@ const OfferCard: React.FC<OfferCardProps> = ({
           : 'bg-[#182030] border border-slate-700/85'
       }`}
     >
-      {/* 1. Order type + expiry */}
+      {/* 1. Order type + cargo category badge + expiry */}
       <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
-        <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
+        <div className="flex items-center flex-wrap gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
           {isSpecial && (
             <Sparkles
               className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 text-violet-300 shrink-0"
@@ -1165,6 +1201,7 @@ const OfferCard: React.FC<OfferCardProps> = ({
                 ? t(language, 'orders.kindLongTerm')
                 : t(language, 'orders.kindShortTerm')}
           </span>
+          <CargoCategoryBadge category={offer.cargoCategory} language={language} />
           {offer.kind === 'long_term' && offer.pickupDaysPerWeek === 2 && (
             <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-sky-500/15 border border-sky-400/45 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-sky-200 font-mono-nums whitespace-nowrap shrink-0">
               {t(language, 'orders.freqTwicePerWeek')}
@@ -1357,9 +1394,9 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
           : 'bg-[#182030] border border-slate-700/85'
       }`}
     >
-      {/* 1. Order type + remaining time */}
+      {/* 1. Order type + cargo category badge + remaining time */}
       <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
-        <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
+        <div className="flex items-center flex-wrap gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
           {isSpecial && (
             <Sparkles
               className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 text-violet-300 shrink-0"
@@ -1377,6 +1414,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
                 ? t(language, 'orders.kindLongTerm')
                 : t(language, 'orders.kindShortTerm')}
           </span>
+          <CargoCategoryBadge category={order.cargoCategory} language={language} />
           {order.kind === 'long_term' && order.pickupDaysPerWeek === 2 && (
             <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-sky-500/15 border border-sky-400/45 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-sky-200 font-mono-nums whitespace-nowrap shrink-0">
               {t(language, 'orders.freqTwicePerWeek')}

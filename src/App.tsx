@@ -45,6 +45,8 @@ import {
   advanceOrderEconomy,
   applyVehicleWearBatch,
   assignCourierVehicle,
+  buyNextCargoLicense,
+  clampCargoLicenseTier,
   completeVehicleRepair,
   countUnreadOffers,
   createInitialOrderEconomyState,
@@ -300,6 +302,12 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     saved.specialOfferHigherTierNext ??
     saved.economyState?.specialOfferHigherTierNext ??
     false;
+  const restoredUnlockedCargoTier = clampCargoLicenseTier(
+    saved.unlockedCargoTier ??
+      saved.economyState?.unlockedCargoTier ??
+      base.unlockedCargoTier ??
+      0
+  );
 
   const fallbackSatisfaction =
     saved.companySatisfaction ?? base.companySatisfaction ?? saved.annualSatisfactionAvg;
@@ -318,6 +326,7 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     recentDailyOfferCounts: restoredRecentDailyOfferCounts,
     nextSpecialOfferGameDay: restoredNextSpecialOfferGameDay,
     specialOfferHigherTierNext: restoredSpecialOfferHigherTierNext,
+    unlockedCargoTier: restoredUnlockedCargoTier,
     currentMonthLedger: saved.currentMonthLedger
       ? { ...saved.currentMonthLedger }
       : base.currentMonthLedger,
@@ -1385,6 +1394,10 @@ export function App() {
     applyEconomyUpdate((prev) => purchaseQuickBoxLicense(prev).state);
   }, [applyEconomyUpdate]);
 
+  const handleBuyNextCargoLicense = useCallback(() => {
+    applyEconomyUpdate((prev) => buyNextCargoLicense(prev).state);
+  }, [applyEconomyUpdate]);
+
   const handleEnterQuickBoxPlacementMode = useCallback(() => {
     setCompanyOpen(false);
     setOrdersOpen(false);
@@ -1577,6 +1590,7 @@ export function App() {
           onAssignCourierVehicle={handleAssignCourierVehicle}
           onBuyQuickBoxLicense={handleBuyQuickBoxLicense}
           onEnterQuickBoxPlacementMode={handleEnterQuickBoxPlacementMode}
+          onBuyNextCargoLicense={handleBuyNextCargoLicense}
         />
       )}
 
