@@ -72,6 +72,8 @@ import {
   QUICKBOX_BUILD_COST,
   QUICKBOX_LICENSE_COST,
   QUICKBOX_MAX_SLOTS,
+  RANDOM_EVENT_INITIAL_MAX_DAY,
+  RANDOM_EVENT_INITIAL_MIN_DAY,
   REPAIR_AVAILABLE_DURABILITY_THRESHOLD,
   SCOOTER_CARGO_REPAIR_COST_MULTIPLIER,
   SCOOTER_CARGO_WEAR_PER_WORLD_PX,
@@ -99,6 +101,7 @@ import {
   getScooterResaleValue,
   getVanModelSpec,
   getVanResaleValue,
+  rollRandomEventMinutesInDayRange,
   roundCurrency,
 } from './constantsAndHelpers';
 import { generateOffersBatch } from './offerGenerator';
@@ -323,6 +326,12 @@ export function createInitialOrderEconomyState(
   const starterVehicle: ActiveVehicleSelection = { type: 'bike', index: 1 };
   const initialCouriers = createInitialCouriers(startDate.gameDay, starterVehicle);
   const initialEmployees = syncEmployeesFromCouriers(initialCouriers);
+  const initialRandomRngSeed = (randomSeed ?? createClockRandomSeed()) >>> 0;
+  const initialEventSchedule = rollRandomEventMinutesInDayRange(
+    initialRandomRngSeed,
+    RANDOM_EVENT_INITIAL_MIN_DAY,
+    RANDOM_EVENT_INITIAL_MAX_DAY
+  );
 
   const baseState: OrderEconomyState = {
     balance: INITIAL_BALANCE,
@@ -366,7 +375,7 @@ export function createInitialOrderEconomyState(
     lastSettledMonthKey: startDate.monthKey, // "1-06" so 1 Czerwiec is not billed; 1 Lipiec is first
     nextOrderSeq: 1,
     rngState: initialSeed >>> 0,
-    randomRngState: (randomSeed ?? createClockRandomSeed()) >>> 0,
+    randomRngState: initialEventSchedule.nextState,
     weeklyPriorityOrder: createEmptyWeeklyPriorityOrder(),
     currentFuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
     previousFuelPricePerLiter: BASE_FUEL_PRICE_PER_LITER,
@@ -374,6 +383,10 @@ export function createInitialOrderEconomyState(
     quickBoxLicenseOwned: false,
     quickBoxes: [],
     unlockedCargoTier: 0,
+    nextRandomEventMinutes: initialEventSchedule.minutes,
+    activeRandomEvent: null,
+    recentRandomEventIds: [],
+    activeTemporaryEffects: [],
   };
 
   // Day 1 starts with 2 deterministic unread offers immediately available
@@ -955,7 +968,11 @@ export function requestVehicleRepair(
  */
 export function applyVehicleWearBatch(
   state: OrderEconomyState,
-  wearEntries: ReadonlyArray<{ vehicle: ActiveVehicleSelection; distancePx: number }>
+  wearEntries: ReadonlyArray<{
+    vehicle: ActiveVehicleSelection;
+    distancePx: number;
+    wearMultiplier?: number;
+  }>
 ): OrderEconomyState {
   if (wearEntries.length === 0) return state;
 
@@ -967,7 +984,11 @@ export function applyVehicleWearBatch(
   for (const entry of wearEntries) {
     if (!Number.isFinite(entry.distancePx) || entry.distancePx <= 0) continue;
     const rate = getVehicleWearPerWorldPx(state, entry.vehicle);
-    const wearDelta = entry.distancePx * rate;
+    const wearMult =
+      typeof entry.wearMultiplier === 'number' && Number.isFinite(entry.wearMultiplier)
+        ? Math.max(0.5, Math.min(1.5, entry.wearMultiplier))
+        : 1;
+    const wearDelta = entry.distancePx * rate * wearMult;
     const fuelBurnDelta = entry.distancePx * getVehicleFuelBurnPerWorldPx(state, entry.vehicle);
     if (wearDelta <= 0 && fuelBurnDelta <= 0) continue;
 

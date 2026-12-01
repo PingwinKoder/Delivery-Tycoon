@@ -6,6 +6,7 @@ import { MapCanvas, type MapCanvasController } from './components/MapCanvas';
 import { MonthlyReportModal } from './components/MonthlyReportModal';
 import { OrdersModal } from './components/OrdersModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { RandomEventModal } from './components/RandomEventModal';
 import { SettingsModal, type SettingsOpenedFrom } from './components/SettingsModal';
 import { SkipTimeModal } from './components/SkipTimeModal';
 import { StartScreenModal } from './components/StartScreenModal';
@@ -23,6 +24,7 @@ import type {
   CourierQualification,
   MonthlySettlementRecord,
   OrderEconomyState,
+  RandomEventResolution,
   ScooterModelId,
   VanModelId,
   WarehouseLoadedBatch,
@@ -52,6 +54,7 @@ import {
   createInitialOrderEconomyState,
   fireCourierInSlot,
   formatCurrencyUsd,
+  getActiveTemporaryEffects,
   getFreeWarehouseCapacity,
   getMonthlySatisfaction,
   getNextDayMorningMinutes,
@@ -81,6 +84,7 @@ import {
   rejectOrderOffer,
   requestVehicleRepair,
   resignActiveOrder,
+  resolveRandomEventChoice,
   returnPackagesToWarehouse,
   sellVehicle,
   setOwnerActiveVehicle,
@@ -308,6 +312,30 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
       base.unlockedCargoTier ??
       0
   );
+  const restoredNextRandomEventMinutes =
+    saved.nextRandomEventMinutes ??
+    saved.economyState?.nextRandomEventMinutes ??
+    base.nextRandomEventMinutes;
+  const restoredActiveRandomEvent =
+    saved.activeRandomEvent !== undefined
+      ? saved.activeRandomEvent
+        ? { ...saved.activeRandomEvent }
+        : null
+      : saved.economyState?.activeRandomEvent !== undefined
+        ? saved.economyState.activeRandomEvent
+          ? { ...saved.economyState.activeRandomEvent }
+          : null
+        : null;
+  const restoredRecentRandomEventIds = Array.isArray(saved.recentRandomEventIds)
+    ? [...saved.recentRandomEventIds]
+    : Array.isArray(saved.economyState?.recentRandomEventIds)
+      ? [...saved.economyState.recentRandomEventIds]
+      : [];
+  const restoredTemporaryEffects = Array.isArray(saved.activeTemporaryEffects)
+    ? saved.activeTemporaryEffects.map((e) => ({ ...e }))
+    : Array.isArray(saved.economyState?.activeTemporaryEffects)
+      ? saved.economyState.activeTemporaryEffects.map((e) => ({ ...e }))
+      : [];
 
   const fallbackSatisfaction =
     saved.companySatisfaction ?? base.companySatisfaction ?? saved.annualSatisfactionAvg;
@@ -327,6 +355,10 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     nextSpecialOfferGameDay: restoredNextSpecialOfferGameDay,
     specialOfferHigherTierNext: restoredSpecialOfferHigherTierNext,
     unlockedCargoTier: restoredUnlockedCargoTier,
+    nextRandomEventMinutes: restoredNextRandomEventMinutes,
+    activeRandomEvent: restoredActiveRandomEvent,
+    recentRandomEventIds: restoredRecentRandomEventIds,
+    activeTemporaryEffects: restoredTemporaryEffects,
     currentMonthLedger: saved.currentMonthLedger
       ? { ...saved.currentMonthLedger }
       : base.currentMonthLedger,
@@ -383,7 +415,6 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
 }
 
 export function App() {
-  const [footprintOnly, setFootprintOnly] = useState<boolean>(false);
   const [economyState, setEconomyState] = useState<OrderEconomyState>(() =>
     createInitialOrderEconomyState(PROCEDURAL_BUILDINGS)
   );
@@ -433,6 +464,10 @@ export function App() {
   const [quickBoxPlacementMode, setQuickBoxPlacementMode] = useState<boolean>(false);
   const [pendingQuickBoxSlotId, setPendingQuickBoxSlotId] = useState<string | null>(null);
   const [skipTimeOpen, setSkipTimeOpen] = useState<boolean>(false);
+  const [randomEventOpen, setRandomEventOpen] = useState<boolean>(false);
+  const [randomEventResolution, setRandomEventResolution] =
+    useState<RandomEventResolution | null>(null);
+  const speedBeforeRandomEventRef = useRef<GameSpeed>(1);
   const [monthlyReportRecord, setMonthlyReportRecord] =
     useState<MonthlySettlementRecord | null>(null);
   const lastSeenSettlementIdRef = useRef<string | null>(
@@ -751,6 +786,8 @@ export function App() {
       economyStateRef.current = freshEconomy;
       lastSeenSettlementIdRef.current = freshEconomy.monthlySettlements[0]?.id ?? null;
       setMonthlyReportRecord(null);
+      setRandomEventOpen(false);
+      setRandomEventResolution(null);
       setEconomyState(freshEconomy);
 
       exactGameMinutesRef.current = INITIAL_GAME_MINUTES;
@@ -805,6 +842,8 @@ export function App() {
       economyStateRef.current = restoredEconomy;
       lastSeenSettlementIdRef.current = restoredEconomy.monthlySettlements[0]?.id ?? null;
       setMonthlyReportRecord(null);
+      setRandomEventOpen(false);
+      setRandomEventResolution(null);
       setEconomyState(restoredEconomy);
 
       exactGameMinutesRef.current = restoredMinutes;
@@ -864,6 +903,8 @@ export function App() {
       setSkipTimeOpen(false);
       setSettingsOpen(false);
       setExitConfirmOpen(false);
+      setRandomEventOpen(false);
+      setRandomEventResolution(null);
       setHudVisible(false);
       setInStartPanorama(false);
       setStartScreenOpen(false);
@@ -949,6 +990,7 @@ export function App() {
     settingsOpen ||
     exitConfirmOpen ||
     monthlyReportRecord !== null ||
+    randomEventOpen ||
     quickBoxPlacementMode;
 
   useEffect(() => {
@@ -981,7 +1023,13 @@ export function App() {
       if (nextWhole !== prevWhole) {
         setGameMinutes(nextWhole);
 
-        if (hasEconomyBoundaryBetween(lastEconomyCheckMinutesRef.current, nextWhole)) {
+        if (
+          hasEconomyBoundaryBetween(
+            lastEconomyCheckMinutesRef.current,
+            nextWhole,
+            economyStateRef.current
+          )
+        ) {
           lastEconomyCheckMinutesRef.current = nextWhole;
           const updatedEconomy = applyEconomyUpdate((prev) =>
             advanceOrderEconomy(prev, nextWhole, PROCEDURAL_BUILDINGS)
@@ -1007,10 +1055,6 @@ export function App() {
       }
     };
   }, [gameSpeed, isPausedByOverlay, applyEconomyUpdate]);
-
-  const handleToggleFootprintOnly = useCallback(() => {
-    setFootprintOnly((prev) => !prev);
-  }, []);
 
   const handleChangeGameSpeed = useCallback((speed: GameSpeed) => {
     setGameSpeed(speed);
@@ -1043,6 +1087,83 @@ export function App() {
     setMonthlyReportRecord(null);
     setGameSpeed(speedBeforeMonthlyReportRef.current > 0 ? speedBeforeMonthlyReportRef.current : 1);
   }, []);
+
+  const handleOpenRandomEvent = useCallback(() => {
+    if (!economyStateRef.current.activeRandomEvent) return;
+    speedBeforeRandomEventRef.current = gameSpeedRef.current > 0 ? gameSpeedRef.current : 1;
+    setOrdersOpen(false);
+    setCompanyOpen(false);
+    setSkipTimeOpen(false);
+    setSettingsOpen(false);
+    setGameSpeed(0);
+    setRandomEventResolution(null);
+    setRandomEventOpen(true);
+  }, []);
+
+  const handleMinimizeRandomEvent = useCallback(() => {
+    setRandomEventOpen(false);
+    setRandomEventResolution(null);
+    setGameSpeed(speedBeforeRandomEventRef.current > 0 ? speedBeforeRandomEventRef.current : 1);
+  }, []);
+
+  const handleSelectRandomEventChoice = useCallback(
+    (choiceId: string) => {
+      const nowMinutes = Math.floor(exactGameMinutesRef.current);
+      let resolved: RandomEventResolution | null = null;
+      applyEconomyUpdate((prev) => {
+        const res = resolveRandomEventChoice(prev, choiceId, nowMinutes, PROCEDURAL_BUILDINGS);
+        resolved = res.resolution;
+        return res.state;
+      });
+      if (resolved) {
+        setRandomEventResolution(resolved);
+      }
+    },
+    [applyEconomyUpdate]
+  );
+
+  const handleContinueRandomEvent = useCallback(() => {
+    setRandomEventOpen(false);
+    setRandomEventResolution(null);
+    setGameSpeed(speedBeforeRandomEventRef.current > 0 ? speedBeforeRandomEventRef.current : 1);
+  }, []);
+
+  // Auto-open pending random event modal & pause simulation once its 3h HUD countdown elapses
+  useEffect(() => {
+    const pendingEvent = economyState.activeRandomEvent;
+    if (!pendingEvent) return;
+    if (
+      randomEventOpen ||
+      startScreenOpen ||
+      inStartPanorama ||
+      cameraTransition !== null ||
+      monthlyReportRecord !== null ||
+      quickBoxPlacementMode ||
+      exitConfirmOpen
+    ) {
+      return;
+    }
+    if (gameMinutes >= pendingEvent.autoOpenAtMinutes) {
+      speedBeforeRandomEventRef.current = gameSpeedRef.current > 0 ? gameSpeedRef.current : 1;
+      setOrdersOpen(false);
+      setCompanyOpen(false);
+      setSkipTimeOpen(false);
+      setSettingsOpen(false);
+      setGameSpeed(0);
+      setRandomEventResolution(null);
+      setRandomEventOpen(true);
+    }
+  }, [
+    economyState.activeRandomEvent,
+    gameMinutes,
+    randomEventOpen,
+    startScreenOpen,
+    inStartPanorama,
+    cameraTransition,
+    monthlyReportRecord,
+    quickBoxPlacementMode,
+    exitConfirmOpen,
+  ]);
 
   const handleOpenSkipTime = useCallback(() => {
     setOrdersOpen(false);
@@ -1138,7 +1259,13 @@ export function App() {
   );
 
   const handleApplyVehicleWearBatch = useCallback(
-    (entries: ReadonlyArray<{ vehicle: ActiveVehicleSelection; distancePx: number }>) => {
+    (
+      entries: ReadonlyArray<{
+        vehicle: ActiveVehicleSelection;
+        distancePx: number;
+        wearMultiplier?: number;
+      }>
+    ) => {
       if (entries.length === 0) return;
       const prev = economyStateRef.current;
       const next = applyVehicleWearBatch(prev, entries);
@@ -1474,6 +1601,11 @@ export function App() {
     [activeWarehouseLevel]
   );
 
+  const activeTemporaryEffects = useMemo(
+    () => getActiveTemporaryEffects(economyState, gameMinutes),
+    [economyState, gameMinutes]
+  );
+
   return (
     <main className="relative w-full h-[100dvh] overflow-hidden">
       <MapCanvas
@@ -1484,7 +1616,7 @@ export function App() {
         vansCount={activeVansCount}
         activeVehicle={ownerActiveVehicle}
         showGrid={false}
-        footprintOnly={footprintOnly}
+        footprintOnly={false}
         showStreetNames={settings.showStreetNames}
         gameSpeed={effectiveSimSpeed}
         gameMinutesRef={exactGameMinutesRef}
@@ -1500,6 +1632,7 @@ export function App() {
           settingsOpen ||
           exitConfirmOpen ||
           monthlyReportRecord !== null ||
+          randomEventOpen ||
           pendingQuickBoxSlotId !== null
         }
         sessionEpoch={sessionEpoch}
@@ -1527,7 +1660,6 @@ export function App() {
       <Toolbar
         hudVisible={hudVisible && !quickBoxPlacementMode}
         language={settings.language}
-        footprintOnly={footprintOnly}
         balance={economyState.balance}
         companySatisfaction={getMonthlySatisfaction(economyState)}
         gameMinutes={gameMinutes}
@@ -1537,14 +1669,17 @@ export function App() {
         companyOpen={companyOpen}
         settingsOpen={settingsOpen}
         unreadOffersCount={unreadOffersCount}
+        activeRandomEvent={economyState.activeRandomEvent ?? null}
+        randomEventOpen={randomEventOpen}
+        activeTemporaryEffects={activeTemporaryEffects}
         fps={fps}
         showFpsCounter={settings.showFpsCounter}
-        onToggleFootprintOnly={handleToggleFootprintOnly}
         onChangeGameSpeed={handleChangeGameSpeed}
         onOpenSkipTime={handleOpenSkipTime}
         onOpenOrders={handleOpenOrders}
         onOpenCompany={handleOpenCompany}
         onOpenSettings={handleOpenSettingsFromGame}
+        onOpenRandomEvent={handleOpenRandomEvent}
       />
 
       {ordersOpen && (
@@ -1672,6 +1807,20 @@ export function App() {
           record={monthlyReportRecord}
           language={settings.language}
           onClose={handleCloseMonthlyReport}
+        />
+      )}
+
+      {randomEventOpen && (
+        <RandomEventModal
+          isOpen={randomEventOpen}
+          language={settings.language}
+          economyState={economyState}
+          gameMinutes={gameMinutes}
+          activeEvent={economyState.activeRandomEvent ?? null}
+          resolution={randomEventResolution}
+          onSelectChoice={handleSelectRandomEventChoice}
+          onContinue={handleContinueRandomEvent}
+          onMinimize={handleMinimizeRandomEvent}
         />
       )}
 

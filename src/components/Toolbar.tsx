@@ -1,21 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BellRing,
   Building2,
   Clock,
+  DollarSign,
   Files,
   Frown,
-  Layers,
+  Gauge,
   Meh,
   Moon,
   Pause,
   Settings,
   SkipForward,
   Smile,
+  Wrench,
 } from 'lucide-react';
-import { getMonthName, getWeekdayName, t } from '../i18n/translations';
+import { getMonthName, getWeekdayName, t, type TranslationKey } from '../i18n/translations';
+import type { ActiveRandomEvent, ActiveTemporaryEffect } from '../types/orders';
 import {
   GAME_SPEED_OPTIONS,
   type GameSpeed,
+  MINUTES_PER_DAY,
   formatBalanceUsd,
   getGameClockDisplay,
 } from '../utils/gameClock';
@@ -24,7 +29,6 @@ import type { SupportedLanguage } from '../utils/settingsSystem';
 interface ToolbarProps {
   hudVisible: boolean;
   language: SupportedLanguage;
-  footprintOnly: boolean;
   balance: number;
   companySatisfaction: number;
   gameMinutes: number;
@@ -34,20 +38,42 @@ interface ToolbarProps {
   companyOpen: boolean;
   settingsOpen: boolean;
   unreadOffersCount: number;
+  activeRandomEvent?: ActiveRandomEvent | null;
+  randomEventOpen?: boolean;
+  activeTemporaryEffects?: readonly ActiveTemporaryEffect[];
   fps: number | null;
   showFpsCounter?: boolean;
-  onToggleFootprintOnly: () => void;
   onChangeGameSpeed: (speed: GameSpeed) => void;
   onOpenSkipTime: () => void;
   onOpenOrders: () => void;
   onOpenCompany: () => void;
   onOpenSettings: () => void;
+  onOpenRandomEvent?: () => void;
+}
+
+function formatEventCountdown(remainingMinutes: number): string {
+  const safeMin = Math.max(0, Math.ceil(remainingMinutes));
+  const hours = Math.floor(safeMin / 60);
+  const mins = safeMin % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${Math.max(1, mins)}m`;
+}
+
+function formatEffectRemainingShort(remainingMinutes: number, lang: SupportedLanguage): string {
+  const safeMin = Math.max(1, Math.ceil(remainingMinutes));
+  const days = Math.ceil(safeMin / MINUTES_PER_DAY);
+  if (safeMin >= MINUTES_PER_DAY) {
+    return `${days}${lang === 'pl' ? 'd' : 'd'}`;
+  }
+  const hours = Math.max(1, Math.ceil(safeMin / 60));
+  return `${hours}h`;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = React.memo(({
   hudVisible,
   language,
-  footprintOnly,
   balance,
   companySatisfaction,
   gameMinutes,
@@ -57,14 +83,17 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
   companyOpen,
   settingsOpen,
   unreadOffersCount,
+  activeRandomEvent = null,
+  randomEventOpen = false,
+  activeTemporaryEffects = [],
   fps,
   showFpsCounter = true,
-  onToggleFootprintOnly,
   onChangeGameSpeed,
   onOpenSkipTime,
   onOpenOrders,
   onOpenCompany,
   onOpenSettings,
+  onOpenRandomEvent,
 }) => {
   const [hudSettled, setHudSettled] = useState<boolean>(false);
 
@@ -267,28 +296,93 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
         </div>
       </div>
 
-      {/* Left Map View Toolbar */}
-      <div
-        className={`fixed left-2 sm:left-3 [@media(max-height:540px)]:left-1.5 top-[68px] min-[560px]:top-[58px] [@media(min-width:1024px)_and_(min-height:541px)_and_(max-width:1439px)]:top-[68px] [@media(max-height:540px)_and_(min-width:560px)_and_(max-width:1359px)]:top-[46px] min-[1440px]:top-3.5 z-20 ${interactiveClass} max-w-[calc(100%-64px)] sm:max-w-none flex items-center gap-1 sm:gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 [@media(max-height:540px)]:gap-1 px-1.5 sm:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(max-height:540px)]:px-1.5 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 [@media(max-height:540px)]:py-1 rounded-xl [@media(max-height:540px)]:rounded-lg bg-[#182030] [@media(max-height:540px)]:bg-slate-900/95 border border-slate-700/90 shadow-lg`}
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleFootprintOnly();
-          }}
-          aria-pressed={footprintOnly}
-          aria-label={t(language, 'hud.footprintsFull')}
-          className={`min-h-[38px] sm:min-h-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 px-2 sm:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(max-height:540px)]:px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 [@media(max-height:540px)]:py-1 rounded-lg text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-semibold flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 [@media(max-height:540px)]:gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${footprintOnly
-            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-            : 'bg-slate-800/90 text-slate-100 hover:bg-slate-700 border border-slate-700/80'
-            }`}
-        >
-          <Layers className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
-          <span className="2xl:hidden">{t(language, 'hud.footprintsShort')}</span>
-          <span className="hidden 2xl:inline">{t(language, 'hud.footprintsFull')}</span>
-        </button>
-      </div>
+      {/* Top-left Event Notification (3h countdown) + Compact Active Temporary Effect Pills */}
+      {(() => {
+        const showEventAlert = Boolean(activeRandomEvent && !randomEventOpen && onOpenRandomEvent);
+        const visibleEffects = activeTemporaryEffects.filter(
+          (eff) => eff.expiresAtMinutes > gameMinutes
+        );
+        if (!showEventAlert && visibleEffects.length === 0) {
+          return null;
+        }
+        const remainingEventMinutes = activeRandomEvent
+          ? Math.max(0, activeRandomEvent.autoOpenAtMinutes - gameMinutes)
+          : 0;
+
+        return (
+          <div
+            className={`fixed left-2 sm:left-3 [@media(max-height:540px)]:left-1.5 top-[68px] min-[560px]:top-[58px] [@media(min-width:1024px)_and_(min-height:541px)_and_(max-width:1439px)]:top-[68px] [@media(max-height:540px)_and_(min-width:560px)_and_(max-width:1359px)]:top-[46px] min-[1440px]:top-3.5 z-20 flex flex-wrap items-center gap-1.5 [@media(max-height:540px)]:gap-1 max-w-[calc(100%-84px)] sm:max-w-[360px] pointer-events-none`}
+          >
+            {showEventAlert && activeRandomEvent && onOpenRandomEvent && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenRandomEvent();
+                }}
+                aria-label={t(language, 'events.hudAlertAria', {
+                  time: formatEventCountdown(remainingEventMinutes),
+                })}
+                title={t(language, 'events.hudAlertTooltip')}
+                className={`${interactiveClass} relative min-h-[36px] sm:min-h-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-3 [@media(max-height:540px)]:px-2 py-1.5 rounded-xl [@media(max-height:540px)]:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300 shadow-lg shadow-amber-500/20 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300`}
+              >
+                <span className="relative flex items-center justify-center shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inline-flex h-full w-full rounded-full bg-rose-500/60 animate-ping"
+                  />
+                  <BellRing className="relative w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+                </span>
+                <span>{t(language, 'events.hudAlertLabel')}</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-950/20 font-mono-nums text-[10px] sm:text-xs font-bold leading-none">
+                  {formatEventCountdown(remainingEventMinutes)}
+                </span>
+              </button>
+            )}
+
+            {visibleEffects.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {visibleEffects.map((eff) => {
+                  const isGood =
+                    eff.kind === 'vehicle_wear_pct' ? eff.valuePct < 0 : eff.valuePct > 0;
+                  const EffIcon =
+                    eff.kind === 'offer_rate_pct'
+                      ? DollarSign
+                      : eff.kind === 'courier_speed_pct'
+                        ? Gauge
+                        : Wrench;
+                  const sign = eff.valuePct > 0 ? '+' : '';
+                  const remainingShort = formatEffectRemainingShort(
+                    eff.expiresAtMinutes - gameMinutes,
+                    language
+                  );
+                  const tooltipText = `${t(language, eff.labelKey as TranslationKey)} (${sign}${eff.valuePct}%, ${remainingShort})`;
+
+                  return (
+                    <div
+                      key={eff.id}
+                      title={tooltipText}
+                      aria-label={tooltipText}
+                      className={`${interactiveClass} h-7 sm:h-8 [@media(max-height:540px)]:h-6 px-2 [@media(max-height:540px)]:px-1.5 rounded-lg border shadow-md backdrop-blur-sm text-[10px] sm:text-xs [@media(max-height:540px)]:text-[10px] font-bold font-mono-nums inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        isGood
+                          ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200'
+                          : 'bg-rose-950/90 border-rose-400/50 text-rose-200'
+                      }`}
+                    >
+                      <EffIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {sign}
+                        {eff.valuePct}%
+                      </span>
+                      <span className="text-[9px] sm:text-[10px] opacity-75">{remainingShort}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Right Top Action Cluster: Settings + Orders + Company + FPS badge */}
       <div className="fixed right-2 sm:right-3 [@media(max-height:540px)]:right-1.5 top-2 min-[1360px]:top-3.5 z-20 flex flex-col sm:flex-row items-end sm:items-start gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 [@media(max-height:540px)]:gap-1 pointer-events-none">

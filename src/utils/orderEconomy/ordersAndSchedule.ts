@@ -2,16 +2,26 @@ import type { Building } from '../../types/building';
 import type {
   ActiveLongTermOrder,
   ActiveOrder,
+  ActiveRandomEvent,
   ActiveShortTermOrder,
+  ActiveTemporaryEffect,
   MonthlySettlementRecord,
   OrderDeliveryStop,
   OrderEconomyState,
   OrderOffer,
+  RandomEventId,
+  RandomEventResolution,
   WeeklyOrderSettlementResult,
   WeeklyScheduleTask,
   WeeklyTaskSortMode,
   WeeklyTaskType,
 } from '../../types/orders';
+import {
+  RANDOM_EVENTS,
+  getRandomEventDefinition,
+  isRandomEventEligible,
+  scaleEventMoney,
+} from '../../data/randomEvents';
 import { PROCEDURAL_BUILDINGS } from '../buildings';
 import {
   DAYS_PER_WEEK,
@@ -50,7 +60,15 @@ import {
   LONG_TERM_DELIVERY_WINDOW_DAYS,
   LOW_SATISFACTION_THRESHOLD,
   MAX_MONTHLY_SETTLEMENTS_HISTORY,
+  MAX_VEHICLE_DURABILITY,
+  MIN_FUEL_PRICE_PER_LITER,
   QUICKBOX_READY_MINUTE_OF_DAY,
+  RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES,
+  RANDOM_EVENT_INITIAL_MAX_DAY,
+  RANDOM_EVENT_INITIAL_MIN_DAY,
+  RANDOM_EVENT_INTERVAL_MAX_DAYS,
+  RANDOM_EVENT_INTERVAL_MIN_DAYS,
+  RANDOM_EVENT_RECENT_HISTORY_LIMIT,
   SATISFACTION_HISTORY_RETENTION_DAYS,
   SPECIAL_OFFER_INITIAL_MAX_DAY,
   SPECIAL_OFFER_INITIAL_MIN_DAY,
@@ -66,12 +84,16 @@ import {
   clampSatisfaction,
   createEmptyCurrentMonthLedger,
   getRolling30DaySatisfaction,
+  getScooterModelSpec,
   getSeasonalTargetFuelPrice,
+  getVanModelSpec,
   isNightHoursForTime,
   nextRng,
   recordMonthlySatisfactionSample,
   recordRollingSatisfactionSample,
   rngInt,
+  rngPick,
+  rollRandomEventMinutesInDayRange,
   roundCurrency,
 } from './constantsAndHelpers';
 import {
@@ -1485,9 +1507,17 @@ function processDailyOfferLifecycle(
 
 /**
  * Fast O(1) check whether advancing from `prevMinutes` to `nextMinutes`
- * crosses any economic trigger (a day boundary 00:00 or Sunday 23:59).
+ * crosses any economic trigger (day boundary 00:00, QuickBox 10:00, Sunday 23:59,
+ * random event daytime trigger, or temporary effect expiration).
  */
-export function hasEconomyBoundaryBetween(prevMinutes: number, nextMinutes: number): boolean {
+export function hasEconomyBoundaryBetween(
+  prevMinutes: number,
+  nextMinutes: number,
+  state?: Pick<
+    OrderEconomyState,
+    'nextRandomEventMinutes' | 'activeRandomEvent' | 'activeTemporaryEffects'
+  >
+): boolean {
   const prev = Math.floor(prevMinutes);
   const next = Math.floor(nextMinutes);
   if (next <= prev) return false;
@@ -1510,7 +1540,765 @@ export function hasEconomyBoundaryBetween(prevMinutes: number, nextMinutes: numb
     }
   }
 
+  // Same day: check if a scheduled random event triggers during daytime hours
+  if (
+    state &&
+    !state.activeRandomEvent &&
+    typeof state.nextRandomEventMinutes === 'number' &&
+    Number.isFinite(state.nextRandomEventMinutes) &&
+    next >= state.nextRandomEventMinutes
+  ) {
+    return true;
+  }
+
+  // Same day: check if any active temporary effect expired
+  if (state && Array.isArray(state.activeTemporaryEffects) && state.activeTemporaryEffects.length > 0) {
+    for (let i = 0; i < state.activeTemporaryEffects.length; i++) {
+      if (state.activeTemporaryEffects[i].expiresAtMinutes <= next) {
+        return true;
+      }
+    }
+  }
+
   return false;
+}
+
+function processRandomEventsAndEffects(
+  state: OrderEconomyState,
+  targetMinutes: number
+): OrderEconomyState {
+  let current = state;
+
+  // 1. Prune expired temporary effects
+  const rawEffects = Array.isArray(current.activeTemporaryEffects)
+    ? current.activeTemporaryEffects
+    : [];
+  const validEffects = rawEffects.filter((eff) => eff.expiresAtMinutes > targetMinutes);
+  if (validEffects.length !== rawEffects.length) {
+    current = {
+      ...current,
+      activeTemporaryEffects: validEffects,
+    };
+  }
+
+  const targetElapsedDay = Math.floor(Math.max(0, targetMinutes) / MINUTES_PER_DAY);
+  const targetDate = getCalendarDateFromElapsedDays(targetElapsedDay);
+
+  // 2. Ensure nextRandomEventMinutes is initialized (safe fallback for legacy saves)
+  if (
+    typeof current.nextRandomEventMinutes !== 'number' ||
+    !Number.isFinite(current.nextRandomEventMinutes)
+  ) {
+    const minDay =
+      targetDate.gameDay < RANDOM_EVENT_INITIAL_MIN_DAY
+        ? RANDOM_EVENT_INITIAL_MIN_DAY
+        : targetDate.gameDay + 5;
+    const maxDay =
+      targetDate.gameDay < RANDOM_EVENT_INITIAL_MIN_DAY
+        ? RANDOM_EVENT_INITIAL_MAX_DAY
+        : targetDate.gameDay + 14;
+    const rolled = rollRandomEventMinutesInDayRange(current.randomRngState, minDay, maxDay);
+    current = {
+      ...current,
+      nextRandomEventMinutes: rolled.minutes,
+      randomRngState: rolled.nextState,
+    };
+  }
+
+  // 3. Trigger a new random event when due and none is currently active
+  if (
+    !current.activeRandomEvent &&
+    current.nextRandomEventMinutes !== undefined &&
+    targetMinutes >= current.nextRandomEventMinutes
+  ) {
+    // Avoid colliding with 1st-of-month MonthlyReportModal -> defer to Day 2 at 08:00–19:00
+    if (targetDate.dayOfMonth === 1) {
+      const deferred = rollRandomEventMinutesInDayRange(
+        current.randomRngState,
+        targetDate.gameDay + 1,
+        targetDate.gameDay + 1
+      );
+      return {
+        ...current,
+        nextRandomEventMinutes: deferred.minutes,
+        randomRngState: deferred.nextState,
+      };
+    }
+
+    const eligibleEvents = RANDOM_EVENTS.filter((evt) => isRandomEventEligible(evt, current));
+    if (eligibleEvents.length > 0) {
+      const recentSet = new Set<RandomEventId>(current.recentRandomEventIds ?? []);
+      const freshEvents = eligibleEvents.filter((e) => !recentSet.has(e.id));
+      const candidates = freshEvents.length > 0 ? freshEvents : eligibleEvents;
+
+      const pickStep = rngPick(current.randomRngState, candidates);
+      const seedStep = nextRng(pickStep.nextState);
+      const nextSchedule = rollRandomEventMinutesInDayRange(
+        seedStep.nextState,
+        targetDate.gameDay + RANDOM_EVENT_INTERVAL_MIN_DAYS,
+        targetDate.gameDay + RANDOM_EVENT_INTERVAL_MAX_DAYS
+      );
+
+      const triggeredEvent: ActiveRandomEvent = {
+        id: pickStep.value.id,
+        triggeredAtGameDay: targetDate.gameDay,
+        triggeredAtMinutes: targetMinutes,
+        autoOpenAtMinutes: targetMinutes + RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES,
+        seed: Math.max(1, Math.floor(seedStep.value * 0xffffffff) >>> 0),
+      };
+
+      current = {
+        ...current,
+        activeRandomEvent: triggeredEvent,
+        nextRandomEventMinutes: nextSchedule.minutes,
+        randomRngState: nextSchedule.nextState,
+      };
+    }
+  }
+
+  return current;
+}
+
+/**
+ * Resolves the player's chosen option on `state.activeRandomEvent`, applying cash changes,
+ * monthly ledger tracking, vehicle refueling/repairs, fuel price changes, rolling 30-day
+ * satisfaction samples, extra bonus offers, and time-limited temporary effects.
+ * Returns updated state + detailed `RandomEventResolution`.
+ */
+export function resolveRandomEventChoice(
+  state: OrderEconomyState,
+  choiceId: string,
+  currentMinutes: number = state.lastProcessedMinutes,
+  buildings: readonly Building[] = PROCEDURAL_BUILDINGS
+): { state: OrderEconomyState; resolution: RandomEventResolution | null } {
+  const activeEvent = state.activeRandomEvent;
+  if (!activeEvent) {
+    return { state, resolution: null };
+  }
+
+  const def = getRandomEventDefinition(activeEvent.id);
+  const choice = def.choices.find((c) => c.id === choiceId);
+  if (!choice) {
+    return { state, resolution: null };
+  }
+
+  const scaledUpfrontCost = scaleEventMoney(choice.baseUpfrontCost, state.reputationLevel);
+  if (scaledUpfrontCost > 0 && state.balance < scaledUpfrontCost) {
+    return { state, resolution: null };
+  }
+
+  const safeMinutes = Math.max(0, Math.floor(currentMinutes));
+  const currentDate = getCalendarDateFromElapsedDays(Math.floor(safeMinutes / MINUTES_PER_DAY));
+  const currentGameDay = currentDate.gameDay;
+  const sat30 = getRolling30DaySatisfaction(state, currentGameDay);
+  const roll = nextRng(activeEvent.seed).value;
+
+  let succeeded = true;
+  let cashDelta = -scaledUpfrontCost;
+  let expenseBucket: 'fuelExpenses' | 'repairExpenses' | 'penaltyExpenses' = 'penaltyExpenses';
+  let satisfactionScore: number | undefined;
+  let extraOffersRequested = 0;
+  const appliedEffects: ActiveTemporaryEffect[] = [];
+  let summaryKey = `events.${activeEvent.id}.result.${choice.id}`;
+  let summaryParams: Record<string, string | number> | undefined;
+
+  let nextScooters = state.scooters;
+  let nextVans = state.vans;
+  let nextFuelPrice = state.currentFuelPricePerLiter;
+  let nextPrevFuelPrice = state.previousFuelPricePerLiter;
+  let refueledVehicles = 0;
+  let repairedVehicles = 0;
+  let fuelPriceDelta = 0;
+
+  const findLowestDurabilityMotorized = ():
+    | { kind: 'scooter'; idx: number; durability: number }
+    | { kind: 'van'; idx: number; durability: number }
+    | null => {
+    let best:
+      | { kind: 'scooter'; idx: number; durability: number }
+      | { kind: 'van'; idx: number; durability: number }
+      | null = null;
+    for (let i = 0; i < nextScooters.length; i++) {
+      const d = nextScooters[i].durability;
+      if (!best || d < best.durability) {
+        best = { kind: 'scooter', idx: i, durability: d };
+      }
+    }
+    for (let i = 0; i < nextVans.length; i++) {
+      const d = nextVans[i].durability;
+      if (!best || d < best.durability) {
+        best = { kind: 'van', idx: i, durability: d };
+      }
+    }
+    return best;
+  };
+
+  const adjustSingleMotorizedDurability = (
+    target: { kind: 'scooter' | 'van'; idx: number },
+    nextDurability: number
+  ) => {
+    if (target.kind === 'scooter') {
+      nextScooters = nextScooters.map((s, i) =>
+        i === target.idx ? { ...s, durability: nextDurability } : s
+      );
+    } else {
+      nextVans = nextVans.map((v, i) =>
+        i === target.idx ? { ...v, durability: nextDurability } : v
+      );
+    }
+  };
+
+  const makeEffect = (
+    suffix: string,
+    kind: ActiveTemporaryEffect['kind'],
+    valuePct: number,
+    durationDays: number,
+    labelKey: string
+  ): ActiveTemporaryEffect => ({
+    id: `eff-${activeEvent.id}-${suffix}-${safeMinutes}`,
+    sourceEventId: activeEvent.id,
+    kind,
+    valuePct,
+    expiresAtMinutes: safeMinutes + durationDays * MINUTES_PER_DAY,
+    labelKey,
+  });
+
+  switch (activeEvent.id) {
+    // ------------------------------------------------------------------------
+    // Pool: 'city' (10)
+    // ------------------------------------------------------------------------
+    case 'market_festival':
+      if (choice.id === 'support_festival') {
+        satisfactionScore = 95;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 15, 4, 'events.effect.market_festival_rate')
+        );
+      } else {
+        extraOffersRequested = 1;
+      }
+      break;
+
+    case 'damaged_parcel_claim':
+      if (choice.id === 'pay_compensation') {
+        satisfactionScore = 95;
+      } else {
+        const winChance = Math.max(0.45, Math.min(0.75, 0.45 + ((sat30 - 50) / 50) * 0.3));
+        succeeded = roll < winChance;
+        if (succeeded) {
+          summaryKey = 'events.damaged_parcel_claim.result.reject_claim_win';
+        } else {
+          satisfactionScore = 20;
+          summaryKey = 'events.damaged_parcel_claim.result.reject_claim_lose';
+        }
+      }
+      break;
+
+    case 'avenue_roadworks':
+      if (choice.id === 'buy_detours') {
+        satisfactionScore = 90;
+      } else {
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', -12, 3, 'events.effect.avenue_roadworks_speed')
+        );
+      }
+      break;
+
+    case 'school_charity':
+      if (choice.id === 'sponsor_school') {
+        satisfactionScore = 100;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 10, 4, 'events.effect.school_charity_rate')
+        );
+      }
+      break;
+
+    case 'cafe_order_surge':
+      if (choice.id === 'accept_surge') {
+        extraOffersRequested = 2;
+      } else {
+        satisfactionScore = 90;
+      }
+      break;
+
+    case 'rainy_week':
+      if (choice.id === 'buy_rain_gear') {
+        expenseBucket = 'repairExpenses';
+        appliedEffects.push(
+          makeEffect('wear', 'vehicle_wear_pct', -20, 4, 'events.effect.rainy_week_gear')
+        );
+      } else {
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', -10, 3, 'events.effect.rainy_week_speed'),
+          makeEffect('wear', 'vehicle_wear_pct', 25, 3, 'events.effect.rainy_week_wear')
+        );
+      }
+      break;
+
+    case 'local_press_article':
+      if (choice.id === 'sponsored_article') {
+        extraOffersRequested = 1;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 10, 5, 'events.effect.local_press_rate')
+        );
+      } else {
+        succeeded = sat30 >= 85;
+        if (succeeded) {
+          satisfactionScore = 100;
+          appliedEffects.push(
+            makeEffect('rate', 'offer_rate_pct', 10, 4, 'events.effect.local_press_rate')
+          );
+          summaryKey = 'events.local_press_article.result.independent_review_win';
+        } else {
+          satisfactionScore = 50;
+          summaryKey = 'events.local_press_article.result.independent_review_lose';
+        }
+      }
+      break;
+
+    case 'station_label_mixup':
+      if (choice.id === 'hire_it_fix') {
+        expenseBucket = 'repairExpenses';
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', 8, 3, 'events.effect.station_it_speed')
+        );
+      } else {
+        succeeded = roll < 0.5;
+        if (succeeded) {
+          summaryKey = 'events.station_label_mixup.result.fix_manually_win';
+        } else {
+          satisfactionScore = 40;
+          summaryKey = 'events.station_label_mixup.result.fix_manually_lose';
+        }
+      }
+      break;
+
+    case 'city_hall_urgent':
+      if (choice.id === 'take_task') {
+        const winChance = Math.max(0.55, Math.min(0.9, 0.55 + ((sat30 - 50) / 50) * 0.35));
+        succeeded = roll < winChance;
+        if (succeeded) {
+          cashDelta = scaleEventMoney(380, state.reputationLevel);
+          satisfactionScore = 100;
+          summaryKey = 'events.city_hall_urgent.result.take_task_win';
+        } else {
+          cashDelta = -scaleEventMoney(150, state.reputationLevel);
+          expenseBucket = 'penaltyExpenses';
+          satisfactionScore = 45;
+          summaryKey = 'events.city_hall_urgent.result.take_task_lose';
+        }
+      }
+      break;
+
+    case 'competitor_price_cut':
+      if (choice.id === 'loyalty_program') {
+        satisfactionScore = 95;
+      } else {
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', -10, 4, 'events.effect.competitor_rate')
+        );
+      }
+      break;
+
+    // ------------------------------------------------------------------------
+    // Pool A: 'fuel_fleet' (5)
+    // ------------------------------------------------------------------------
+    case 'roundabout_collision':
+      if (choice.id === 'settle_fine') {
+        expenseBucket = 'penaltyExpenses';
+        satisfactionScore = 90;
+      } else {
+        const winChance = Math.max(0.45, Math.min(0.82, 0.45 + ((sat30 - 50) / 50) * 0.37));
+        succeeded = roll < winChance;
+        if (succeeded) {
+          satisfactionScore = 100;
+          summaryKey = 'events.roundabout_collision.result.go_to_court_win';
+        } else {
+          cashDelta -= scaleEventMoney(620, state.reputationLevel);
+          expenseBucket = 'penaltyExpenses';
+          satisfactionScore = 30;
+          summaryKey = 'events.roundabout_collision.result.go_to_court_lose';
+        }
+      }
+      break;
+
+    case 'fleet_tech_inspection': {
+      const lowest = findLowestDurabilityMotorized();
+      if (choice.id === 'submit_inspection') {
+        const minDurability = lowest ? lowest.durability : MAX_VEHICLE_DURABILITY;
+        succeeded = minDurability >= 65;
+        if (succeeded) {
+          cashDelta += scaleEventMoney(260, state.reputationLevel);
+          satisfactionScore = 100;
+          summaryKey = 'events.fleet_tech_inspection.result.submit_inspection_win';
+        } else {
+          cashDelta -= scaleEventMoney(380, state.reputationLevel);
+          expenseBucket = 'penaltyExpenses';
+          satisfactionScore = 40;
+          summaryKey = 'events.fleet_tech_inspection.result.submit_inspection_lose';
+        }
+      } else {
+        expenseBucket = 'repairExpenses';
+        if (lowest) {
+          adjustSingleMotorizedDurability(
+            lowest,
+            Math.min(MAX_VEHICLE_DURABILITY, lowest.durability + 18)
+          );
+          repairedVehicles = 1;
+        }
+        satisfactionScore = 90;
+      }
+      break;
+    }
+
+    case 'fuel_station_voucher':
+      if (choice.id === 'buy_fuel_pack') {
+        expenseBucket = 'fuelExpenses';
+        nextScooters = state.scooters.map((s) => ({
+          ...s,
+          fuelLiters: getScooterModelSpec(s.modelId).fuelTankCapacityLiters,
+        }));
+        nextVans = state.vans.map((v) => ({
+          ...v,
+          fuelLiters: getVanModelSpec(v.modelId).fuelTankCapacityLiters,
+        }));
+        refueledVehicles = nextScooters.length + nextVans.length;
+
+        const oldPrice = state.currentFuelPricePerLiter;
+        const loweredPrice = clampFuelPrice(
+          Math.max(MIN_FUEL_PRICE_PER_LITER, Math.round((oldPrice - 0.15) * 100) / 100)
+        );
+        const computedDelta = Math.round((loweredPrice - oldPrice) * 100) / 100;
+        if (computedDelta !== 0) {
+          nextPrevFuelPrice = oldPrice;
+          nextFuelPrice = loweredPrice;
+          fuelPriceDelta = computedDelta;
+        }
+      }
+      break;
+
+    case 'mechanic_promo':
+      if (choice.id === 'full_tuneup') {
+        expenseBucket = 'repairExpenses';
+        nextScooters = state.scooters.map((s) => ({
+          ...s,
+          durability: Math.min(MAX_VEHICLE_DURABILITY, s.durability + 25),
+        }));
+        nextVans = state.vans.map((v) => ({
+          ...v,
+          durability: Math.min(MAX_VEHICLE_DURABILITY, v.durability + 25),
+        }));
+        repairedVehicles = nextScooters.length + nextVans.length;
+        appliedEffects.push(
+          makeEffect('wear', 'vehicle_wear_pct', -20, 5, 'events.effect.mechanic_promo_wear')
+        );
+      }
+      break;
+
+    case 'flat_tire_rush':
+      if (choice.id === 'call_mobile_assist') {
+        expenseBucket = 'repairExpenses';
+        satisfactionScore = 90;
+      } else {
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', -10, 3, 'events.effect.flat_tire_speed')
+        );
+        const lowest = findLowestDurabilityMotorized();
+        if (lowest) {
+          const reducedDurability =
+            lowest.durability > 10 ? Math.max(10, lowest.durability - 10) : lowest.durability;
+          adjustSingleMotorizedDurability(lowest, reducedDurability);
+        }
+      }
+      break;
+
+    // ------------------------------------------------------------------------
+    // Pool B: 'employees' (4)
+    // ------------------------------------------------------------------------
+    case 'courier_sick_leave':
+      if (choice.id === 'hire_temp_sub') {
+        satisfactionScore = 95;
+      } else {
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', -12, 3, 'events.effect.courier_sick_speed')
+        );
+        satisfactionScore = 65;
+      }
+      break;
+
+    case 'team_bonus_request':
+      if (choice.id === 'grant_bonus') {
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', 10, 5, 'events.effect.team_bonus_speed')
+        );
+        satisfactionScore = 100;
+      } else {
+        succeeded = sat30 >= 85;
+        if (succeeded) {
+          satisfactionScore = 80;
+          summaryKey = 'events.team_bonus_request.result.refuse_bonus_win';
+        } else {
+          appliedEffects.push(
+            makeEffect('speed', 'courier_speed_pct', -8, 4, 'events.effect.team_morale_speed')
+          );
+          satisfactionScore = 55;
+          summaryKey = 'events.team_bonus_request.result.refuse_bonus_lose';
+        }
+      }
+      break;
+
+    case 'eco_driving_course':
+      if (choice.id === 'fund_training') {
+        appliedEffects.push(
+          makeEffect('wear', 'vehicle_wear_pct', -25, 6, 'events.effect.eco_driving_wear')
+        );
+        satisfactionScore = 95;
+      }
+      break;
+
+    case 'team_referral':
+      if (choice.id === 'reward_courier') {
+        extraOffersRequested = 2;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 10, 4, 'events.effect.team_referral_rate')
+        );
+      } else {
+        extraOffersRequested = 1;
+      }
+      break;
+
+    // ------------------------------------------------------------------------
+    // Pool C: 'warehouse' (3)
+    // ------------------------------------------------------------------------
+    case 'warehouse_safety_audit':
+      if (choice.id === 'upgrade_equipment') {
+        expenseBucket = 'repairExpenses';
+        satisfactionScore = 100;
+        appliedEffects.push(
+          makeEffect('wear', 'vehicle_wear_pct', -10, 5, 'events.effect.warehouse_safety_wear')
+        );
+      } else {
+        succeeded = roll < 0.55;
+        if (succeeded) {
+          satisfactionScore = 90;
+          summaryKey = 'events.warehouse_safety_audit.result.rely_on_current_win';
+        } else {
+          cashDelta -= scaleEventMoney(340, state.reputationLevel);
+          expenseBucket = 'penaltyExpenses';
+          satisfactionScore = 45;
+          summaryKey = 'events.warehouse_safety_audit.result.rely_on_current_lose';
+        }
+      }
+      break;
+
+    case 'temp_storage_sublease':
+      if (choice.id === 'rent_corner') {
+        const freeSpace = state.warehouseCapacity - state.warehousePackages;
+        if (freeSpace >= 15) {
+          cashDelta += scaleEventMoney(360, state.reputationLevel);
+          satisfactionScore = 95;
+          summaryKey = 'events.temp_storage_sublease.result.rent_corner_spacious';
+        } else {
+          cashDelta += scaleEventMoney(180, state.reputationLevel);
+          appliedEffects.push(
+            makeEffect('speed', 'courier_speed_pct', -8, 3, 'events.effect.temp_storage_speed')
+          );
+          summaryKey = 'events.temp_storage_sublease.result.rent_corner_cramped';
+        }
+      }
+      break;
+
+    case 'sorting_system_pilot':
+      if (choice.id === 'install_scanners') {
+        expenseBucket = 'repairExpenses';
+        appliedEffects.push(
+          makeEffect('speed', 'courier_speed_pct', 10, 5, 'events.effect.sorting_pilot_speed')
+        );
+        extraOffersRequested = 1;
+      }
+      break;
+
+    // ------------------------------------------------------------------------
+    // Pool D: 'quickbox' (3)
+    // ------------------------------------------------------------------------
+    case 'quickbox_screen_glitch':
+      if (choice.id === 'express_technician') {
+        expenseBucket = 'repairExpenses';
+        satisfactionScore = 95;
+      } else {
+        succeeded = roll < 0.5;
+        if (succeeded) {
+          satisfactionScore = 85;
+          summaryKey = 'events.quickbox_screen_glitch.result.remote_reboot_win';
+        } else {
+          cashDelta -= scaleEventMoney(150, state.reputationLevel);
+          expenseBucket = 'repairExpenses';
+          satisfactionScore = 35;
+          summaryKey = 'events.quickbox_screen_glitch.result.remote_reboot_lose';
+        }
+      }
+      break;
+
+    case 'quickbox_local_promo':
+      if (choice.id === 'run_city_campaign') {
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 12, 5, 'events.effect.quickbox_promo_rate')
+        );
+        extraOffersRequested = 1;
+      } else {
+        cashDelta += scaleEventMoney(300, state.reputationLevel);
+      }
+      break;
+
+    case 'quickbox_vandalism':
+      if (choice.id === 'repair_immediately') {
+        expenseBucket = 'repairExpenses';
+        satisfactionScore = 95;
+      } else {
+        succeeded = sat30 >= 80;
+        if (succeeded) {
+          satisfactionScore = 80;
+          summaryKey = 'events.quickbox_vandalism.result.report_and_wait_win';
+        } else {
+          cashDelta -= scaleEventMoney(160, state.reputationLevel);
+          expenseBucket = 'repairExpenses';
+          satisfactionScore = 45;
+          summaryKey = 'events.quickbox_vandalism.result.report_and_wait_lose';
+        }
+      }
+      break;
+
+    // ------------------------------------------------------------------------
+    // Pool E: 'cargo_licenses' (3)
+    // ------------------------------------------------------------------------
+    case 'fashion_boutique_drop':
+      if (choice.id === 'prioritize_drop') {
+        extraOffersRequested = 2;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 12, 4, 'events.effect.fashion_drop_rate')
+        );
+      } else {
+        extraOffersRequested = 1;
+      }
+      break;
+
+    case 'clinic_urgent_supply':
+      if (choice.id === 'express_medical_run') {
+        cashDelta += scaleEventMoney(480, state.reputationLevel);
+        satisfactionScore = 100;
+        appliedEffects.push(
+          makeEffect('rate', 'offer_rate_pct', 10, 4, 'events.effect.clinic_urgent_rate')
+        );
+      } else {
+        satisfactionScore = 60;
+      }
+      break;
+
+    case 'vip_jewelry_gala':
+      if (choice.id === 'white_glove_service') {
+        succeeded = sat30 >= 80;
+        if (succeeded) {
+          cashDelta += scaleEventMoney(750, state.reputationLevel);
+          satisfactionScore = 100;
+          appliedEffects.push(
+            makeEffect('rate', 'offer_rate_pct', 15, 5, 'events.effect.vip_gala_rate')
+          );
+          summaryKey = 'events.vip_jewelry_gala.result.white_glove_service_win';
+        } else {
+          cashDelta += scaleEventMoney(250, state.reputationLevel);
+          satisfactionScore = 70;
+          summaryKey = 'events.vip_jewelry_gala.result.white_glove_service_lose';
+        }
+      }
+      break;
+  }
+
+  // Apply cash & current month ledger (route fuel -> fuelExpenses, service -> repairExpenses,
+  // fines/costs -> penaltyExpenses, bonuses/revenues -> shortTermRevenue)
+  const nextBalance = roundCurrency(state.balance + cashDelta);
+  const baseLedger = state.currentMonthLedger ?? createEmptyCurrentMonthLedger(state.companySatisfaction);
+  let nextLedger = { ...baseLedger };
+  if (cashDelta > 0) {
+    nextLedger.shortTermRevenue = roundCurrency(nextLedger.shortTermRevenue + cashDelta);
+  } else if (cashDelta < 0) {
+    nextLedger[expenseBucket] = roundCurrency(nextLedger[expenseBucket] + Math.abs(cashDelta));
+  }
+
+  // Apply satisfaction sample & recompute 30-day rolling satisfaction + reputation
+  let nextSatisfactionHistory = Array.isArray(state.satisfactionHistory)
+    ? state.satisfactionHistory
+    : [];
+  let nextCompanySatisfaction = state.companySatisfaction;
+  let nextReputationLevel = state.reputationLevel;
+  if (satisfactionScore !== undefined) {
+    nextSatisfactionHistory = recordRollingSatisfactionSample(
+      nextSatisfactionHistory,
+      currentGameDay,
+      satisfactionScore
+    );
+    nextLedger = recordMonthlySatisfactionSample(nextLedger, satisfactionScore);
+    nextCompanySatisfaction = getRolling30DaySatisfaction(
+      { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: safeMinutes },
+      currentGameDay
+    );
+    nextReputationLevel = calculateReputationLevel(
+      state.completedOrdersCount,
+      nextCompanySatisfaction
+    );
+  }
+
+  // Merge active temporary effects (pruning expired ones first)
+  const survivingEffects = (state.activeTemporaryEffects ?? []).filter(
+    (eff) => eff.expiresAtMinutes > safeMinutes
+  );
+  const nextTemporaryEffects = [...survivingEffects, ...appliedEffects];
+
+  // Record in rolling recent event history (limit 8)
+  const nextRecentIds = [
+    ...(state.recentRandomEventIds ?? []).filter((id) => id !== activeEvent.id),
+    activeEvent.id,
+  ].slice(-RANDOM_EVENT_RECENT_HISTORY_LIMIT);
+
+  let nextState: OrderEconomyState = {
+    ...state,
+    balance: nextBalance,
+    currentMonthLedger: nextLedger,
+    satisfactionHistory: nextSatisfactionHistory,
+    companySatisfaction: nextCompanySatisfaction,
+    annualSatisfactionAvg: nextCompanySatisfaction,
+    reputationLevel: nextReputationLevel,
+    scooters: nextScooters,
+    vans: nextVans,
+    currentFuelPricePerLiter: nextFuelPrice,
+    previousFuelPricePerLiter: nextPrevFuelPrice,
+    activeRandomEvent: null,
+    recentRandomEventIds: nextRecentIds,
+    activeTemporaryEffects: nextTemporaryEffects,
+  };
+
+  // Generate guaranteed extra bonus offers (after applying effects so rate modifiers take effect!)
+  let extraOffersAdded = 0;
+  if (extraOffersRequested > 0) {
+    const beforeCount = nextState.pendingOffers.length;
+    nextState = generateOffersBatch(nextState, extraOffersRequested, safeMinutes, buildings, true);
+    extraOffersAdded = Math.max(0, nextState.pendingOffers.length - beforeCount);
+  }
+
+  const resolution: RandomEventResolution = {
+    eventId: activeEvent.id,
+    choiceId: choice.id,
+    succeeded,
+    cashDelta,
+    ...(satisfactionScore !== undefined ? { satisfactionScore } : {}),
+    ...(extraOffersAdded > 0 ? { extraOffersAdded } : {}),
+    ...(appliedEffects.length > 0 ? { appliedEffects } : {}),
+    ...(refueledVehicles > 0 ? { refueledVehicles } : {}),
+    ...(repairedVehicles > 0 ? { repairedVehicles } : {}),
+    ...(fuelPriceDelta !== 0 ? { fuelPriceDelta } : {}),
+    summaryKey,
+    ...(summaryParams ? { summaryParams } : {}),
+  };
+
+  return { state: nextState, resolution };
 }
 
 /**
@@ -1521,6 +2309,7 @@ export function hasEconomyBoundaryBetween(prevMinutes: number, nextMinutes: numb
  * 3. Annual 1 Styczeń reset of `annualSatisfactionAvg` to 0%
  * 4. Automatic 1st-of-month settlement (-$440 fixed costs + long-term contract payouts)
  * 5. Offer expiration (4 days) and new offer generation (max 7 pending)
+ * 6. Random events daytime triggers & temporary effect expiration
  */
 export function advanceOrderEconomy(
   state: OrderEconomyState,
@@ -1530,7 +2319,7 @@ export function advanceOrderEconomy(
   const prevMinutes = Math.floor(state.lastProcessedMinutes);
   const targetMinutes = Math.floor(nextMinutes);
 
-  if (!hasEconomyBoundaryBetween(prevMinutes, targetMinutes)) {
+  if (!hasEconomyBoundaryBetween(prevMinutes, targetMinutes, state)) {
     return state;
   }
 
@@ -1651,6 +2440,9 @@ export function advanceOrderEconomy(
 
   // Activate any QuickBox lockers whose 10:00 construction completion time has been reached
   current = activateReadyQuickBoxes(current, targetMinutes);
+
+  // Prune expired temporary effects and trigger due daytime random events
+  current = processRandomEventsAndEffects(current, targetMinutes);
 
   return {
     ...current,

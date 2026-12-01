@@ -1,5 +1,7 @@
 import type {
   ActiveOrder,
+  ActiveRandomEvent,
+  ActiveTemporaryEffect,
   ActiveVehicleSelection,
   CargoLicenseTier,
   CompanyCourier,
@@ -9,6 +11,7 @@ import type {
   OwnedQuickBox,
   OwnedScooter,
   OwnedVan,
+  RandomEventId,
   ReputationLevel,
   SatisfactionHistoryEntry,
   VehicleRepairTask,
@@ -29,6 +32,10 @@ import {
   INITIAL_COMPANY_SATISFACTION,
   MAX_MONTHLY_SETTLEMENTS_HISTORY,
   MAX_TWO_WHEELERS,
+  RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES,
+  RANDOM_EVENT_INITIAL_MAX_DAY,
+  RANDOM_EVENT_INITIAL_MIN_DAY,
+  RANDOM_EVENT_RECENT_HISTORY_LIMIT,
   SATISFACTION_HISTORY_RETENTION_DAYS,
   SPECIAL_OFFER_INITIAL_MAX_DAY,
   SPECIAL_OFFER_INITIAL_MIN_DAY,
@@ -47,8 +54,11 @@ import {
   getSeasonalTargetFuelPrice,
   getVanModelSpec,
   isValidCargoCategory,
+  isValidRandomEventId,
   isValidScooterModelId,
+  isValidTemporaryEffectKind,
   isValidVanModelId,
+  rollRandomEventMinutesInDayRange,
 } from './orderEconomy/constantsAndHelpers';
 
 export type SaveSlotId = 1 | 2 | 3;
@@ -133,6 +143,14 @@ export interface SavedGameState {
   quickBoxes?: OwnedQuickBox[];
   /** Highest unlocked sequential cargo license tier (0..5; optional in legacy saves -> 0) */
   unlockedCargoTier?: CargoLicenseTier;
+  /** World game minutes timestamp when the next random event triggers (optional in legacy saves) */
+  nextRandomEventMinutes?: number;
+  /** Currently active unhandled random event (optional in legacy saves -> null) */
+  activeRandomEvent?: ActiveRandomEvent | null;
+  /** Rolling history of last 8 triggered random event IDs (optional in legacy saves -> []) */
+  recentRandomEventIds?: RandomEventId[];
+  /** Currently active time-limited random event effects (optional in legacy saves -> []) */
+  activeTemporaryEffects?: ActiveTemporaryEffect[];
   /** 1-based gameplay day when the next rare special order can appear (optional in legacy saves) */
   nextSpecialOfferGameDay?: number;
   /** Alternates target warehouse tier for Tier 2/3 special orders (optional in legacy saves -> false) */
@@ -919,6 +937,104 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       0
   );
 
+  const fallbackEventSeed = ((safeGameDay * 2654435761) ^ (safeCompleted * 1013904223) ^ 0x9e3779b9) >>> 0;
+  const fallbackEventRoll = rollRandomEventMinutesInDayRange(
+    fallbackEventSeed,
+    safeGameDay < RANDOM_EVENT_INITIAL_MIN_DAY ? RANDOM_EVENT_INITIAL_MIN_DAY : safeGameDay + 5,
+    safeGameDay < RANDOM_EVENT_INITIAL_MIN_DAY ? RANDOM_EVENT_INITIAL_MAX_DAY : safeGameDay + 14
+  );
+  const rawNextRandomEventMinutes =
+    typeof cloned.nextRandomEventMinutes === 'number' &&
+    Number.isFinite(cloned.nextRandomEventMinutes) &&
+    cloned.nextRandomEventMinutes >= 0
+      ? Math.floor(cloned.nextRandomEventMinutes)
+      : isPlainObject(cloned.economyState) &&
+          typeof cloned.economyState.nextRandomEventMinutes === 'number' &&
+          Number.isFinite(cloned.economyState.nextRandomEventMinutes) &&
+          cloned.economyState.nextRandomEventMinutes >= 0
+        ? Math.floor(cloned.economyState.nextRandomEventMinutes)
+        : fallbackEventRoll.minutes;
+
+  const rawActiveRandomEventCandidate =
+    cloned.activeRandomEvent !== undefined
+      ? cloned.activeRandomEvent
+      : isPlainObject(cloned.economyState)
+        ? cloned.economyState.activeRandomEvent
+        : null;
+  let safeActiveRandomEvent: ActiveRandomEvent | null = null;
+  if (isPlainObject(rawActiveRandomEventCandidate) && isValidRandomEventId(rawActiveRandomEventCandidate.id)) {
+    const trigMin =
+      typeof rawActiveRandomEventCandidate.triggeredAtMinutes === 'number' &&
+      Number.isFinite(rawActiveRandomEventCandidate.triggeredAtMinutes)
+        ? Math.max(0, Math.floor(rawActiveRandomEventCandidate.triggeredAtMinutes))
+        : safeMinutes;
+    const trigDay =
+      typeof rawActiveRandomEventCandidate.triggeredAtGameDay === 'number' &&
+      Number.isFinite(rawActiveRandomEventCandidate.triggeredAtGameDay) &&
+      rawActiveRandomEventCandidate.triggeredAtGameDay >= 1
+        ? Math.floor(rawActiveRandomEventCandidate.triggeredAtGameDay)
+        : Math.floor(trigMin / MINUTES_PER_DAY) + 1;
+    const autoOpenMin =
+      typeof rawActiveRandomEventCandidate.autoOpenAtMinutes === 'number' &&
+      Number.isFinite(rawActiveRandomEventCandidate.autoOpenAtMinutes)
+        ? Math.max(trigMin, Math.floor(rawActiveRandomEventCandidate.autoOpenAtMinutes))
+        : trigMin + RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES;
+    const seed =
+      typeof rawActiveRandomEventCandidate.seed === 'number' &&
+      Number.isFinite(rawActiveRandomEventCandidate.seed)
+        ? (Math.floor(rawActiveRandomEventCandidate.seed) >>> 0) || 1
+        : 1;
+    safeActiveRandomEvent = {
+      id: rawActiveRandomEventCandidate.id,
+      triggeredAtGameDay: trigDay,
+      triggeredAtMinutes: trigMin,
+      autoOpenAtMinutes: autoOpenMin,
+      seed,
+    };
+  }
+
+  const rawRecentRandomEventIds = Array.isArray(cloned.recentRandomEventIds)
+    ? cloned.recentRandomEventIds
+    : isPlainObject(cloned.economyState) && Array.isArray(cloned.economyState.recentRandomEventIds)
+      ? cloned.economyState.recentRandomEventIds
+      : [];
+  const safeRecentRandomEventIds: RandomEventId[] = rawRecentRandomEventIds
+    .filter((id): id is RandomEventId => isValidRandomEventId(id))
+    .slice(-RANDOM_EVENT_RECENT_HISTORY_LIMIT);
+
+  const rawTemporaryEffects = Array.isArray(cloned.activeTemporaryEffects)
+    ? cloned.activeTemporaryEffects
+    : isPlainObject(cloned.economyState) && Array.isArray(cloned.economyState.activeTemporaryEffects)
+      ? cloned.economyState.activeTemporaryEffects
+      : [];
+  const safeTemporaryEffects: ActiveTemporaryEffect[] = [];
+  for (const item of rawTemporaryEffects) {
+    if (!isPlainObject(item)) continue;
+    if (
+      typeof item.id !== 'string' ||
+      !item.id ||
+      !isValidRandomEventId(item.sourceEventId) ||
+      !isValidTemporaryEffectKind(item.kind) ||
+      typeof item.valuePct !== 'number' ||
+      !Number.isFinite(item.valuePct) ||
+      typeof item.expiresAtMinutes !== 'number' ||
+      !Number.isFinite(item.expiresAtMinutes) ||
+      typeof item.labelKey !== 'string' ||
+      !item.labelKey
+    ) {
+      continue;
+    }
+    if (item.expiresAtMinutes <= safeMinutes) continue;
+    safeTemporaryEffects.push({
+      id: item.id,
+      sourceEventId: item.sourceEventId,
+      kind: item.kind,
+      valuePct: Math.round(item.valuePct),
+      expiresAtMinutes: Math.floor(item.expiresAtMinutes),
+      labelKey: item.labelKey,
+    });
+  }
+
   const normalizeCargoCategoryOnItem = <T extends { cargoCategory?: unknown }>(item: T): T => {
     if (item && typeof item === 'object' && 'cargoCategory' in item) {
       const safeCat = isValidCargoCategory(item.cargoCategory) ? item.cargoCategory : 'standard';
@@ -1007,6 +1123,10 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
       quickBoxes: safeQuickBoxes.map((qb) => ({ ...qb })),
       unlockedCargoTier: safeUnlockedCargoTier,
+      nextRandomEventMinutes: rawNextRandomEventMinutes,
+      activeRandomEvent: safeActiveRandomEvent ? { ...safeActiveRandomEvent } : null,
+      recentRandomEventIds: [...safeRecentRandomEventIds],
+      activeTemporaryEffects: safeTemporaryEffects.map((eff) => ({ ...eff })),
     };
   }
 
@@ -1033,6 +1153,10 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
     quickBoxes: safeQuickBoxes,
     unlockedCargoTier: safeUnlockedCargoTier,
+    nextRandomEventMinutes: rawNextRandomEventMinutes,
+    activeRandomEvent: safeActiveRandomEvent,
+    recentRandomEventIds: safeRecentRandomEventIds,
+    activeTemporaryEffects: safeTemporaryEffects,
     nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
     specialOfferHigherTierNext: safeSpecialOfferHigherTierNext,
     recentDailyOfferCounts: safeRecentDailyOfferCounts,
@@ -1210,6 +1334,27 @@ export function createSavedGameState(
       : Math.max(SPECIAL_OFFER_INITIAL_MIN_DAY, gameDay + 14);
   const savedSpecialOfferHigherTierNext = Boolean(economyState.specialOfferHigherTierNext);
   const savedUnlockedCargoTier = clampCargoLicenseTier(economyState.unlockedCargoTier ?? 0);
+  const savedNextRandomEventMinutes =
+    typeof economyState.nextRandomEventMinutes === 'number' &&
+    Number.isFinite(economyState.nextRandomEventMinutes) &&
+    economyState.nextRandomEventMinutes >= 0
+      ? Math.floor(economyState.nextRandomEventMinutes)
+      : undefined;
+  const savedActiveRandomEvent: ActiveRandomEvent | null = economyState.activeRandomEvent
+    ? { ...economyState.activeRandomEvent }
+    : null;
+  const savedRecentRandomEventIds: RandomEventId[] = Array.isArray(economyState.recentRandomEventIds)
+    ? economyState.recentRandomEventIds
+        .filter((id): id is RandomEventId => isValidRandomEventId(id))
+        .slice(-RANDOM_EVENT_RECENT_HISTORY_LIMIT)
+    : [];
+  const savedTemporaryEffects: ActiveTemporaryEffect[] = Array.isArray(
+    economyState.activeTemporaryEffects
+  )
+    ? economyState.activeTemporaryEffects
+        .filter((eff) => eff.expiresAtMinutes > safeMinutes)
+        .map((eff) => ({ ...eff }))
+    : [];
   const savedRecentDailyOfferCounts: number[] = Array.isArray(economyState.recentDailyOfferCounts)
     ? economyState.recentDailyOfferCounts
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
@@ -1256,6 +1401,12 @@ export function createSavedGameState(
       ? economyState.quickBoxes.map((qb) => ({ ...qb }))
       : [],
     unlockedCargoTier: savedUnlockedCargoTier,
+    ...(savedNextRandomEventMinutes !== undefined
+      ? { nextRandomEventMinutes: savedNextRandomEventMinutes }
+      : {}),
+    activeRandomEvent: savedActiveRandomEvent,
+    recentRandomEventIds: [...savedRecentRandomEventIds],
+    activeTemporaryEffects: savedTemporaryEffects.map((eff) => ({ ...eff })),
     nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
     specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
     recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
@@ -1281,6 +1432,12 @@ export function createSavedGameState(
         ? economyState.quickBoxes.map((qb) => ({ ...qb }))
         : [],
       unlockedCargoTier: savedUnlockedCargoTier,
+      ...(savedNextRandomEventMinutes !== undefined
+        ? { nextRandomEventMinutes: savedNextRandomEventMinutes }
+        : {}),
+      activeRandomEvent: savedActiveRandomEvent,
+      recentRandomEventIds: [...savedRecentRandomEventIds],
+      activeTemporaryEffects: savedTemporaryEffects.map((eff) => ({ ...eff })),
       nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
       specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
       recentDailyOfferCounts: [...savedRecentDailyOfferCounts],

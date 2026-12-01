@@ -1,5 +1,6 @@
 import type {
   ActiveOrder,
+  ActiveTemporaryEffect,
   CargoCategory,
   CargoCategoryConfig,
   CargoLicenseTier,
@@ -7,11 +8,13 @@ import type {
   OrderEconomyState,
   OwnedScooter,
   OwnedVan,
+  RandomEventId,
   ReputationLevel,
   ReputationTierConfig,
   SatisfactionHistoryEntry,
   ScooterModelId,
   ScooterModelSpec,
+  TemporaryEffectKind,
   VanCondition,
   VanModelId,
   VanModelSpec,
@@ -688,6 +691,127 @@ export function getUnlockedCargoCategories(
 ): CargoCategoryConfig[] {
   const safeTier = clampCargoLicenseTier(unlockedTier);
   return ALL_CARGO_CATEGORIES.filter((cfg) => cfg.tier <= safeTier);
+}
+
+/** Random events scheduling & temporary effect bounds */
+export const RANDOM_EVENT_INITIAL_MIN_DAY = 15;
+export const RANDOM_EVENT_INITIAL_MAX_DAY = 22;
+export const RANDOM_EVENT_INTERVAL_MIN_DAYS = 25;
+export const RANDOM_EVENT_INTERVAL_MAX_DAYS = 35;
+export const RANDOM_EVENT_START_MINUTE_OF_DAY = 8 * 60; // 08:00
+export const RANDOM_EVENT_END_MINUTE_OF_DAY = 19 * 60; // 19:00
+export const RANDOM_EVENT_AUTO_OPEN_DELAY_MINUTES = 180; // 3 in-game hours
+export const RANDOM_EVENT_RECENT_HISTORY_LIMIT = 8;
+
+const VALID_RANDOM_EVENT_ID_SET: ReadonlySet<string> = new Set<RandomEventId>([
+  'market_festival',
+  'damaged_parcel_claim',
+  'avenue_roadworks',
+  'school_charity',
+  'cafe_order_surge',
+  'rainy_week',
+  'local_press_article',
+  'station_label_mixup',
+  'city_hall_urgent',
+  'competitor_price_cut',
+]);
+
+export function isValidRandomEventId(value: unknown): value is RandomEventId {
+  return typeof value === 'string' && VALID_RANDOM_EVENT_ID_SET.has(value);
+}
+
+export function isValidTemporaryEffectKind(value: unknown): value is TemporaryEffectKind {
+  return (
+    value === 'offer_rate_pct' ||
+    value === 'courier_speed_pct' ||
+    value === 'vehicle_wear_pct'
+  );
+}
+
+/**
+ * Rolls a world game-minute timestamp on a random day in `[minDay..maxDay]`
+ * at a random daytime hour between 08:00 and 19:00, automatically shifting +1 day
+ * if the rolled date falls on the 1st of a calendar month (MonthlyReportModal day).
+ */
+export function rollRandomEventMinutesInDayRange(
+  rngState: number,
+  minDay: number,
+  maxDay: number
+): { minutes: number; nextState: number } {
+  const safeMin = Math.max(1, Math.floor(minDay));
+  const safeMax = Math.max(safeMin, Math.floor(maxDay));
+  const dayStep = rngInt(rngState, safeMin, safeMax);
+  const minuteStep = rngInt(
+    dayStep.nextState,
+    RANDOM_EVENT_START_MINUTE_OF_DAY,
+    RANDOM_EVENT_END_MINUTE_OF_DAY
+  );
+  let targetDay = dayStep.value;
+  const calDate = getCalendarDateFromGameDay(targetDay);
+  if (calDate.dayOfMonth === 1) {
+    targetDay += 1;
+  }
+  const minutes = (targetDay - 1) * MINUTES_PER_DAY + minuteStep.value;
+  return { minutes, nextState: minuteStep.nextState };
+}
+
+/**
+ * Returns only non-expired temporary effects active at `currentMinutes`.
+ */
+export function getActiveTemporaryEffects(
+  state: Pick<OrderEconomyState, 'activeTemporaryEffects'> | null | undefined,
+  currentMinutes: number
+): ActiveTemporaryEffect[] {
+  const list = state?.activeTemporaryEffects;
+  if (!Array.isArray(list) || list.length === 0) return [];
+  return list.filter((e) => e.expiresAtMinutes > currentMinutes);
+}
+
+/**
+ * Sums all active temporary effect percentage values for a given `TemporaryEffectKind`.
+ */
+export function getTemporaryEffectSumPct(
+  state: Pick<OrderEconomyState, 'activeTemporaryEffects'> | null | undefined,
+  kind: TemporaryEffectKind,
+  currentMinutes: number
+): number {
+  const list = state?.activeTemporaryEffects;
+  if (!Array.isArray(list) || list.length === 0) return 0;
+  let total = 0;
+  for (let i = 0; i < list.length; i++) {
+    const eff = list[i];
+    if (eff.kind === kind && eff.expiresAtMinutes > currentMinutes) {
+      total += eff.valuePct;
+    }
+  }
+  return total;
+}
+
+/** Rate-per-package multiplier from active `offer_rate_pct` temporary effects. */
+export function getOfferRateEventMultiplier(
+  state: Pick<OrderEconomyState, 'activeTemporaryEffects'> | null | undefined,
+  currentMinutes: number
+): number {
+  const sumPct = getTemporaryEffectSumPct(state, 'offer_rate_pct', currentMinutes);
+  return Math.max(0.5, Math.min(1.6, 1 + sumPct / 100));
+}
+
+/** Courier movement speed multiplier from active `courier_speed_pct` effects (clamped 0.7..1.3). */
+export function getCourierSpeedEventMultiplier(
+  state: Pick<OrderEconomyState, 'activeTemporaryEffects'> | null | undefined,
+  currentMinutes: number
+): number {
+  const sumPct = getTemporaryEffectSumPct(state, 'courier_speed_pct', currentMinutes);
+  return Math.max(0.7, Math.min(1.3, 1 + sumPct / 100));
+}
+
+/** Vehicle mechanical wear multiplier from active `vehicle_wear_pct` effects (clamped 0.5..1.5). */
+export function getVehicleWearEventMultiplier(
+  state: Pick<OrderEconomyState, 'activeTemporaryEffects'> | null | undefined,
+  currentMinutes: number
+): number {
+  const sumPct = getTemporaryEffectSumPct(state, 'vehicle_wear_pct', currentMinutes);
+  return Math.max(0.5, Math.min(1.5, 1 + sumPct / 100));
 }
 
 /** Offer inflow schedule constants */

@@ -114,6 +114,7 @@ import {
   AUTO_REFUEL_THRESHOLD_RATIO,
   BASE_FUEL_PRICE_PER_LITER,
   calculateVehicleRefuelCost,
+  getCourierSpeedEventMultiplier,
   getOwnedScooterByIndex,
   getOwnedScooters,
   getOwnedVanByIndex,
@@ -122,6 +123,7 @@ import {
   getVehicleDurability,
   getVehicleDurabilitySpeedMultiplier,
   getVehicleFuelSpeedMultiplier,
+  getVehicleWearEventMultiplier,
   isNightHoursForTime,
   pickRandomRecipientBuildingForPackage,
 } from '../utils/orderEconomy';
@@ -201,7 +203,11 @@ interface MapCanvasProps {
   ) => void;
   onReturnCargoToWarehouse?: (cargo: readonly WarehouseLoadedBatch[]) => void;
   onApplyVehicleWearBatch?: (
-    entries: ReadonlyArray<{ vehicle: ActiveVehicleSelection; distancePx: number }>
+    entries: ReadonlyArray<{
+      vehicle: ActiveVehicleSelection;
+      distancePx: number;
+      wearMultiplier?: number;
+    }>
   ) => void;
   onCompleteVehicleRepair?: (vehicle: ActiveVehicleSelection) => void;
   onCompleteVehicleRefuel?: (vehicle: ActiveVehicleSelection) => void;
@@ -391,7 +397,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   });
   const reportedTaskAssignmentsRef = useRef<Record<string, number[]>>({});
   const pendingWearByKeyRef = useRef<
-    Map<string, { vehicle: ActiveVehicleSelection; distancePx: number }>
+    Map<string, { vehicle: ActiveVehicleSelection; distancePx: number; wearMultiplier?: number }>
   >(new Map());
   const lastSessionEpochRef = useRef<number>(sessionEpoch);
 
@@ -1947,14 +1953,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           const fuelSpeedMult = ecoBeforeStep
             ? getVehicleFuelSpeedMultiplier(ecoBeforeStep, activeMissionVehicle)
             : 1;
+          const eventSpeedMult = ecoBeforeStep
+            ? getCourierSpeedEventMultiplier(ecoBeforeStep, currentGameMinutes)
+            : 1;
           const expectedSpeed =
             isReturningFromRepair || !ecoBeforeStep
-              ? expectedBaseSpeed * fuelSpeedMult
+              ? expectedBaseSpeed * fuelSpeedMult * eventSpeedMult
               : expectedBaseSpeed *
                 getVehicleDurabilitySpeedMultiplier(
                   getVehicleDurability(ecoBeforeStep, activeMissionVehicle)
                 ) *
-                fuelSpeedMult;
+                fuelSpeedMult *
+                eventSpeedMult;
           if (Math.abs(entry.courier.speed - expectedSpeed) > 0.01) {
             entry.courier = {
               ...entry.courier,
@@ -1967,14 +1977,19 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           entry.inRoute = stepRes.state.active;
 
           if (stepRes.distanceMoved > 0 && !isReturningFromRepair) {
+            const eventWearMult = ecoBeforeStep
+              ? getVehicleWearEventMultiplier(ecoBeforeStep, currentGameMinutes)
+              : 1;
             const wearKey = `${activeMissionVehicle.type}:${activeMissionVehicle.index}`;
             const existingWear = pendingWearByKeyRef.current.get(wearKey);
             if (existingWear) {
               existingWear.distancePx += stepRes.distanceMoved;
+              existingWear.wearMultiplier = eventWearMult;
             } else {
               pendingWearByKeyRef.current.set(wearKey, {
                 vehicle: activeMissionVehicle,
                 distancePx: stepRes.distanceMoved,
+                wearMultiplier: eventWearMult,
               });
             }
           }

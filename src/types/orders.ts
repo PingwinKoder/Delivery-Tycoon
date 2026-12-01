@@ -568,6 +568,96 @@ export interface SatisfactionHistoryEntry {
   score: number;
 }
 
+/** 6 independent random event pools (city + 5 progression-gated pools) */
+export type RandomEventPool =
+  | 'city'
+  | 'fuel_fleet'
+  | 'employees'
+  | 'warehouse'
+  | 'quickbox'
+  | 'cargo_licenses';
+
+export type RandomEventTone = 'opportunity' | 'dilemma' | 'crisis';
+
+/** Identifiers for all 28 random events across the 6 independent pools */
+export type RandomEventId =
+  // Pool: 'city' (10)
+  | 'market_festival'
+  | 'damaged_parcel_claim'
+  | 'avenue_roadworks'
+  | 'school_charity'
+  | 'cafe_order_surge'
+  | 'rainy_week'
+  | 'local_press_article'
+  | 'station_label_mixup'
+  | 'city_hall_urgent'
+  | 'competitor_price_cut'
+  // Pool: 'fuel_fleet' (5)
+  | 'roundabout_collision'
+  | 'fleet_tech_inspection'
+  | 'fuel_station_voucher'
+  | 'mechanic_promo'
+  | 'flat_tire_rush'
+  // Pool: 'employees' (4)
+  | 'courier_sick_leave'
+  | 'team_bonus_request'
+  | 'eco_driving_course'
+  | 'team_referral'
+  // Pool: 'warehouse' (3)
+  | 'warehouse_safety_audit'
+  | 'temp_storage_sublease'
+  | 'sorting_system_pilot'
+  // Pool: 'quickbox' (3)
+  | 'quickbox_screen_glitch'
+  | 'quickbox_local_promo'
+  | 'quickbox_vandalism'
+  // Pool: 'cargo_licenses' (3)
+  | 'fashion_boutique_drop'
+  | 'clinic_urgent_supply'
+  | 'vip_jewelry_gala';
+
+export type TemporaryEffectKind =
+  | 'offer_rate_pct'
+  | 'courier_speed_pct'
+  | 'vehicle_wear_pct';
+
+export interface ActiveTemporaryEffect {
+  id: string;
+  sourceEventId: RandomEventId;
+  kind: TemporaryEffectKind;
+  /** Signed percentage modifier (e.g. +15, -12, +25) */
+  valuePct: number;
+  /** World game minutes timestamp when this effect expires */
+  expiresAtMinutes: number;
+  /** Translation key describing the source/effect for HUD tooltips & outcome badges */
+  labelKey: string;
+}
+
+export interface ActiveRandomEvent {
+  id: RandomEventId;
+  triggeredAtGameDay: number;
+  triggeredAtMinutes: number;
+  /** Auto-opens RandomEventModal if unhandled after 3 in-game hours (triggeredAtMinutes + 180) */
+  autoOpenAtMinutes: number;
+  /** Deterministic PRNG seed rolled when the event triggered */
+  seed: number;
+}
+
+export interface RandomEventResolution {
+  eventId: RandomEventId;
+  choiceId: string;
+  succeeded: boolean;
+  cashDelta: number;
+  satisfactionScore?: number;
+  extraOffersAdded?: number;
+  appliedEffects?: ActiveTemporaryEffect[];
+  refueledVehicles?: number;
+  repairedVehicles?: number;
+  fuelPriceDelta?: number;
+  summaryKey: string;
+  summaryParams?: Record<string, string | number>;
+}
+
 export interface OrderEconomyState {
   balance: number;
   /** Total successfully completed orders (starts at 0) */
@@ -670,4 +760,12 @@ export interface OrderEconomyState {
   quickBoxes: OwnedQuickBox[];
   /** Highest unlocked sequential cargo license tier (0 = standard only, 1..5 = licensed categories) */
   unlockedCargoTier: CargoLicenseTier;
+  /** World game minutes timestamp when the next random event triggers (day 15–22 at 08:00–19:00, then +25–35 days) */
+  nextRandomEventMinutes?: number;
+  /** Currently active unhandled random event awaiting player decision (auto-opens after 3h) */
+  activeRandomEvent?: ActiveRandomEvent | null;
+  /** Rolling memory of the last 8 triggered random event IDs to avoid repeats */
+  recentRandomEventIds?: RandomEventId[];
+  /** Currently active time-limited modifiers applied by resolved random events */
+  activeTemporaryEffects?: ActiveTemporaryEffect[];
 }

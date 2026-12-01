@@ -32,6 +32,7 @@ import {
   WAREHOUSE_TIERS,
   clampCargoLicenseTier,
   getCargoCategoryConfig,
+  getOfferRateEventMultiplier,
   getReputationTierConfig,
   getRolling30DaySatisfaction,
   getSatisfactionRateBiasExponent,
@@ -404,7 +405,8 @@ export function generateSingleOffer(
   completedOrdersCount = 0,
   rollingSatisfaction = INITIAL_COMPANY_SATISFACTION,
   warehouseTier: WarehouseTier = 1,
-  unlockedCargoTier: CargoLicenseTier = 0
+  unlockedCargoTier: CargoLicenseTier = 0,
+  offerRateEventMultiplier = 1
 ): { offer: OrderOffer; nextState: number } {
   let state = rngState;
   const tier = getReputationTierConfig(reputationLevel);
@@ -433,7 +435,10 @@ export function generateSingleOffer(
     rateBiasExponent
   );
   state = ratePick.nextState;
-  const ratePerPackage = roundCurrency(ratePick.value * cargoConfig.multiplier);
+  const ratePerPackage = Math.max(
+    0.05,
+    roundCurrency(ratePick.value * cargoConfig.multiplier * offerRateEventMultiplier)
+  );
 
   const createdDate = getCalendarDateFromElapsedDays(Math.floor(currentMinutes / MINUTES_PER_DAY));
   const createdAtGameDay = createdDate.gameDay;
@@ -682,9 +687,12 @@ export function generateSpecialOffer(
     SPECIAL_OFFER_RATE_MULTIPLIER_MIN +
     rateMultStep.value *
       (SPECIAL_OFFER_RATE_MULTIPLIER_MAX - SPECIAL_OFFER_RATE_MULTIPLIER_MIN);
+  const offerRateEventMult = getOfferRateEventMultiplier(state, currentMinutes);
   const ratePerPackage = Math.max(
     0.05,
-    roundCurrency(baseRatePick.value * rateMultiplier * cargoConfig.multiplier)
+    roundCurrency(
+      baseRatePick.value * rateMultiplier * cargoConfig.multiplier * offerRateEventMult
+    )
   );
 
   const currentWarehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
@@ -817,6 +825,7 @@ export function generateOffersBatch(
   const rollingSatisfaction = getRolling30DaySatisfaction(state, currentGameDay);
   const warehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
   const unlockedCargoTier = clampCargoLicenseTier(state.unlockedCargoTier ?? 0);
+  const offerRateEventMult = getOfferRateEventMultiplier(state, currentMinutes);
 
   for (let i = 0; i < toGenerate; i++) {
     const generated = generateSingleOffer(
@@ -829,7 +838,8 @@ export function generateOffersBatch(
       state.completedOrdersCount,
       rollingSatisfaction,
       warehouseTier,
-      unlockedCargoTier
+      unlockedCargoTier,
+      offerRateEventMult
     );
     usedOrderNumbers.add(generated.offer.orderNumber);
     newOffers.push(generated.offer);
