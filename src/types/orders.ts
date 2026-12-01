@@ -619,6 +619,8 @@ export interface OrderEconomyState {
   lastOfferGenerationGameDay: number;
   /** 1-based gameplay day when the next rare special order can appear (initial 18..35, then +30..60) */
   nextSpecialOfferGameDay?: number;
+  /** Alternates target warehouse tier for Tier 2/3 special orders (false = current tier, true = tier + 1) */
+  specialOfferHigherTierNext?: boolean;
   /** Rolling memory of daily regular offer counts rolled from Day 15 onward (up to last 4 days) */
   recentDailyOfferCounts?: number[];
   /** Last processed world clock timestamp in total minutes */

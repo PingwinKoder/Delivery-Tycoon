@@ -358,6 +358,7 @@ export function createInitialOrderEconomyState(
     monthlySettlements: [],
     recentWeeklySettlements: [],
     lastOfferGenerationGameDay: startDate.gameDay, // Day 1
+    specialOfferHigherTierNext: false,
     lastProcessedMinutes: INITIAL_GAME_MINUTES,
     lastSettledMonthKey: startDate.monthKey, // "1-06" so 1 Czerwiec is not billed; 1 Lipiec is first
     nextOrderSeq: 1,

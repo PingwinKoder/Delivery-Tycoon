@@ -461,7 +461,11 @@ export function generateSpecialOffer(
   state: OrderEconomyState,
   currentMinutes: number,
   buildings: readonly Building[]
-): { offer: ShortTermOrderOffer; nextRandomRngState: number } {
+): {
+  offer: ShortTermOrderOffer;
+  nextRandomRngState: number;
+  nextSpecialOfferHigherTierNext: boolean;
+} {
   let rng = state.randomRngState;
   const tier = getReputationTierConfig(state.reputationLevel);
   const { pickupBuildings, deliveryBuildings } = getBuildingPools(buildings);
@@ -496,18 +500,18 @@ export function generateSpecialOffer(
   const ratePerPackage = Math.max(0.05, roundCurrency(baseRatePick.value * rateMultiplier));
 
   const currentWarehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
+  const useHigherTier = Boolean(state.specialOfferHigherTierNext);
   let targetTier: WarehouseTier;
+  let nextSpecialOfferHigherTierNext = useHigherTier;
   if (currentWarehouseTier === 1) {
     targetTier = 2;
   } else if (currentWarehouseTier >= 4) {
     targetTier = 4;
   } else {
-    const tierRoll = nextRng(rng);
-    rng = tierRoll.nextState;
-    targetTier =
-      tierRoll.value < 0.5
-        ? currentWarehouseTier
-        : ((currentWarehouseTier + 1) as WarehouseTier);
+    targetTier = useHigherTier
+      ? ((currentWarehouseTier + 1) as WarehouseTier)
+      : currentWarehouseTier;
+    nextSpecialOfferHigherTierNext = !useHigherTier;
   }
 
   const targetCapacity =
@@ -568,7 +572,7 @@ export function generateSpecialOffer(
     deliveryStops: stopsResult.stops,
   };
 
-  return { offer, nextRandomRngState: rng };
+  return { offer, nextRandomRngState: rng, nextSpecialOfferHigherTierNext };
 }
 
 export function generateOffersBatch(

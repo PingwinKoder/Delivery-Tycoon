@@ -1415,6 +1415,7 @@ function processDailyOfferLifecycle(
       pendingOffers: [...nextState.pendingOffers, specialGenerated.offer],
       nextOrderSeq: nextState.nextOrderSeq + 1,
       nextSpecialOfferGameDay: date.gameDay + intervalStep.value,
+      specialOfferHigherTierNext: specialGenerated.nextSpecialOfferHigherTierNext,
       randomRngState: intervalStep.nextState,
     };
   }

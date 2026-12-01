@@ -54,6 +54,7 @@ import {
   getMonthlySatisfaction,
   getNextDayMorningMinutes,
   getRemainingPickupPackagesForOrderToday,
+  getRolling30DaySatisfaction,
   getScheduledTasksForWeekday,
   getVehicleCourierCapacityForSelection,
   getWarehouseTierConfig,
@@ -269,14 +270,54 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     }
   }
 
+  const restoredGameDay = Math.max(
+    1,
+    Math.floor(
+      typeof saved.gameDay === 'number' && Number.isFinite(saved.gameDay) && saved.gameDay >= 1
+        ? saved.gameDay
+        : Math.floor(Math.max(0, saved.gameMinutes) / MINUTES_PER_DAY) + 1
+    )
+  );
+  const restoredSatisfactionHistory = Array.isArray(saved.satisfactionHistory)
+    ? saved.satisfactionHistory.map((e) => ({ ...e }))
+    : Array.isArray(saved.economyState?.satisfactionHistory)
+      ? saved.economyState.satisfactionHistory.map((e) => ({ ...e }))
+      : Array.isArray(base.satisfactionHistory)
+        ? base.satisfactionHistory.map((e) => ({ ...e }))
+        : [];
+  const restoredRecentDailyOfferCounts = Array.isArray(saved.recentDailyOfferCounts)
+    ? [...saved.recentDailyOfferCounts]
+    : Array.isArray(saved.economyState?.recentDailyOfferCounts)
+      ? [...saved.economyState.recentDailyOfferCounts]
+      : Array.isArray(base.recentDailyOfferCounts)
+        ? [...base.recentDailyOfferCounts]
+        : [];
+  const restoredNextSpecialOfferGameDay =
+    saved.nextSpecialOfferGameDay ??
+    saved.economyState?.nextSpecialOfferGameDay ??
+    base.nextSpecialOfferGameDay;
+  const restoredSpecialOfferHigherTierNext =
+    saved.specialOfferHigherTierNext ??
+    saved.economyState?.specialOfferHigherTierNext ??
+    false;
+
+  const fallbackSatisfaction =
+    saved.companySatisfaction ?? base.companySatisfaction ?? saved.annualSatisfactionAvg;
+  const minRollingSatDay = Math.max(1, restoredGameDay - 30 + 1);
+  const hasRecentSatisfactionSamples = restoredSatisfactionHistory.some(
+    (entry) => entry.gameDay >= minRollingSatDay && entry.gameDay <= restoredGameDay
+  );
+
   const restoredBase: OrderEconomyState = {
     ...base,
     balance: saved.cash,
     completedOrdersCount: saved.completedOrdersCount,
-    companySatisfaction:
-      saved.companySatisfaction ?? base.companySatisfaction ?? saved.annualSatisfactionAvg,
-    annualSatisfactionAvg:
-      saved.companySatisfaction ?? saved.annualSatisfactionAvg,
+    companySatisfaction: fallbackSatisfaction,
+    annualSatisfactionAvg: fallbackSatisfaction,
+    satisfactionHistory: restoredSatisfactionHistory,
+    recentDailyOfferCounts: restoredRecentDailyOfferCounts,
+    nextSpecialOfferGameDay: restoredNextSpecialOfferGameDay,
+    specialOfferHigherTierNext: restoredSpecialOfferHigherTierNext,
     currentMonthLedger: saved.currentMonthLedger
       ? { ...saved.currentMonthLedger }
       : base.currentMonthLedger,
@@ -315,6 +356,12 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     nextFuelPriceChangeGameDay:
       saved.nextFuelPriceChangeGameDay ?? base.nextFuelPriceChangeGameDay,
   };
+
+  if (hasRecentSatisfactionSamples) {
+    const rollingSatisfaction = getRolling30DaySatisfaction(restoredBase, restoredGameDay);
+    restoredBase.companySatisfaction = rollingSatisfaction;
+    restoredBase.annualSatisfactionAvg = rollingSatisfaction;
+  }
 
   // Reconcile any residual overflow or legacy inTransitCargo safely without exceeding warehouse capacity
   const residualCargo: WarehouseLoadedBatch[] = [

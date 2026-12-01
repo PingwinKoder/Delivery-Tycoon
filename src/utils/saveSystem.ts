@@ -130,6 +130,8 @@ export interface SavedGameState {
   quickBoxes?: OwnedQuickBox[];
   /** 1-based gameplay day when the next rare special order can appear (optional in legacy saves) */
   nextSpecialOfferGameDay?: number;
+  /** Alternates target warehouse tier for Tier 2/3 special orders (optional in legacy saves -> false) */
+  specialOfferHigherTierNext?: boolean;
   /** Rolling memory of daily regular offer counts rolled from Day 15+ (optional in legacy saves) */
   recentDailyOfferCounts?: number[];
   /** Full underlying economy state snapshot for exact lossless restoration */
@@ -906,6 +908,15 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         ? Math.floor(cloned.economyState.nextSpecialOfferGameDay)
         : fallbackNextSpecialDay;
 
+  const safeSpecialOfferHigherTierNext = Boolean(
+    typeof cloned.specialOfferHigherTierNext === 'boolean'
+      ? cloned.specialOfferHigherTierNext
+      : isPlainObject(cloned.economyState) &&
+          typeof cloned.economyState.specialOfferHigherTierNext === 'boolean'
+        ? cloned.economyState.specialOfferHigherTierNext
+        : false
+  );
+
   const rawRecentDailyOfferCounts = Array.isArray(cloned.recentDailyOfferCounts)
     ? cloned.recentDailyOfferCounts
     : isPlainObject(cloned.economyState) &&
@@ -962,6 +973,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         normalizedEconomyState.weeklyPriorityOrder
       ),
       nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
+      specialOfferHigherTierNext: safeSpecialOfferHigherTierNext,
       recentDailyOfferCounts: [...safeRecentDailyOfferCounts],
       currentFuelPricePerLiter: safeCurrentFuelPrice,
       previousFuelPricePerLiter: safePreviousFuelPrice,
@@ -994,6 +1006,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
     quickBoxes: safeQuickBoxes,
     nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
+    specialOfferHigherTierNext: safeSpecialOfferHigherTierNext,
     recentDailyOfferCounts: safeRecentDailyOfferCounts,
     vans: safeVans,
     vansCount: safeVansCount,
@@ -1167,6 +1180,7 @@ export function createSavedGameState(
     economyState.nextSpecialOfferGameDay >= 1
       ? Math.floor(economyState.nextSpecialOfferGameDay)
       : Math.max(SPECIAL_OFFER_INITIAL_MIN_DAY, gameDay + 14);
+  const savedSpecialOfferHigherTierNext = Boolean(economyState.specialOfferHigherTierNext);
   const savedRecentDailyOfferCounts: number[] = Array.isArray(economyState.recentDailyOfferCounts)
     ? economyState.recentDailyOfferCounts
         .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
@@ -1213,6 +1227,7 @@ export function createSavedGameState(
       ? economyState.quickBoxes.map((qb) => ({ ...qb }))
       : [],
     nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
+    specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
     recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
     economyState: deepCloneJson({
       ...economyState,
@@ -1236,6 +1251,7 @@ export function createSavedGameState(
         ? economyState.quickBoxes.map((qb) => ({ ...qb }))
         : [],
       nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
+      specialOfferHigherTierNext: savedSpecialOfferHigherTierNext,
       recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
     }),
   };
