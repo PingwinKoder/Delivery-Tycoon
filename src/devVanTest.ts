@@ -4,3 +4,7 @@ export const DEV_VAN_OVERRIDE = undefined;
 
 
 export const DEV_DAILY_RANDOM_EVENT = false;
+
+// export const DEV_ALL_QUICKBOXES_BUILT = false;
+export const DEV_ALL_QUICKBOXES_BUILT = true;
+

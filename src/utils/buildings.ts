@@ -463,10 +463,78 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     { roof: '#f59e0b', leftWall: '#e2e8f0', rightWall: '#94a3b8' },
   ]),
   garaz: buildPalettes('garaz', [
-    { roof: '#b87158', leftWall: '#e2d8ca', rightWall: '#bdb09e' },
-    { roof: '#64748b', leftWall: '#dde2e8', rightWall: '#b5bec9' },
-    { roof: '#9a7b5c', leftWall: '#e6dfd1', rightWall: '#c2b8a3' },
-    { roof: '#7c6558', leftWall: '#e0dcd5', rightWall: '#b8b2a8' },
+    // 0: Light warm plaster + slate roof
+    {
+      roof: '#64748b',
+      leftWall: '#ece6db',
+      rightWall: '#cec6b8',
+      footprintFill: 'rgba(100, 116, 139, 0.36)',
+      footprintStroke: '#475569',
+      accent: '#94a3b8',
+    },
+    // 1: Warm beige plaster + terracotta ribbed metal roof
+    {
+      roof: '#b8684c',
+      leftWall: '#e9dcc6',
+      rightWall: '#c8b89e',
+      footprintFill: 'rgba(184, 104, 76, 0.34)',
+      footprintStroke: '#9a3412',
+      accent: '#d97706',
+    },
+    // 2: Older ochre-sand plaster + faded brown roof (graffiti wall)
+    {
+      roof: '#7c5846',
+      leftWall: '#dccab0',
+      rightWall: '#baa68a',
+      footprintFill: 'rgba(124, 88, 70, 0.36)',
+      footprintStroke: '#5c3d2e',
+      accent: '#06b6d4',
+    },
+    // 3: Modern light-grey plaster + dark graphite roof
+    {
+      roof: '#334155',
+      leftWall: '#edf0f4',
+      rightWall: '#cfd6df',
+      footprintFill: 'rgba(51, 65, 85, 0.36)',
+      footprintStroke: '#1e293b',
+      accent: '#38bdf8',
+    },
+    // 4: Galvanized steel sheet garage ("blaszak ocynk")
+    {
+      roof: '#7b8794',
+      leftWall: '#cbd5e1',
+      rightWall: '#a3b1c2',
+      footprintFill: 'rgba(123, 135, 148, 0.36)',
+      footprintStroke: '#475569',
+      accent: '#94a3b8',
+    },
+    // 5: Olive-grey utilitarian metal garage + dark slate roof (graffiti wall)
+    {
+      roof: '#4b5563',
+      leftWall: '#c4ccb8',
+      rightWall: '#a2ab96',
+      footprintFill: 'rgba(75, 85, 99, 0.36)',
+      footprintStroke: '#374151',
+      accent: '#f97316',
+    },
+    // 6: Older terracotta-brick plaster + slate roof
+    {
+      roof: '#475569',
+      leftWall: '#cfa08c',
+      rightWall: '#ae7e6b',
+      footprintFill: 'rgba(180, 100, 80, 0.34)',
+      footprintStroke: '#7c2d12',
+      accent: '#ea580c',
+    },
+    // 7: Modern charcoal-trimmed concrete garage (graffiti wall)
+    {
+      roof: '#2d3748',
+      leftWall: '#d6dce3',
+      rightWall: '#b4bec9',
+      footprintFill: 'rgba(45, 55, 72, 0.38)',
+      footprintStroke: '#1e293b',
+      accent: '#a855f7',
+    },
   ]),
   szkola_podstawowa: buildPalettes('szkola_podstawowa', [
     { roof: '#5c2d35', leftWall: '#c86446', rightWall: '#a34a31' },
@@ -4696,22 +4764,33 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // 2I. SZEREGI GARAŻY I POJEDYNCZE GARAŻE MIĘDZY POSESJAMI (typ: 'garaz', dostepnyDlaDostaw: false)
   //     Placed strictly in free roadside gaps between house yards (never inside houseYards)
   //     along all 4 edges ONLY where an active street or residential access road actually exists:
-  //     - 2..6 wall-to-wall garages in wider gaps (shared roof/facade palette per row)
-  //     - 1 standalone garage in narrower gaps
+  //     - Standard 1x rows (17 x 24, height 20-22) and larger 1.5x standalone/double garages (25.5 x 29, height 25)
+  //     - Varied front setbacks (6 or 9..12 units) with matching driveway lengths extending cleanly to the sidewalk
+  //     - 8 deterministic visual palettes (0..7)
   // ---------------------------------------------------------------------------
   const garageDriveways: GarageDrivewaySpec[] = [];
   const GARAGE_BAY_WIDTH = 17;
   const GARAGE_DEPTH = 24;
   const GARAGE_HEIGHT = 21;
+  const GARAGE_LARGE_WIDTH = 25.5;
+  const GARAGE_LARGE_DEPTH = 29;
+  const GARAGE_LARGE_HEIGHT = 25;
   const GARAGE_FRONT_SETBACK = 6;
   const GARAGE_YARD_MARGIN = 3.0;
-  const GARAGE_DRIVEWAY_DEPTH = 6.5;
   let garageSeq = 0;
   let garageRowSeq = 0;
 
+  const garageHashUnit = (seed: number): number => {
+    let x = (seed | 0) ^ 0x9e3779b9;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  };
+
   type GarageStrip = {
     streetSide: 'uMin' | 'uMax' | 'vMin' | 'vMax';
-    frontCoord: number;
+    /** Exact sidewalk/quarter boundary coord along the perpendicular axis (before setback) */
+    edgeCoord: number;
     spanMin: number;
     spanMax: number;
     streetId: string;
@@ -4719,38 +4798,87 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
   const makeGarageBayBox = (
     strip: GarageStrip,
-    pos: number
+    pos: number,
+    setback: number = GARAGE_FRONT_SETBACK,
+    width: number = GARAGE_BAY_WIDTH,
+    depth: number = GARAGE_DEPTH
   ): { uMin: number; uMax: number; vMin: number; vMax: number } => {
+    const frontCoord =
+      strip.streetSide === 'uMin' || strip.streetSide === 'vMin'
+        ? strip.edgeCoord + setback
+        : strip.edgeCoord - setback;
     if (strip.streetSide === 'vMin') {
       return {
         uMin: round1(pos),
-        uMax: round1(pos + GARAGE_BAY_WIDTH),
-        vMin: round1(strip.frontCoord),
-        vMax: round1(strip.frontCoord + GARAGE_DEPTH),
+        uMax: round1(pos + width),
+        vMin: round1(frontCoord),
+        vMax: round1(frontCoord + depth),
       };
     }
     if (strip.streetSide === 'vMax') {
       return {
         uMin: round1(pos),
-        uMax: round1(pos + GARAGE_BAY_WIDTH),
-        vMin: round1(strip.frontCoord - GARAGE_DEPTH),
-        vMax: round1(strip.frontCoord),
+        uMax: round1(pos + width),
+        vMin: round1(frontCoord - depth),
+        vMax: round1(frontCoord),
       };
     }
     if (strip.streetSide === 'uMin') {
       return {
-        uMin: round1(strip.frontCoord),
-        uMax: round1(strip.frontCoord + GARAGE_DEPTH),
+        uMin: round1(frontCoord),
+        uMax: round1(frontCoord + depth),
         vMin: round1(pos),
-        vMax: round1(pos + GARAGE_BAY_WIDTH),
+        vMax: round1(pos + width),
       };
     }
     return {
-      uMin: round1(strip.frontCoord - GARAGE_DEPTH),
-      uMax: round1(strip.frontCoord),
+      uMin: round1(frontCoord - depth),
+      uMax: round1(frontCoord),
       vMin: round1(pos),
-      vMax: round1(pos + GARAGE_BAY_WIDTH),
+      vMax: round1(pos + width),
     };
+  };
+
+  const pushGarageDriveway = (
+    strip: GarageStrip,
+    box: { uMin: number; uMax: number; vMin: number; vMax: number },
+    actualSetback: number,
+    idSeq: number
+  ) => {
+    const drivewayDepth = round1(actualSetback + 0.5);
+    const dw: GarageDrivewaySpec =
+      strip.streetSide === 'vMin'
+        ? {
+            id: `gdw_${idSeq}`,
+            uMin: box.uMin + 1.5,
+            uMax: box.uMax - 1.5,
+            vMin: round1(box.vMin - drivewayDepth),
+            vMax: box.vMin,
+          }
+        : strip.streetSide === 'vMax'
+          ? {
+              id: `gdw_${idSeq}`,
+              uMin: box.uMin + 1.5,
+              uMax: box.uMax - 1.5,
+              vMin: box.vMax,
+              vMax: round1(box.vMax + drivewayDepth),
+            }
+          : strip.streetSide === 'uMin'
+            ? {
+                id: `gdw_${idSeq}`,
+                uMin: round1(box.uMin - drivewayDepth),
+                uMax: box.uMin,
+                vMin: box.vMin + 1.5,
+                vMax: box.vMax - 1.5,
+              }
+            : {
+                id: `gdw_${idSeq}`,
+                uMin: box.uMax,
+                uMax: round1(box.uMax + drivewayDepth),
+                vMin: box.vMin + 1.5,
+                vMax: box.vMax - 1.5,
+              };
+    garageDriveways.push(dw);
   };
 
   const canPlaceGarageBay = (box: {
@@ -4782,10 +4910,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     alongMax: number
   ) => {
     const list = side === 'uMin' || side === 'uMax' ? U_STREETS : V_STREETS;
-    const frontCoord =
-      side === 'uMin' || side === 'vMin'
-        ? edgeCoord + GARAGE_FRONT_SETBACK
-        : edgeCoord - GARAGE_FRONT_SETBACK;
 
     for (const s of list) {
       const half = s.asphaltWidth / 2 + s.sidewalkWidth;
@@ -4799,7 +4923,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         if (!streetCoversValue(s, (sMin + sMax) * 0.5, -4)) continue;
         strips.push({
           streetSide: side,
-          frontCoord,
+          edgeCoord,
           spanMin: sMin,
           spanMax: sMax,
           streetId: s.id,
@@ -4841,14 +4965,14 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           strips.push(
             {
               streetSide: 'uMin',
-              frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK,
+              edgeCoord: ar.coord + arHalf,
               spanMin: sMin,
               spanMax: sMax,
               streetId: ar.id,
             },
             {
               streetSide: 'uMax',
-              frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+              edgeCoord: ar.coord - arHalf,
               spanMin: sMin,
               spanMax: sMax,
               streetId: ar.id,
@@ -4862,14 +4986,14 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           strips.push(
             {
               streetSide: 'vMin',
-              frontCoord: ar.coord + arHalf + GARAGE_FRONT_SETBACK,
+              edgeCoord: ar.coord + arHalf,
               spanMin: sMin,
               spanMax: sMax,
               streetId: ar.id,
             },
             {
               streetSide: 'vMax',
-              frontCoord: ar.coord - arHalf - GARAGE_FRONT_SETBACK,
+              edgeCoord: ar.coord - arHalf,
               spanMin: sMin,
               spanMax: sMax,
               streetId: ar.id,
@@ -4884,7 +5008,71 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (strip.spanMax - strip.spanMin < GARAGE_BAY_WIDTH) continue;
       let pos = strip.spanMin;
       while (pos + GARAGE_BAY_WIDTH <= strip.spanMax && placedInQuarter < housesInQuarter) {
-        const firstBox = makeGarageBayBox(strip, pos);
+        const clusterSeed = garageRowSeq * 37 + q.ui * 13 + q.vi * 19 + Math.round(pos);
+        // ~43% of clusters push back +3..+5.5 units from the sidewalk (total setback 9..11.5) for longer driveways
+        const setbackRoll = garageHashUnit(clusterSeed + 7);
+        const desiredSetback =
+          setbackRoll < 0.22
+            ? GARAGE_FRONT_SETBACK + 3.0
+            : setbackRoll < 0.43
+              ? GARAGE_FRONT_SETBACK + 5.5
+              : GARAGE_FRONT_SETBACK;
+
+        // ~28% of standalone/edge garage spots try a larger 1.5x (25.5 x 29, h=25) double/workshop garage
+        const wantLargeGarage = garageHashUnit(clusterSeed + 19) < 0.28;
+        if (wantLargeGarage && pos + GARAGE_LARGE_WIDTH <= strip.spanMax) {
+          let chosenSetback = desiredSetback;
+          let largeBox = makeGarageBayBox(
+            strip,
+            pos,
+            chosenSetback,
+            GARAGE_LARGE_WIDTH,
+            GARAGE_LARGE_DEPTH
+          );
+          if (!canPlaceGarageBay(largeBox) && chosenSetback > GARAGE_FRONT_SETBACK) {
+            chosenSetback = GARAGE_FRONT_SETBACK;
+            largeBox = makeGarageBayBox(
+              strip,
+              pos,
+              chosenSetback,
+              GARAGE_LARGE_WIDTH,
+              GARAGE_LARGE_DEPTH
+            );
+          }
+          if (canPlaceGarageBay(largeBox)) {
+            const largeVariant = Math.floor(garageHashUnit(clusterSeed + 31) * 8) % 8;
+            garageRowSeq++;
+            const placedLarge = tryPush({
+              id: `b_garaz_${++garageSeq}`,
+              typ: 'garaz',
+              pietra: 1,
+              mieszkania: 0,
+              uMin: largeBox.uMin,
+              uMax: largeBox.uMax,
+              vMin: largeBox.vMin,
+              vMax: largeBox.vMax,
+              heightOverride: GARAGE_LARGE_HEIGHT,
+              colorVariant: largeVariant,
+              dostepnyDlaDostaw: false,
+              forcedStreetId: strip.streetId,
+              streetSide: strip.streetSide,
+            });
+            if (placedLarge) {
+              placedInQuarter++;
+              pushGarageDriveway(strip, largeBox, chosenSetback, garageSeq);
+              pos += GARAGE_LARGE_WIDTH + 6;
+              continue;
+            }
+          }
+        }
+
+        // Standard 1x bay or contiguous row (17 x 24) with collision-safe deeper setback fallback
+        let actualSetback = desiredSetback;
+        let firstBox = makeGarageBayBox(strip, pos, actualSetback);
+        if (!canPlaceGarageBay(firstBox) && actualSetback > GARAGE_FRONT_SETBACK) {
+          actualSetback = GARAGE_FRONT_SETBACK;
+          firstBox = makeGarageBayBox(strip, pos, actualSetback);
+        }
         if (!canPlaceGarageBay(firstBox)) {
           pos += 2;
           continue;
@@ -4895,12 +5083,17 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         while (rowBoxes.length < 5 && placedInQuarter + rowBoxes.length < housesInQuarter) {
           const nextPos = pos + rowBoxes.length * GARAGE_BAY_WIDTH;
           if (nextPos + GARAGE_BAY_WIDTH > strip.spanMax) break;
-          const nextBox = makeGarageBayBox(strip, nextPos);
+          const nextBox = makeGarageBayBox(strip, nextPos, actualSetback);
           if (!canPlaceGarageBay(nextBox)) break;
           rowBoxes.push(nextBox);
         }
 
-        const rowColorVariant = garageRowSeq++ % 4;
+        const rowIdx = garageRowSeq++;
+        const rowColorVariant = Math.floor(garageHashUnit(rowIdx * 43 + q.ui * 11 + q.vi * 7) * 8) % 8;
+        const rowHeight =
+          rowBoxes.length === 1
+            ? 20 + (Math.floor(garageHashUnit(clusterSeed + 53) * 3) % 3) // 20, 21, or 22
+            : GARAGE_HEIGHT;
         let placedCount = 0;
         for (const box of rowBoxes) {
           if (placedInQuarter >= housesInQuarter) break;
@@ -4913,7 +5106,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             uMax: box.uMax,
             vMin: box.vMin,
             vMax: box.vMax,
-            heightOverride: GARAGE_HEIGHT,
+            heightOverride: rowHeight,
             colorVariant: rowColorVariant,
             dostepnyDlaDostaw: false,
             forcedStreetId: strip.streetId,
@@ -4922,16 +5115,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           if (!placedGarage) break;
           placedCount++;
           placedInQuarter++;
-
-          const dw: GarageDrivewaySpec =
-            strip.streetSide === 'vMin'
-              ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMin - GARAGE_DRIVEWAY_DEPTH, vMax: box.vMin }
-              : strip.streetSide === 'vMax'
-                ? { id: `gdw_${garageSeq}`, uMin: box.uMin + 1.5, uMax: box.uMax - 1.5, vMin: box.vMax, vMax: box.vMax + GARAGE_DRIVEWAY_DEPTH }
-                : strip.streetSide === 'uMin'
-                  ? { id: `gdw_${garageSeq}`, uMin: box.uMin - GARAGE_DRIVEWAY_DEPTH, uMax: box.uMin, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 }
-                  : { id: `gdw_${garageSeq}`, uMin: box.uMax, uMax: box.uMax + GARAGE_DRIVEWAY_DEPTH, vMin: box.vMin + 1.5, vMax: box.vMax - 1.5 };
-          garageDriveways.push(dw);
+          pushGarageDriveway(strip, box, actualSetback, garageSeq);
         }
 
         pos += placedCount > 0 ? placedCount * GARAGE_BAY_WIDTH + 6 : 2;

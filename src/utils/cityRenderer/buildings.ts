@@ -1096,8 +1096,14 @@ function drawBuilding3DVector(
 }
 
 /**
- * Draws a compact single-story residential garage (`typ: 'garaz'`) with roof trim and
- * a crisp paneled sectional garage door on its wider visible front wall.
+ * Detailed cartoon-style 3D vector renderer for residential garages (`typ: 'garaz'`).
+ * Supports standard 1x single/row bays and larger 1.5x double/workshop garages with:
+ *  - 8 deterministic style variants (plaster, brick, modern graphite, galvanized/olive sheet metal)
+ *  - 3 roof types (flat parapet with roof vent, sloped corrugated metal, low gable for large 1.5x garages)
+ *  - Street-oriented varied garage doors (modern sectional with lites, ribbed tilt-up, vintage double-leaf,
+ *    and wide double / twin doors + side service door + lamp on 1.5x garages)
+ *  - Side/rear details (base plinth, corner downspout, high glass-block vent window, aging patches)
+ *  - Colorful cartoon isometric "throw-up" graffiti on blank doorless walls of variants 2, 5, and 7.
  */
 function drawResidentialGarage3DVector(
   ctx: CanvasRenderingContext2D,
@@ -1105,101 +1111,626 @@ function drawResidentialGarage3DVector(
   p: BuildingPrismPoints,
   invScale: number
 ) {
-  const palette = getBuildingPalette(b.typ, b.colorVariant);
+  const variant = Math.abs(b.colorVariant) % 8;
+  const palette = getBuildingPalette(b.typ, variant);
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const midU = (u0 + u1) * 0.5;
+  const midV = (v0 + v1) * 0.5;
+  const ink = '#1e293b';
 
-  // Left wall
-  ctx.fillStyle = palette.leftWall;
-  ctx.beginPath();
-  ctx.moveTo(p.bLeft.x, p.bLeft.y);
-  ctx.lineTo(p.bFront.x, p.bFront.y);
-  ctx.lineTo(p.tFront.x, p.tFront.y);
-  ctx.lineTo(p.tLeft.x, p.tLeft.y);
-  ctx.closePath();
-  ctx.fill();
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
 
-  // Right wall
-  ctx.fillStyle = palette.rightWall;
-  ctx.beginPath();
-  ctx.moveTo(p.bFront.x, p.bFront.y);
-  ctx.lineTo(p.bRight.x, p.bRight.y);
-  ctx.lineTo(p.tRight.x, p.tRight.y);
-  ctx.lineTo(p.tFront.x, p.tFront.y);
-  ctx.closePath();
-  ctx.fill();
+  const frontOnRight =
+    b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? true
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? false
+        : lenV > lenU;
+  const hasVisibleDoorWall = b.streetSide === 'vMin' || b.streetSide === 'uMax';
+  const doorOnRight = b.streetSide === 'uMax';
+  const frontLen = frontOnRight ? lenV : lenU;
+  const isLargeGarage = frontLen >= 23;
 
-  // Roof face with slight dark parapet trim
-  ctx.fillStyle = palette.roof;
-  ctx.beginPath();
-  ctx.moveTo(p.tBack.x, p.tBack.y);
-  ctx.lineTo(p.tRight.x, p.tRight.y);
-  ctx.lineTo(p.tFront.x, p.tFront.y);
-  ctx.lineTo(p.tLeft.x, p.tLeft.y);
-  ctx.closePath();
-  ctx.fill();
+  const isSheetMetal = variant === 4 || variant === 5;
+  const isOlderGarage = variant === 2 || variant === 6;
+  const hasGraffiti = variant === 2 || variant === 5 || variant === 7;
 
-  // Sectional garage door ONLY when facing a visible front wall (vMin = left lower wall, uMax = right lower wall).
-  // Garages facing upper streets (uMin / vMax) show clean back/side walls with no door on the rear face.
-  if (b.streetSide === 'vMin' || b.streetSide === 'uMax') {
-    const doorOnLeft = b.streetSide === 'vMin';
-    const d0 = doorOnLeft ? p.bLeft : p.bFront;
-    const d1 = doorOnLeft ? p.bFront : p.bRight;
-    const t0 = doorOnLeft ? p.tLeft : p.tFront;
-    const t1 = doorOnLeft ? p.tFront : p.tRight;
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
 
-    const lerpPt = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
-      x: a.x + (c.x - a.x) * t,
-      y: a.y + (c.y - a.y) * t,
-    });
-    const bl = lerpPt(d0, d1, 0.16);
-    const br = lerpPt(d0, d1, 0.84);
-    const tl = lerpPt(bl, lerpPt(t0, t1, 0.16), 0.72);
-    const tr = lerpPt(br, lerpPt(t0, t1, 0.84), 0.72);
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.85,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
 
-    ctx.fillStyle = doorOnLeft ? '#e2e8f0' : '#cbd5e1';
+  // 1. Main sunlit SW left wall & shaded SE right wall with crisp cartoon ink outline
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], palette.leftWall, ink, 1.05 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], palette.rightWall, ink, 1.05 * invScale);
+
+  // Subtle base plinth along both visible walls
+  const plinthH = 2.3;
+  const plinthL = isOlderGarage ? '#78716c' : variant === 3 || variant === 7 ? '#475569' : '#7b8794';
+  const plinthR = isOlderGarage ? '#57534e' : variant === 3 || variant === 7 ? '#334155' : '#5b6774';
+  drawWallQuad(false, 0, 1, 0, plinthH, plinthL, ink, 0.75);
+  drawWallQuad(true, 0, 1, 0, plinthH, plinthR, ink, 0.75);
+
+  // Sheet-metal vertical wall ribs on metal garages (variants 4 & 5)
+  if (isSheetMetal) {
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.lineWidth = 0.6 * invScale;
     ctx.beginPath();
-    ctx.moveTo(bl.x, bl.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(tl.x, tl.y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Horizontal garage door slats
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
-    ctx.lineWidth = 0.8 * invScale;
-    ctx.beginPath();
-    for (let row = 1; row <= 3; row++) {
-      const f = row / 4;
-      const sl = lerpPt(bl, tl, f);
-      const sr = lerpPt(br, tr, f);
-      ctx.moveTo(sl.x, sl.y);
-      ctx.lineTo(sr.x, sr.y);
+    for (const onRight of [false, true]) {
+      const ribCount = Math.max(5, Math.round((onRight ? lenV : lenU) / 3.2));
+      for (let i = 1; i < ribCount; i++) {
+        const f = i / ribCount;
+        const bPt = wallPt(onRight, f, plinthH);
+        const tPt = wallPt(onRight, f, h);
+        ctx.moveTo(bPt.x, bPt.y);
+        ctx.lineTo(tPt.x, tPt.y);
+      }
     }
-    ctx.stroke();
-
-    // Door frame
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 1.05 * invScale;
-    ctx.beginPath();
-    ctx.moveTo(bl.x, bl.y);
-    ctx.lineTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(br.x, br.y);
     ctx.stroke();
   }
 
-  // Crisp building outline
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
-  ctx.lineWidth = 1.1 * invScale;
+  // Subtle aging plaster patch & corner brick hint on older variants (2 & 6)
+  if (isOlderGarage) {
+    drawWallQuad(
+      false,
+      0.08,
+      0.28,
+      plinthH + 0.8,
+      plinthH + 4.4,
+      variant === 2 ? 'rgba(154, 126, 92, 0.32)' : 'rgba(148, 88, 70, 0.28)'
+    );
+    drawWallQuad(
+      true,
+      0.66,
+      0.88,
+      plinthH + 1.2,
+      plinthH + 4.6,
+      variant === 2 ? 'rgba(130, 106, 76, 0.34)' : 'rgba(128, 74, 58, 0.30)'
+    );
+  }
+
+  // 2. Garage door(s), optional service door & overhead lamp — strictly on visible street wall (vMin or uMax)
+  const drawSingleGarageDoor = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    zTop: number,
+    doorStyle: 'modern_sectional' | 'ribbed_tilt' | 'vintage_double',
+    overrideColors?: { fillL: string; fillR: string; lites?: boolean }
+  ) => {
+    const z0 = 0.5;
+    const fillL =
+      overrideColors?.fillL ??
+      (doorStyle === 'modern_sectional'
+        ? variant === 0
+          ? '#f1f5f9'
+          : '#3b485b'
+        : doorStyle === 'ribbed_tilt'
+          ? variant === 1
+            ? '#ddd8ce'
+            : variant === 4
+              ? '#cbd5e1'
+              : '#a7b29c'
+          : variant === 2
+            ? '#527885'
+            : '#44694f');
+    const fillR =
+      overrideColors?.fillR ??
+      (doorStyle === 'modern_sectional'
+        ? variant === 0
+          ? '#d6dee8'
+          : '#263141'
+        : doorStyle === 'ribbed_tilt'
+          ? variant === 1
+            ? '#bfb9ad'
+            : variant === 4
+              ? '#9fb0c4'
+              : '#87937d'
+          : variant === 2
+            ? '#3c5b66'
+            : '#314e3a');
+
+    // Recessed frame shadow
+    drawWallQuad(onRight, f0 - 0.025, f1 + 0.025, z0, zTop + 0.6, '#334155', ink, 0.85);
+    // Main door leaf
+    drawWallQuad(onRight, f0, f1, z0, zTop, onRight ? fillR : fillL, ink, 0.9);
+
+    if (doorStyle === 'modern_sectional') {
+      // Horizontal sectional panel lines
+      ctx.strokeStyle = variant === 0 ? 'rgba(30, 41, 59, 0.36)' : 'rgba(248, 250, 252, 0.2)';
+      ctx.lineWidth = 0.7 * invScale;
+      ctx.beginPath();
+      for (let row = 1; row <= 3; row++) {
+        const z = z0 + ((zTop - z0) * row) / 4;
+        const a = wallPt(onRight, f0, z);
+        const c = wallPt(onRight, f1, z);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+
+      // Neat top row of small frosted sky-blue transom lites
+      if (overrideColors?.lites !== false) {
+        const liteCount = f1 - f0 > 0.5 ? 4 : 3;
+        const liteZ0 = zTop - 3.0;
+        const liteZ1 = zTop - 1.1;
+        const span = f1 - f0;
+        for (let i = 0; i < liteCount; i++) {
+          const lf0 = f0 + span * (0.08 + (i / liteCount) * 0.84);
+          const lf1 = lf0 + span * ((0.84 / liteCount) * 0.72);
+          drawWallQuad(
+            onRight,
+            lf0,
+            lf1,
+            liteZ0,
+            liteZ1,
+            onRight ? '#7dd3fc' : '#bae6fd',
+            ink,
+            0.65
+          );
+        }
+      }
+    } else if (doorStyle === 'ribbed_tilt') {
+      // Vertical corrugated fluting + centered T-handle + subtle bottom scuff strip
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.34)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      const flutes = Math.max(4, Math.round((f1 - f0) * 10));
+      for (let i = 1; i < flutes; i++) {
+        const f = f0 + ((f1 - f0) * i) / flutes;
+        const a = wallPt(onRight, f, z0 + 0.3);
+        const c = wallPt(onRight, f, zTop - 0.3);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+      // Subtle lower weather scuff bar
+      drawWallQuad(onRight, f0, f1, z0, z0 + 1.4, 'rgba(30, 41, 59, 0.2)');
+      // Horizontal T-handle
+      const fMid = (f0 + f1) * 0.5;
+      const hA = wallPt(onRight, fMid - 0.04, z0 + (zTop - z0) * 0.28);
+      const hB = wallPt(onRight, fMid + 0.04, z0 + (zTop - z0) * 0.28);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(hA.x, hA.y);
+      ctx.lineTo(hB.x, hB.y);
+      ctx.stroke();
+    } else {
+      // Vintage double-leaf swinging doors with center seam, strap hinges, handles & bottom wear
+      const fMid = (f0 + f1) * 0.5;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.95 * invScale;
+      ctx.beginPath();
+      const mb = wallPt(onRight, fMid, z0);
+      const mt = wallPt(onRight, fMid, zTop);
+      ctx.moveTo(mb.x, mb.y);
+      ctx.lineTo(mt.x, mt.y);
+      ctx.stroke();
+
+      // Subtle dark strap hinges & lower scuff
+      drawWallQuad(onRight, f0, f1, z0, z0 + 1.6, 'rgba(24, 24, 27, 0.22)');
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.0 * invScale;
+      ctx.beginPath();
+      for (const hz of [z0 + (zTop - z0) * 0.24, z0 + (zTop - z0) * 0.76]) {
+        const l0 = wallPt(onRight, f0, hz);
+        const l1 = wallPt(onRight, f0 + (f1 - f0) * 0.14, hz);
+        const r0 = wallPt(onRight, f1 - (f1 - f0) * 0.14, hz);
+        const r1 = wallPt(onRight, f1, hz);
+        ctx.moveTo(l0.x, l0.y);
+        ctx.lineTo(l1.x, l1.y);
+        ctx.moveTo(r0.x, r0.y);
+        ctx.lineTo(r1.x, r1.y);
+      }
+      ctx.stroke();
+
+      // Twin door handles
+      const handleZ = z0 + (zTop - z0) * 0.48;
+      ctx.fillStyle = '#e2e8f0';
+      for (const hf of [fMid - 0.035, fMid + 0.035]) {
+        const hp = wallPt(onRight, hf, handleZ, 0.1);
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
+  const drawWallLamp = (onRight: boolean, fCenter: number, z: number) => {
+    const lp = wallPt(onRight, fCenter, z, 0.35);
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y, 1.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y + 0.3, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (hasVisibleDoorWall) {
+    const doorStyle: 'modern_sectional' | 'ribbed_tilt' | 'vintage_double' =
+      variant === 0 || variant === 3 || variant === 7
+        ? 'modern_sectional'
+        : variant === 1 || variant === 4 || variant === 5
+          ? 'ribbed_tilt'
+          : 'vintage_double';
+    const doorTop = Math.min(h - 3.6, h * 0.74);
+
+    if (isLargeGarage) {
+      if (variant % 2 === 0) {
+        // 1.5x twin garage doors side by side + central overhead lamp
+        drawSingleGarageDoor(doorOnRight, 0.08, 0.45, doorTop, doorStyle);
+        drawSingleGarageDoor(doorOnRight, 0.55, 0.92, doorTop, doorStyle);
+        drawWallLamp(doorOnRight, 0.5, doorTop + 1.6);
+      } else {
+        // 1.5x wide double sectional door + separate side technical/service door + lamp
+        drawSingleGarageDoor(doorOnRight, 0.07, 0.67, doorTop, 'modern_sectional');
+        // Side pedestrian/service door
+        const svcTop = doorTop - 0.8;
+        drawWallQuad(
+          doorOnRight,
+          0.74,
+          0.91,
+          0.5,
+          svcTop,
+          doorOnRight ? '#334155' : '#475569',
+          ink,
+          0.85
+        );
+        const hPt = wallPt(doorOnRight, 0.78, svcTop * 0.5, 0.1);
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(hPt.x, hPt.y, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+        drawWallLamp(doorOnRight, 0.37, doorTop + 1.6);
+      }
+    } else {
+      // Standard 1x garage door
+      drawSingleGarageDoor(doorOnRight, 0.14, 0.86, doorTop, doorStyle);
+      if (doorStyle === 'modern_sectional') {
+        drawWallLamp(doorOnRight, 0.5, doorTop + 1.5);
+      }
+    }
+  }
+
+  // 3. Side & rear wall details: high ventilation glass-block window (luksfery) + cartoon graffiti
+  const drawVentWindow = (onRight: boolean, f0: number, f1: number) => {
+    const vz0 = Math.max(plinthH + 5.5, h - 6.8);
+    const vz1 = h - 3.0;
+    if (vz1 <= vz0 + 1.4) return;
+    drawWallQuad(onRight, f0, f1, vz0, vz1, onRight ? '#7dd3fc' : '#bae6fd', ink, 0.8);
+    // Crisp glass-block / louver vertical bars
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
+    ctx.lineWidth = 0.6 * invScale;
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) {
+      const f = f0 + ((f1 - f0) * i) / 4;
+      const a = wallPt(onRight, f, vz0);
+      const c = wallPt(onRight, f, vz1);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(c.x, c.y);
+    }
+    ctx.stroke();
+  };
+
+  const drawCartoonGraffiti = (onRight: boolean) => {
+    const pal =
+      variant === 2
+        ? { c1: '#06b6d4', c2: '#f97316', c3: '#f8fafc', tag: '#fbbf24' }
+        : variant === 5
+          ? { c1: '#8b5cf6', c2: '#facc15', c3: '#f472b6', tag: '#38bdf8' }
+          : { c1: '#22c55e', c2: '#f43f5e', c3: '#38bdf8', tag: '#fef08a' };
+
+    const f0 = 0.14;
+    const f1 = 0.86;
+    const z0 = plinthH + 1.4;
+    const z1 = Math.min(h - 3.2, plinthH + 13.5);
+    if (z1 <= z0 + 4.5) return;
+
+    const O = wallPt(onRight, f0, z0);
+    const P1 = wallPt(onRight, f1, z0);
+    const P2 = wallPt(onRight, f0, z1);
+    const ux = P1.x - O.x;
+    const uy = P1.y - O.y;
+    const vx = P2.x - O.x;
+    const vy = P2.y - O.y;
+
+    ctx.save();
+    ctx.transform(ux, uy, vx, vy, O.x, O.y);
+
+    // 1. Soft dark drop-shadow behind cartoon bubble throw-up
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
+    for (const [cx, cy, rx, ry] of [
+      [0.24, 0.50, 0.19, 0.29],
+      [0.50, 0.56, 0.21, 0.33],
+      [0.77, 0.48, 0.18, 0.28],
+    ] as const) {
+      ctx.beginPath();
+      ctx.ellipse(cx + 0.035, cy - 0.045, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Main vibrant bubble throw-up puffs with bold comic outline
+    const bubbles: ReadonlyArray<{ cx: number; cy: number; rx: number; ry: number; fill: string }> =
+      [
+        { cx: 0.23, cy: 0.52, rx: 0.185, ry: 0.28, fill: pal.c1 },
+        { cx: 0.76, cy: 0.50, rx: 0.175, ry: 0.27, fill: pal.c2 },
+        { cx: 0.49, cy: 0.58, rx: 0.21, ry: 0.32, fill: pal.c3 },
+      ];
+
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.042;
+    for (const bbl of bubbles) {
+      ctx.fillStyle = bbl.fill;
+      ctx.beginPath();
+      ctx.ellipse(bbl.cx, bbl.cy, bbl.rx, bbl.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Contrasting inner belly accent on center bubble
+    ctx.fillStyle = pal.c1;
+    ctx.beginPath();
+    ctx.ellipse(0.49, 0.49, 0.125, 0.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.028;
+    ctx.stroke();
+
+    // Crisp white cartoon glossy shine arcs on upper-left of bubbles
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.lineWidth = 0.032;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0.21, 0.58, 0.09, Math.PI * 0.45, Math.PI * 0.95);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0.47, 0.66, 0.10, Math.PI * 0.45, Math.PI * 0.95);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0.74, 0.56, 0.08, Math.PI * 0.45, Math.PI * 0.95);
+    ctx.stroke();
+
+    // Stylized colorful underline swoosh / tag flourish beneath throw-up
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.055;
+    ctx.beginPath();
+    ctx.moveTo(0.12, 0.18);
+    ctx.quadraticCurveTo(0.48, 0.28, 0.86, 0.16);
+    ctx.stroke();
+    ctx.strokeStyle = pal.tag;
+    ctx.lineWidth = 0.028;
+    ctx.beginPath();
+    ctx.moveTo(0.12, 0.18);
+    ctx.quadraticCurveTo(0.48, 0.28, 0.86, 0.16);
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  if (hasVisibleDoorWall) {
+    const blankSideOnRight = !doorOnRight;
+    if (hasGraffiti) {
+      drawCartoonGraffiti(blankSideOnRight);
+    } else {
+      drawVentWindow(blankSideOnRight, 0.26, 0.74);
+    }
+  } else {
+    // Street is on rear hidden wall (uMin/vMax): both visible walls are doorless
+    if (hasGraffiti) {
+      drawCartoonGraffiti(frontOnRight);
+      drawVentWindow(!frontOnRight, 0.26, 0.74);
+    } else {
+      drawVentWindow(frontOnRight, 0.24, 0.76);
+      drawVentWindow(!frontOnRight, 0.28, 0.72);
+    }
+  }
+
+  // Subtle corner rainwater downspout (rynna) along outer side edge
+  const gutterOnRight = hasVisibleDoorWall ? !doorOnRight : !frontOnRight;
+  const gF = gutterOnRight ? 0.95 : 0.05;
+  const gBot = wallPt(gutterOnRight, gF, 0.4, 0.15);
+  const gTop = wallPt(gutterOnRight, gF, h, 0.15);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.35 * invScale;
   ctx.beginPath();
-  ctx.moveTo(p.tBack.x, p.tBack.y);
-  ctx.lineTo(p.tRight.x, p.tRight.y);
-  ctx.lineTo(p.bRight.x, p.bRight.y);
-  ctx.lineTo(p.bFront.x, p.bFront.y);
-  ctx.lineTo(p.bLeft.x, p.bLeft.y);
-  ctx.lineTo(p.tLeft.x, p.tLeft.y);
-  ctx.closePath();
+  ctx.moveTo(gBot.x, gBot.y);
+  ctx.lineTo(gTop.x, gTop.y);
   ctx.stroke();
+
+  // 4. Varied Garage Roof Types:
+  //    - Low gable roof for larger 1.5x garages on classic/older variants (0, 1, 2, 6)
+  //    - Gently sloped mono-pitch corrugated metal roof for variants 1, 2, 4, 5
+  //    - Flat roof with dark metal parapet coping & rooftop vent for variants 0, 3, 6, 7
+  const useLowGable = isLargeGarage && (variant === 0 || variant === 1 || variant === 2 || variant === 6);
+  const useMonoPitch = !useLowGable && (variant === 1 || variant === 2 || variant === 4 || variant === 5);
+
+  if (useLowGable) {
+    const ov = 1.0;
+    const ridgeRise = 6.2;
+    const eaveZ = h - 0.4;
+    const peakZ = h + ridgeRise;
+    const eBack = isoPtZ(u0 - ov, v1 + ov, eaveZ);
+    const eLeft = isoPtZ(u0 - ov, v0 - ov, eaveZ);
+    const eFront = isoPtZ(u1 + ov, v0 - ov, eaveZ);
+    const eRight = isoPtZ(u1 + ov, v1 + ov, eaveZ);
+    const slopeBright = variant === 1 ? '#c77254' : variant === 2 ? '#8c6550' : '#738399';
+    const slopeDark = variant === 1 ? '#a3563c' : variant === 2 ? '#6b4a39' : '#4f5e73';
+
+    if (!frontOnRight) {
+      const gPeak = isoPtZ(u1, midV, peakZ);
+      drawIsoQuad(ctx, [p.tFront, p.tRight, gPeak], palette.rightWall, ink, 0.95 * invScale);
+      const r0 = isoPtZ(u0 - ov, midV, peakZ);
+      const r1 = isoPtZ(u1 + ov, midV, peakZ);
+      drawIsoQuad(ctx, [eBack, eRight, r1, r0], slopeDark, ink, 1.0 * invScale);
+      drawIsoQuad(ctx, [eLeft, eFront, r1, r0], slopeBright, ink, 1.05 * invScale);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.18)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      for (let s = 1; s < 6; s++) {
+        const a = lerp2(eLeft, eFront, s / 6);
+        const c = lerp2(r0, r1, s / 6);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(r0.x, r0.y);
+      ctx.lineTo(r1.x, r1.y);
+      ctx.stroke();
+    } else {
+      const gPeak = isoPtZ(midU, v0, peakZ);
+      drawIsoQuad(ctx, [p.tLeft, p.tFront, gPeak], palette.leftWall, ink, 0.95 * invScale);
+      const r0 = isoPtZ(midU, v0 - ov, peakZ);
+      const r1 = isoPtZ(midU, v1 + ov, peakZ);
+      drawIsoQuad(ctx, [eBack, eLeft, r0, r1], slopeBright, ink, 1.0 * invScale);
+      drawIsoQuad(ctx, [eFront, eRight, r1, r0], slopeDark, ink, 1.05 * invScale);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.2)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      for (let s = 1; s < 6; s++) {
+        const a = lerp2(eFront, eRight, s / 6);
+        const c = lerp2(r0, r1, s / 6);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(c.x, c.y);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(r0.x, r0.y);
+      ctx.lineTo(r1.x, r1.y);
+      ctx.stroke();
+    }
+  } else if (useMonoPitch) {
+    // Gently sloped corrugated metal mono-pitch roof sloping away from streetSide
+    const ov = 0.85;
+    const zHigh = h + 2.4;
+    const zLow = h + 0.3;
+    const zAt = (uSide: 'min' | 'max', vSide: 'min' | 'max') => {
+      if (b.streetSide === 'vMin') return vSide === 'min' ? zHigh : zLow;
+      if (b.streetSide === 'vMax') return vSide === 'max' ? zHigh : zLow;
+      if (b.streetSide === 'uMax') return uSide === 'max' ? zHigh : zLow;
+      return uSide === 'min' ? zHigh : zLow;
+    };
+
+    const wTL = isoPtZ(u0, v0, zAt('min', 'min'));
+    const wTF = isoPtZ(u1, v0, zAt('max', 'min'));
+    const wTR = isoPtZ(u1, v1, zAt('max', 'max'));
+    // Fill upper wall wedges cleanly under sloped roof so zero gap shows
+    drawIsoQuad(ctx, [p.tLeft, p.tFront, wTF, wTL], palette.leftWall, ink, 0.85 * invScale);
+    drawIsoQuad(ctx, [p.tFront, p.tRight, wTR, wTF], palette.rightWall, ink, 0.85 * invScale);
+
+    const rB = isoPtZ(u0 - ov, v1 + ov, zAt('min', 'max'));
+    const rR = isoPtZ(u1 + ov, v1 + ov, zAt('max', 'max'));
+    const rF = isoPtZ(u1 + ov, v0 - ov, zAt('max', 'min'));
+    const rL = isoPtZ(u0 - ov, v0 - ov, zAt('min', 'min'));
+    drawIsoQuad(ctx, [rB, rR, rF, rL], palette.roof, ink, 1.05 * invScale);
+
+    // Corrugated trapezoidal metal ribs running down the roof slope
+    const slopeAlongV = b.streetSide === 'vMin' || b.streetSide === 'vMax';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.lineWidth = 0.7 * invScale;
+    ctx.beginPath();
+    const ribCount = Math.max(5, Math.round((slopeAlongV ? lenU : lenV) / 3.0));
+    for (let i = 1; i < ribCount; i++) {
+      const t = i / ribCount;
+      const a = slopeAlongV ? lerp2(rL, rF, t) : lerp2(rF, rR, t);
+      const c = slopeAlongV ? lerp2(rB, rR, t) : lerp2(rL, rB, t);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(c.x, c.y);
+    }
+    ctx.stroke();
+
+    // Subtle sunlit fascia edge highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.26)';
+    ctx.lineWidth = 0.85 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(rL.x, rL.y);
+    ctx.lineTo(rF.x, rF.y);
+    ctx.lineTo(rR.x, rR.y);
+    ctx.stroke();
+  } else {
+    // Flat roof with raised dark metal parapet trim, recessed felt/gravel deck & rooftop vent
+    const paraH = h + 1.8;
+    drawWallQuad(false, 0, 1, h, paraH, palette.leftWall, ink, 0.85);
+    drawWallQuad(true, 0, 1, h, paraH, palette.rightWall, ink, 0.85);
+
+    const ptB = isoPtZ(u0, v1, paraH);
+    const ptR = isoPtZ(u1, v1, paraH);
+    const ptF = isoPtZ(u1, v0, paraH);
+    const ptL = isoPtZ(u0, v0, paraH);
+    drawIsoQuad(ctx, [ptB, ptR, ptF, ptL], '#334155', ink, 1.05 * invScale);
+
+    const pad = 1.8;
+    const dkB = isoPtZ(u0 + pad, v1 - pad, paraH);
+    const dkR = isoPtZ(u1 - pad, v1 - pad, paraH);
+    const dkF = isoPtZ(u1 - pad, v0 + pad, paraH);
+    const dkL = isoPtZ(u0 + pad, v0 + pad, paraH);
+    drawIsoQuad(ctx, [dkB, dkR, dkF, dkL], palette.roof, ink, 0.75 * invScale);
+
+    // Subtle recessed shadow along rear inner parapet edges
+    const shD = 1.2;
+    drawIsoQuad(
+      ctx,
+      [dkB, dkR, isoPtZ(u1 - pad, v1 - pad - shD, paraH), isoPtZ(u0 + pad + shD, v1 - pad - shD, paraH)],
+      'rgba(15, 23, 42, 0.28)'
+    );
+
+    // Compact galvanized/dark rooftop exhaust vent (wywietrznik)
+    const vU = u0 + lenU * 0.35;
+    const vV = v1 - lenV * 0.35;
+    drawIsoBox(
+      ctx,
+      vU - 1.6,
+      vU + 1.6,
+      vV - 1.6,
+      vV + 1.6,
+      paraH,
+      paraH + 2.4,
+      {
+        roof: '#cbd5e1',
+        leftWall: '#64748b',
+        rightWall: '#475569',
+        outline: ink,
+        ridge: 'none',
+      },
+      invScale,
+      0.75
+    );
+  }
 }
 
 /**
@@ -5777,7 +6308,7 @@ export function buildSceneSpriteAtlas(
               ? BUILDING_SPRITE_PAD + 20
               : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
                 ? BUILDING_SPRITE_PAD + 16
-                : bldg.typ === 'kiosk' && bldg.height >= 21
+                : bldg.typ === 'garaz' || (bldg.typ === 'kiosk' && bldg.height >= 21)
                   ? BUILDING_SPRITE_PAD + 10
                   : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(

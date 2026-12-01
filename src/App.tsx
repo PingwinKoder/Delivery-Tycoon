@@ -13,6 +13,7 @@ import { StartScreenModal } from './components/StartScreenModal';
 import { Toolbar } from './components/Toolbar';
 import { t } from './i18n/translations';
 import {
+  PARCEL_LOCKER_SLOTS,
   PROCEDURAL_BUILDINGS,
   applyWarehouseTierToBuildings,
 } from './utils/buildings';
@@ -127,23 +128,42 @@ const devModules = import.meta.glob('./devVanTest.ts', { eager: true }) as Recor
       vansCount: number;
       activeVehicle: { type: 'bike' | 'van'; index: number };
     };
+    DEV_ALL_QUICKBOXES_BUILT?: boolean;
   }
 >;
 const devOverride = Object.values(devModules)[0]?.DEV_VAN_OVERRIDE;
+const devAllQuickBoxesBuilt = Boolean(Object.values(devModules)[0]?.DEV_ALL_QUICKBOXES_BUILT);
+
+function applyDevQuickBoxesOverride(state: OrderEconomyState): OrderEconomyState {
+  if (!devAllQuickBoxesBuilt) return state;
+  return {
+    ...state,
+    quickBoxLicenseOwned: true,
+    quickBoxes: PARCEL_LOCKER_SLOTS.map((slot) => ({
+      slotId: slot.id,
+      status: 'active' as const,
+      orderedAtGameDay: 1,
+      readyAtGameDay: 1,
+      readyAtMinutes: 0,
+    })),
+  };
+}
 
 function createNewCareerEconomyState(): OrderEconomyState {
   const initial = createInitialOrderEconomyState(PROCEDURAL_BUILDINGS);
-  if (!devOverride) return initial;
-  return {
-    ...initial,
-    parkingSpots: devOverride.parkingSpots,
-    vansCount: devOverride.vansCount,
-    deliveryVansCount: devOverride.vansCount,
-    activeVehicle: { ...devOverride.activeVehicle },
-    couriers: initial.couriers.map((c) =>
-      c.slotIndex === 1 ? { ...c, assignedVehicle: { ...devOverride.activeVehicle } } : c
-    ),
-  };
+  const withVanOverride = !devOverride
+    ? initial
+    : {
+        ...initial,
+        parkingSpots: devOverride.parkingSpots,
+        vansCount: devOverride.vansCount,
+        deliveryVansCount: devOverride.vansCount,
+        activeVehicle: { ...devOverride.activeVehicle },
+        couriers: initial.couriers.map((c) =>
+          c.slotIndex === 1 ? { ...c, assignedVehicle: { ...devOverride.activeVehicle } } : c
+        ),
+      };
+  return applyDevQuickBoxesOverride(withVanOverride);
 }
 
 /**
@@ -409,14 +429,16 @@ function restoreEconomyStateFromSavedEntry(saved: SavedGameState): OrderEconomyS
     ...overflowBatches,
     ...(saved.inTransitCargo ?? []),
   ];
-  return residualCargo.length > 0
-    ? buildConsistentEconomyForSave(restoredBase, residualCargo)
-    : restoredBase;
+  const reconciled =
+    residualCargo.length > 0
+      ? buildConsistentEconomyForSave(restoredBase, residualCargo)
+      : restoredBase;
+  return applyDevQuickBoxesOverride(reconciled);
 }
 
 export function App() {
   const [economyState, setEconomyState] = useState<OrderEconomyState>(() =>
-    createInitialOrderEconomyState(PROCEDURAL_BUILDINGS)
+    applyDevQuickBoxesOverride(createInitialOrderEconomyState(PROCEDURAL_BUILDINGS))
   );
   const [gameMinutes, setGameMinutes] = useState<number>(INITIAL_GAME_MINUTES);
   // Start paused while StartScreenModal is shown over the map
