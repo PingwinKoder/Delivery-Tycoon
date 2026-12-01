@@ -2049,11 +2049,11 @@ export function resolveRandomEventChoice(
         expenseBucket = 'repairExpenses';
         nextScooters = state.scooters.map((s) => ({
           ...s,
-          durability: Math.min(MAX_VEHICLE_DURABILITY, s.durability + 25),
+          durability: Math.min(MAX_VEHICLE_DURABILITY, s.durability + 35),
         }));
         nextVans = state.vans.map((v) => ({
           ...v,
-          durability: Math.min(MAX_VEHICLE_DURABILITY, v.durability + 25),
+          durability: Math.min(MAX_VEHICLE_DURABILITY, v.durability + 35),
         }));
         repairedVehicles = nextScooters.length + nextVans.length;
         appliedEffects.push(

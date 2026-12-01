@@ -23,6 +23,12 @@ export interface RandomEventDefinition {
   tone: RandomEventTone;
   /** Optional minimum unlocked cargo license tier required for this event (used in 'cargo_licenses' pool) */
   minCargoTier?: CargoLicenseTier;
+  /** Optional minimum combined motorized fleet count (`scooters.length + vans.length`) */
+  minMotorizedCount?: number;
+  /** Optional van-count alternative to `minMotorizedCount` (eligible if motorizedCount >= minMotorizedCount || vansCount >= minVansAlternative) */
+  minVansAlternative?: number;
+  /** Optional minimum number of hired non-owner employees */
+  minHiredEmployees?: number;
   titleKey: TranslationKey;
   descriptionKey: TranslationKey;
   choices: readonly [RandomEventChoiceDefinition, RandomEventChoiceDefinition];
@@ -288,6 +294,8 @@ export const RANDOM_EVENTS: readonly RandomEventDefinition[] = [
   {
     id: 'fleet_tech_inspection',
     pool: 'fuel_fleet',
+    minMotorizedCount: 2,
+    minVansAlternative: 1,
     tone: 'dilemma',
     titleKey: 'events.fleet_tech_inspection.title',
     descriptionKey: 'events.fleet_tech_inspection.desc',
@@ -308,6 +316,8 @@ export const RANDOM_EVENTS: readonly RandomEventDefinition[] = [
   {
     id: 'fuel_station_voucher',
     pool: 'fuel_fleet',
+    minMotorizedCount: 3,
+    minVansAlternative: 2,
     tone: 'opportunity',
     titleKey: 'events.fuel_station_voucher.title',
     descriptionKey: 'events.fuel_station_voucher.desc',
@@ -327,6 +337,8 @@ export const RANDOM_EVENTS: readonly RandomEventDefinition[] = [
   {
     id: 'mechanic_promo',
     pool: 'fuel_fleet',
+    minMotorizedCount: 3,
+    minVansAlternative: 2,
     tone: 'opportunity',
     titleKey: 'events.mechanic_promo.title',
     descriptionKey: 'events.mechanic_promo.desc',
@@ -388,6 +400,7 @@ export const RANDOM_EVENTS: readonly RandomEventDefinition[] = [
   {
     id: 'team_bonus_request',
     pool: 'employees',
+    minHiredEmployees: 2,
     tone: 'dilemma',
     titleKey: 'events.team_bonus_request.title',
     descriptionKey: 'events.team_bonus_request.desc',
@@ -408,6 +421,8 @@ export const RANDOM_EVENTS: readonly RandomEventDefinition[] = [
   {
     id: 'eco_driving_course',
     pool: 'employees',
+    minMotorizedCount: 2,
+    minVansAlternative: 1,
     tone: 'opportunity',
     titleKey: 'events.eco_driving_course.title',
     descriptionKey: 'events.eco_driving_course.desc',
@@ -663,22 +678,30 @@ export type RandomEventEligibilityState = Pick<
 
 /**
  * Checks whether a random event definition is currently eligible for the player's company
- * based on both its pool unlock gate and any per-event `minCargoTier` requirement.
+ * based on its pool unlock gate as well as any per-event scale thresholds (`minCargoTier`,
+ * `minMotorizedCount` / `minVansAlternative`, `minHiredEmployees`).
  */
 export function isRandomEventEligible(
   def: RandomEventDefinition,
   state: RandomEventEligibilityState
 ): boolean {
+  const scootersCount = Array.isArray(state.scooters) ? state.scooters.length : 0;
+  const vansCount = Array.isArray(state.vans) ? state.vans.length : 0;
+  const motorizedCount = scootersCount + vansCount;
+  const hiredEmployeesCount = Array.isArray(state.couriers)
+    ? state.couriers.filter((c) => c.hired && !c.isOwner).length
+    : 0;
+
   switch (def.pool) {
     case 'city':
       break;
     case 'fuel_fleet':
-      if ((state.scooters?.length ?? 0) === 0 && (state.vans?.length ?? 0) === 0) {
+      if (motorizedCount === 0) {
         return false;
       }
       break;
     case 'employees':
-      if (!Array.isArray(state.couriers) || !state.couriers.some((c) => c.hired && !c.isOwner)) {
+      if (hiredEmployeesCount === 0) {
         return false;
       }
       break;
@@ -703,6 +726,19 @@ export function isRandomEventEligible(
   }
 
   if (def.minCargoTier !== undefined && (state.unlockedCargoTier ?? 0) < def.minCargoTier) {
+    return false;
+  }
+
+  if (def.minMotorizedCount !== undefined) {
+    const meetsMotorized = motorizedCount >= def.minMotorizedCount;
+    const meetsVansAlt =
+      def.minVansAlternative !== undefined && vansCount >= def.minVansAlternative;
+    if (!meetsMotorized && !meetsVansAlt) {
+      return false;
+    }
+  }
+
+  if (def.minHiredEmployees !== undefined && hiredEmployeesCount < def.minHiredEmployees) {
     return false;
   }
 
