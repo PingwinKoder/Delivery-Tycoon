@@ -9,6 +9,7 @@ import type {
   OrderOffer,
   ReputationLevel,
   ShortTermOrderOffer,
+  WarehouseTier,
 } from '../../types/orders';
 import { MINUTES_PER_DAY, getCalendarDateFromElapsedDays } from '../gameClock';
 import {
@@ -16,10 +17,20 @@ import {
   LONG_TERM_OFFER_EXPIRY_DAYS,
   MAX_PENDING_OFFERS,
   SHORT_TERM_OFFER_EXPIRY_DAYS,
+  SPECIAL_OFFER_CAPACITY_MAX_RATIO,
+  SPECIAL_OFFER_CAPACITY_MIN_RATIO,
+  SPECIAL_OFFER_DURATION_DAYS,
+  SPECIAL_OFFER_EXPIRY_DAYS,
+  SPECIAL_OFFER_INITIAL_MAX_DAY,
+  SPECIAL_OFFER_INITIAL_MIN_DAY,
+  SPECIAL_OFFER_RATE_MULTIPLIER_MAX,
+  SPECIAL_OFFER_RATE_MULTIPLIER_MIN,
   TWO_DAY_LONG_TERM_MIN_COMPLETED_ORDERS,
   TWO_DAY_LONG_TERM_OFFER_CHANCE,
-  getMonthlySatisfaction,
+  WAREHOUSE_TIERS,
   getReputationTierConfig,
+  getRolling30DaySatisfaction,
+  getSatisfactionRateBiasExponent,
   nextRng,
   rngInt,
   rngPick,
@@ -226,7 +237,8 @@ export function generateSingleOffer(
   rngState: number,
   usedOrderNumbers?: ReadonlySet<number>,
   completedOrdersCount = 0,
-  monthlySatisfaction = INITIAL_COMPANY_SATISFACTION
+  rollingSatisfaction = INITIAL_COMPANY_SATISFACTION,
+  warehouseTier: WarehouseTier = 1
 ): { offer: OrderOffer; nextState: number } {
   let state = rngState;
   const tier = getReputationTierConfig(reputationLevel);
@@ -240,11 +252,15 @@ export function generateSingleOffer(
   const clientPick = pickClientNameForBuilding(state, pickupBuilding);
   state = clientPick.nextState;
 
-  const ratePick = rngRate(state, tier.ratePerPackageMin, tier.ratePerPackageMax);
+  const rateBiasExponent = getSatisfactionRateBiasExponent(rollingSatisfaction);
+  const ratePick = rngRate(
+    state,
+    tier.ratePerPackageMin,
+    tier.ratePerPackageMax,
+    rateBiasExponent
+  );
   state = ratePick.nextState;
-  const satRateMultiplier =
-    monthlySatisfaction >= 90 ? 1.05 : monthlySatisfaction < 65 ? 0.9 : 1;
-  const ratePerPackage = roundCurrency(ratePick.value * satRateMultiplier);
+  const ratePerPackage = ratePick.value;
 
   const createdDate = getCalendarDateFromElapsedDays(Math.floor(currentMinutes / MINUTES_PER_DAY));
   const createdAtGameDay = createdDate.gameDay;
@@ -347,33 +363,53 @@ export function generateSingleOffer(
     return { offer, nextState: state };
   }
 
-  // Short-term offer:
-  // - 1–3 days -> 5–8 packages
-  // - 7–14 days -> 12–22 packages (capped at 7 days on Level 1)
-  const bandRoll = nextRng(state);
-  state = bandRoll.nextState;
-  const isMediumBand = bandRoll.value >= 0.5;
-
-  let durationDays: number;
+  // Short-term offer scaled directly by player's current Base warehouse tier (max 7 days):
+  // - Tier 1: 5–15 packages (1–4 days for 5–9 pkgs, 4–7 days for 10–15 pkgs)
+  // - Tier 2: 8–25 packages (2–5 days for 8–15 pkgs, 4–7 days for 16–25 pkgs)
+  // - Tier 3: 12–35 packages (3–7 days)
+  // - Tier 4: 15–45 packages (4–7 days)
+  const maxDays = Math.max(1, tier.maxShortTermDays);
   let totalPackages: number;
+  let durationDays: number;
 
-  if (isMediumBand) {
-    const mediumDurations = tier.maxShortTermDays >= 14 ? [7, 10, 14] : [7];
-    const durPick = rngPick(state, mediumDurations);
-    state = durPick.nextState;
-    durationDays = durPick.value;
-
-    const pkgPick = rngInt(state, 12, 22);
+  if (warehouseTier >= 4) {
+    const pkgPick = rngInt(state, 15, 45);
     state = pkgPick.nextState;
     totalPackages = pkgPick.value;
+
+    const durPick = rngInt(state, 4, Math.min(7, maxDays));
+    state = durPick.nextState;
+    durationDays = durPick.value;
+  } else if (warehouseTier === 3) {
+    const pkgPick = rngInt(state, 12, 35);
+    state = pkgPick.nextState;
+    totalPackages = pkgPick.value;
+
+    const durPick = rngInt(state, 3, Math.min(7, maxDays));
+    state = durPick.nextState;
+    durationDays = durPick.value;
+  } else if (warehouseTier === 2) {
+    const pkgPick = rngInt(state, 8, 25);
+    state = pkgPick.nextState;
+    totalPackages = pkgPick.value;
+
+    const durPick =
+      totalPackages <= 15
+        ? rngInt(state, 2, Math.min(5, maxDays))
+        : rngInt(state, 4, Math.min(7, maxDays));
+    state = durPick.nextState;
+    durationDays = durPick.value;
   } else {
-    const durPick = rngInt(state, 1, 3);
-    state = durPick.nextState;
-    durationDays = durPick.value;
-
-    const pkgPick = rngInt(state, 5, 8);
+    const pkgPick = rngInt(state, 5, 15);
     state = pkgPick.nextState;
     totalPackages = pkgPick.value;
+
+    const durPick =
+      totalPackages <= 9
+        ? rngInt(state, 1, Math.min(4, maxDays))
+        : rngInt(state, 4, Math.min(7, maxDays));
+    state = durPick.nextState;
+    durationDays = durPick.value;
   }
 
   const totalExpectedPayout = roundCurrency(totalPackages * ratePerPackage);
@@ -411,6 +447,130 @@ export function generateSingleOffer(
   return { offer, nextState: state };
 }
 
+/**
+ * Generates a single rare large "Special" short-term order:
+ * - Visible for 3 gameplay days (`expiresAtGameDay = createdAtGameDay + 3`)
+ * - 14-day completion window after acceptance (`durationDays = 14`)
+ * - Target warehouse tier & package count (40%–60% of target capacity):
+ *   - Tier 1 -> target Tier 2 (65 cap -> 26–39 packages)
+ *   - Tier 2/3 -> 50/50 roll between current tier and tier + 1
+ *   - Tier 4 -> always target Tier 4 (180 cap -> 72–108 packages)
+ * - Rate per package: 0.85x–1.15x of a normal reputation-tier rate
+ */
+export function generateSpecialOffer(
+  state: OrderEconomyState,
+  currentMinutes: number,
+  buildings: readonly Building[]
+): { offer: ShortTermOrderOffer; nextRandomRngState: number } {
+  let rng = state.randomRngState;
+  const tier = getReputationTierConfig(state.reputationLevel);
+  const { pickupBuildings, deliveryBuildings } = getBuildingPools(buildings);
+
+  const pickupPick = rngPick(rng, pickupBuildings);
+  rng = pickupPick.nextState;
+  const pickupBuilding = pickupPick.value;
+  const pickupLocation = toOrderLocation(pickupBuilding);
+
+  const clientPick = pickClientNameForBuilding(rng, pickupBuilding);
+  rng = clientPick.nextState;
+
+  const createdDate = getCalendarDateFromElapsedDays(Math.floor(currentMinutes / MINUTES_PER_DAY));
+  const createdAtGameDay = createdDate.gameDay;
+  const rollingSatisfaction = getRolling30DaySatisfaction(state, createdAtGameDay);
+  const rateBiasExponent = getSatisfactionRateBiasExponent(rollingSatisfaction);
+
+  const baseRatePick = rngRate(
+    rng,
+    tier.ratePerPackageMin,
+    tier.ratePerPackageMax,
+    rateBiasExponent
+  );
+  rng = baseRatePick.nextState;
+
+  const rateMultStep = nextRng(rng);
+  rng = rateMultStep.nextState;
+  const rateMultiplier =
+    SPECIAL_OFFER_RATE_MULTIPLIER_MIN +
+    rateMultStep.value *
+      (SPECIAL_OFFER_RATE_MULTIPLIER_MAX - SPECIAL_OFFER_RATE_MULTIPLIER_MIN);
+  const ratePerPackage = Math.max(0.05, roundCurrency(baseRatePick.value * rateMultiplier));
+
+  const currentWarehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
+  let targetTier: WarehouseTier;
+  if (currentWarehouseTier === 1) {
+    targetTier = 2;
+  } else if (currentWarehouseTier >= 4) {
+    targetTier = 4;
+  } else {
+    const tierRoll = nextRng(rng);
+    rng = tierRoll.nextState;
+    targetTier =
+      tierRoll.value < 0.5
+        ? currentWarehouseTier
+        : ((currentWarehouseTier + 1) as WarehouseTier);
+  }
+
+  const targetCapacity =
+    (WAREHOUSE_TIERS.find((cfg) => cfg.tier === targetTier) ?? WAREHOUSE_TIERS[0]).capacity;
+  const minPackages = Math.max(1, Math.round(targetCapacity * SPECIAL_OFFER_CAPACITY_MIN_RATIO));
+  const maxPackages = Math.max(
+    minPackages,
+    Math.round(targetCapacity * SPECIAL_OFFER_CAPACITY_MAX_RATIO)
+  );
+  const pkgPick = rngInt(rng, minPackages, maxPackages);
+  rng = pkgPick.nextState;
+  const totalPackages = pkgPick.value;
+
+  const usedOrderNumbers = new Set<number>();
+  for (const active of state.activeOrders) {
+    usedOrderNumbers.add(active.orderNumber);
+  }
+  for (const pending of state.pendingOffers) {
+    usedOrderNumbers.add(pending.orderNumber);
+  }
+
+  const id = `ord-${state.nextOrderSeq}`;
+  const orderNumber = generateUniqueOrderNumber(usedOrderNumbers);
+  const durationDays = SPECIAL_OFFER_DURATION_DAYS;
+  const expiresAtGameDay = createdAtGameDay + SPECIAL_OFFER_EXPIRY_DAYS;
+  const expiresAtMinutes = (expiresAtGameDay - 1) * MINUTES_PER_DAY;
+  const totalExpectedPayout = roundCurrency(totalPackages * ratePerPackage);
+
+  const stopsResult = buildDeliveryStops(
+    rng,
+    id,
+    totalPackages,
+    pickupBuilding.id,
+    deliveryBuildings
+  );
+  rng = stopsResult.nextState;
+
+  const offer: ShortTermOrderOffer = {
+    id,
+    orderNumber,
+    kind: 'short_term',
+    isSpecial: true,
+    requiredWarehouseTier: targetTier,
+    clientName: clientPick.clientName,
+    title: `Zlecenie specjalne (${durationDays} dni) — ${clientPick.clientName}`,
+    description: `Duże zlecenie specjalne: odbiór ${totalPackages} paczek z ${pickupLocation.address} i dostawa w ciągu ${durationDays} dni.`,
+    reputationTierAtCreation: state.reputationLevel,
+    pickupLocation,
+    ratePerPackage,
+    createdAtGameDay,
+    createdAtMinutes: currentMinutes,
+    expiresAtGameDay,
+    expiresAtMinutes,
+    isSeen: false,
+    durationDays,
+    totalPackages,
+    totalExpectedPayout,
+    deliveryStops: stopsResult.stops,
+  };
+
+  return { offer, nextRandomRngState: rng };
+}
+
 export function generateOffersBatch(
   state: OrderEconomyState,
   desiredCount: number,
@@ -418,9 +578,33 @@ export function generateOffersBatch(
   buildings: readonly Building[],
   useRandomRng = false
 ): OrderEconomyState {
-  const freeSlots = Math.max(0, MAX_PENDING_OFFERS - state.pendingOffers.length);
+  let nextSpecialOfferGameDay = state.nextSpecialOfferGameDay;
+  let nextRandomRngState = state.randomRngState;
+  if (nextSpecialOfferGameDay === undefined) {
+    const initSpecial = rngInt(
+      nextRandomRngState,
+      SPECIAL_OFFER_INITIAL_MIN_DAY,
+      SPECIAL_OFFER_INITIAL_MAX_DAY
+    );
+    nextSpecialOfferGameDay = initSpecial.value;
+    nextRandomRngState = initSpecial.nextState;
+  }
+
+  // Only regular (non-special) pending offers count against the standard MAX_PENDING_OFFERS cap
+  const regularPendingCount = state.pendingOffers.reduce(
+    (sum, o) => sum + (o.kind === 'short_term' && o.isSpecial ? 0 : 1),
+    0
+  );
+  const freeSlots = Math.max(0, MAX_PENDING_OFFERS - regularPendingCount);
   const toGenerate = Math.min(desiredCount, freeSlots);
   if (toGenerate <= 0) {
+    if (state.nextSpecialOfferGameDay === undefined) {
+      return {
+        ...state,
+        nextSpecialOfferGameDay,
+        randomRngState: nextRandomRngState,
+      };
+    }
     return state;
   }
 
@@ -433,9 +617,11 @@ export function generateOffersBatch(
     usedOrderNumbers.add(pending.orderNumber);
   }
 
-  let activeRngState = useRandomRng ? state.randomRngState : state.rngState;
+  let activeRngState = useRandomRng ? nextRandomRngState : state.rngState;
   let nextOrderSeq = state.nextOrderSeq;
-  const monthlySatisfaction = getMonthlySatisfaction(state);
+  const currentGameDay = Math.floor(Math.max(0, currentMinutes) / MINUTES_PER_DAY) + 1;
+  const rollingSatisfaction = getRolling30DaySatisfaction(state, currentGameDay);
+  const warehouseTier: WarehouseTier = state.warehouseLevel ?? state.warehouseTier ?? 1;
 
   for (let i = 0; i < toGenerate; i++) {
     const generated = generateSingleOffer(
@@ -446,7 +632,8 @@ export function generateOffersBatch(
       activeRngState,
       usedOrderNumbers,
       state.completedOrdersCount,
-      monthlySatisfaction
+      rollingSatisfaction,
+      warehouseTier
     );
     usedOrderNumbers.add(generated.offer.orderNumber);
     newOffers.push(generated.offer);
@@ -458,7 +645,9 @@ export function generateOffersBatch(
     ...state,
     pendingOffers: [...state.pendingOffers, ...newOffers],
     nextOrderSeq,
-    ...(useRandomRng ? { randomRngState: activeRngState } : { rngState: activeRngState }),
+    nextSpecialOfferGameDay,
+    randomRngState: useRandomRng ? activeRngState : nextRandomRngState,
+    ...(useRandomRng ? {} : { rngState: activeRngState }),
   };
 }
 

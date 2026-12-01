@@ -68,7 +68,7 @@ export interface OrderOfferBase {
 
 export interface ShortTermOrderOffer extends OrderOfferBase {
   kind: 'short_term';
-  /** Duration in days: 1–3 days (5–8 pkgs) or 7–14 days (12–22 pkgs) */
+  /** Duration in days: 1–7 days (regular) or 14 days (special) */
   durationDays: number;
   /** Total packages to deliver across the order */
   totalPackages: number;
@@ -76,6 +76,10 @@ export interface ShortTermOrderOffer extends OrderOfferBase {
   totalExpectedPayout: number;
   /** Concrete destination addresses on the map */
   deliveryStops: OrderDeliveryStop[];
+  /** True for rare large special orders shown in the dedicated "Specjalne" tab */
+  isSpecial?: boolean;
+  /** Target warehouse tier used when rolling a special order (1–4) */
+  requiredWarehouseTier?: WarehouseTier;
 }
 
 export interface LongTermOrderOffer extends OrderOfferBase {
@@ -534,6 +538,13 @@ export interface OwnedQuickBox {
   readyAtMinutes: number;
 }
 
+export interface SatisfactionHistoryEntry {
+  /** 1-based gameplay day when the rating was recorded */
+  gameDay: number;
+  /** Satisfaction score (0–100) */
+  score: number;
+}
+
 export interface OrderEconomyState {
   balance: number;
   /** Total successfully completed orders (starts at 0) */
@@ -542,10 +553,12 @@ export interface OrderEconomyState {
   annualSatisfactionSum: number;
   /** Count of orders concluded (completed or terminated) in the current calendar year */
   annualSatisfactionCount: number;
-  /** Smooth continuous company satisfaction % (0–100, starts at 80) */
+  /** Rolling 30-day client satisfaction % (0–100, starts at 80) */
   companySatisfaction: number;
-  /** Kept synchronized with companySatisfaction for reputation tier checks */
+  /** Kept synchronized with rolling 30-day satisfaction for reputation tier checks */
   annualSatisfactionAvg: number;
+  /** Rolling satisfaction rating samples from completed/concluded orders and weekly settlements (retained up to 35 days) */
+  satisfactionHistory: SatisfactionHistoryEntry[];
   /** Calendar year tracked by the annual satisfaction stats */
   annualStatsYear: number;
   /** Live financial & operational ledger for the current calendar month (reset on 1st of month) */
@@ -556,7 +569,7 @@ export interface OrderEconomyState {
   warehouseLevel: WarehouseTier;
   /** Alias for warehouseLevel kept strictly in sync */
   warehouseTier: WarehouseTier;
-  /** Maximum package capacity of the Base warehouse (30 / 70 / 140 / 250) */
+  /** Maximum package capacity of the Base warehouse (30 / 65 / 115 / 180) */
   warehouseCapacity: number;
   /** Current total number of packages stored in the Base warehouse awaiting delivery */
   warehousePackages: number;
@@ -604,6 +617,10 @@ export interface OrderEconomyState {
   recentWeeklySettlements: WeeklyOrderSettlementResult[];
   /** 1-based gameplay day when offers were last generated */
   lastOfferGenerationGameDay: number;
+  /** 1-based gameplay day when the next rare special order can appear (initial 18..35, then +30..60) */
+  nextSpecialOfferGameDay?: number;
+  /** Rolling memory of daily regular offer counts rolled from Day 15 onward (up to last 4 days) */
+  recentDailyOfferCounts?: number[];
   /** Last processed world clock timestamp in total minutes */
   lastProcessedMinutes: number;
   /** Month key (e.g. "1-06") of the latest settled/initialized month */

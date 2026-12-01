@@ -38,40 +38,46 @@ import {
   BASE_FUEL_PRICE_PER_LITER,
   BIKE_COURIER_CAPACITY,
   CONTRACT_TERMINATION_THRESHOLD,
+  DAILY_OFFERS_MAX,
   EARLY_OFFERS_DAY_LIMIT,
   FUEL_PRICE_CHANGE_MAX_DAYS,
   FUEL_PRICE_CHANGE_MIN_DAYS,
+  HIGH_SATISFACTION_THRESHOLD,
   INITIAL_COMPANY_SATISFACTION,
   INITIAL_NEXT_FUEL_PRICE_CHANGE_GAME_DAY,
   INITIAL_ORDER_SATISFACTION,
-  LATE_OFFERS_BATCH_MAX,
-  LATE_OFFERS_BATCH_MIN,
-  LATE_OFFERS_INTERVAL_DAYS,
   LATE_PICKUP_SATISFACTION_PENALTY,
   LONG_TERM_DELIVERY_WINDOW_DAYS,
+  LOW_SATISFACTION_THRESHOLD,
   MAX_MONTHLY_SETTLEMENTS_HISTORY,
   QUICKBOX_READY_MINUTE_OF_DAY,
+  SATISFACTION_HISTORY_RETENTION_DAYS,
+  SPECIAL_OFFER_INITIAL_MAX_DAY,
+  SPECIAL_OFFER_INITIAL_MIN_DAY,
+  SPECIAL_OFFER_INTERVAL_MAX_DAYS,
+  SPECIAL_OFFER_INTERVAL_MIN_DAYS,
   SUNDAY_SETTLEMENT_MINUTE_OF_DAY,
   SUNDAY_WEEKDAY_INDEX,
   UNDELIVERED_PACKAGE_PENALTY_MULTIPLIER,
   UNDELIVERED_WEEK_SATISFACTION_PENALTY,
   WEEKLY_ON_TIME_SATISFACTION_BONUS,
-  applyCompanySatisfactionDelta,
   calculateReputationLevel,
   clampFuelPrice,
   clampSatisfaction,
   createEmptyCurrentMonthLedger,
-  getMonthlySatisfactionFromLedger,
+  getRolling30DaySatisfaction,
   getSeasonalTargetFuelPrice,
   isNightHoursForTime,
   nextRng,
   recordMonthlySatisfactionSample,
+  recordRollingSatisfactionSample,
   rngInt,
   roundCurrency,
 } from './constantsAndHelpers';
 import {
   buildDeliveryStops,
   generateOffersBatch,
+  generateSpecialOffer,
   getBuildingPools,
 } from './offerGenerator';
 
@@ -314,6 +320,15 @@ export function acceptOrderOffer(
   if (offerIndex === -1) return state;
 
   const offer = state.pendingOffers[offerIndex];
+  // Hard validation: rare special orders cannot be accepted if the Base warehouse is too small
+  if (
+    offer.kind === 'short_term' &&
+    offer.isSpecial &&
+    offer.totalPackages > state.warehouseCapacity
+  ) {
+    return state;
+  }
+
   const acceptedDate = getCalendarDateFromElapsedDays(
     Math.floor(currentMinutes / MINUTES_PER_DAY)
   );
@@ -417,7 +432,7 @@ export function rejectOrderOffer(state: OrderEconomyState, offerId: string): Ord
 /**
  * Resigns an active short-term order or long-term contract:
  * 1. Marks order as `'terminated'` and moves it to `archivedOrders`.
- * 2. Records a `0%` satisfaction sample in `currentMonthLedger` and lowers `companySatisfaction`.
+ * 2. Records a `0%` satisfaction sample in `satisfactionHistory` (last 30 days) and `currentMonthLedger`.
  * 3. Deducts a 50% penalty of the order's maximum payout (`totalExpectedPayout` / `totalContractValue`)
  *    from company balance and logs it in `currentMonthLedger.penaltyExpenses`.
  * 4. Clears any remaining packages of this order from Base warehouse inventory.
@@ -425,24 +440,36 @@ export function rejectOrderOffer(state: OrderEconomyState, offerId: string): Ord
 export function resignActiveOrder(
   state: OrderEconomyState,
   orderId: string,
-  _currentMinutes?: number
+  currentMinutes?: number
 ): OrderEconomyState {
   const target = state.activeOrders.find((o) => o.id === orderId && o.status === 'active');
   if (!target) return state;
+
+  const effectiveMinutes =
+    typeof currentMinutes === 'number' && Number.isFinite(currentMinutes)
+      ? currentMinutes
+      : state.lastProcessedMinutes;
+  const currentDate = getCalendarDateFromElapsedDays(
+    Math.floor(Math.max(0, effectiveMinutes) / MINUTES_PER_DAY)
+  );
 
   const maxPayout =
     target.kind === 'short_term' ? target.totalExpectedPayout : target.totalContractValue;
   const penalty = roundCurrency(maxPayout * 0.5);
   const nextBalance = roundCurrency(state.balance - penalty);
 
-  const baseCompanySat =
-    typeof state.companySatisfaction === 'number' && Number.isFinite(state.companySatisfaction)
-      ? state.companySatisfaction
-      : INITIAL_COMPANY_SATISFACTION;
-  const nextCompanySat = applyCompanySatisfactionDelta(baseCompanySat, -15);
+  const nextSatisfactionHistory = recordRollingSatisfactionSample(
+    state.satisfactionHistory,
+    currentDate.gameDay,
+    0
+  );
+  const nextCompanySat = getRolling30DaySatisfaction(
+    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: effectiveMinutes },
+    currentDate.gameDay
+  );
 
   const baseLedger =
-    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(baseCompanySat);
+    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(nextCompanySat);
   const nextLedger = recordMonthlySatisfactionSample(
     {
       ...baseLedger,
@@ -451,14 +478,15 @@ export function resignActiveOrder(
     },
     0
   );
-  const monthlySat = getMonthlySatisfactionFromLedger(nextLedger, nextCompanySat);
-  const nextReputationLevel = calculateReputationLevel(state.completedOrdersCount, monthlySat);
+  const nextReputationLevel = calculateReputationLevel(state.completedOrdersCount, nextCompanySat);
 
   const terminatedOrder: ActiveOrder = {
     ...target,
     status: 'terminated',
     satisfaction: 0,
     totalPenaltiesPaid: roundCurrency(target.totalPenaltiesPaid + penalty),
+    concludedAtGameDay: currentDate.gameDay,
+    concludedAtMinutes: effectiveMinutes,
   };
 
   const nextActiveOrders = state.activeOrders.filter((o) => o.id !== orderId);
@@ -478,12 +506,17 @@ export function resignActiveOrder(
     balance: nextBalance,
     companySatisfaction: nextCompanySat,
     annualSatisfactionAvg: nextCompanySat,
+    satisfactionHistory: nextSatisfactionHistory,
     reputationLevel: nextReputationLevel,
     currentMonthLedger: nextLedger,
     activeOrders: nextActiveOrders,
     archivedOrders: nextArchivedOrders,
     warehouseInventory: cleanedWarehouse.warehouseInventory,
     warehousePackages: cleanedWarehouse.warehousePackages,
+    weeklyPriorityOrder: pruneInactiveOrderIdsFromWeeklyPriority(
+      removeOrderIdsFromWeeklyPriority(state.weeklyPriorityOrder, new Set([orderId])),
+      nextActiveOrders
+    ),
   };
 }
 
@@ -547,7 +580,8 @@ export function recordPackagePickup(
 
 /**
  * Records delivered packages for an active order.
- * - Short-term orders: pays out `totalExpectedPayout` immediately upon delivering the final package.
+ * - Short-term orders: pays out `totalExpectedPayout` immediately upon delivering the final package,
+ *   rating the order 100% if finished within 24 game hours of acceptance, or 80% up to the deadline.
  * - Long-term contracts: accrues `deliveredCount * ratePerPackage` to be paid on the 1st of next month.
  */
 export function recordPackageDelivery(
@@ -590,9 +624,18 @@ export function recordPackageDelivery(
     const updatedStops = updateStops(order.deliveryStops, applied);
 
     if (isFinished) {
+      const elapsedMinutes = currentMinutes - order.acceptedAtMinutes;
+      const orderScore =
+        elapsedMinutes <= MINUTES_PER_DAY
+          ? 100
+          : currentDate.gameDay <= order.endGameDay
+            ? 80
+            : 80;
+
       const completedOrder: ActiveShortTermOrder = {
         ...order,
         status: 'completed',
+        satisfaction: orderScore,
         deliveryStops: updatedStops,
         pickedUpPackagesTotal: Math.max(order.pickedUpPackagesTotal ?? 0, newDeliveredTotal),
         deliveredPackagesTotal: newDeliveredTotal,
@@ -612,28 +655,29 @@ export function recordPackageDelivery(
         ...state.activeOrders.slice(idx + 1),
       ];
       const nextCompletedCount = state.completedOrdersCount + 1;
-      const daysRemaining = order.endGameDay - currentDate.gameDay;
-      const satisfactionGain = daysRemaining >= 1 ? 2.0 : 1.0;
-      const baseCompanySat =
-        typeof state.companySatisfaction === 'number' && Number.isFinite(state.companySatisfaction)
-          ? state.companySatisfaction
-          : INITIAL_COMPANY_SATISFACTION;
-      const nextCompanySatisfaction = applyCompanySatisfactionDelta(
-        baseCompanySat,
-        satisfactionGain
+      const nextSatisfactionHistory = recordRollingSatisfactionSample(
+        state.satisfactionHistory,
+        currentDate.gameDay,
+        orderScore
+      );
+      const nextCompanySatisfaction = getRolling30DaySatisfaction(
+        { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: currentMinutes },
+        currentDate.gameDay
       );
       const baseLedger =
-        state.currentMonthLedger ?? createEmptyCurrentMonthLedger(baseCompanySat);
+        state.currentMonthLedger ?? createEmptyCurrentMonthLedger(nextCompanySatisfaction);
       const nextLedger = recordMonthlySatisfactionSample(
         {
           ...baseLedger,
           shortTermRevenue: roundCurrency(baseLedger.shortTermRevenue + order.totalExpectedPayout),
           completedOrdersCount: baseLedger.completedOrdersCount + 1,
         },
+        orderScore
+      );
+      const nextReputationLevel = calculateReputationLevel(
+        nextCompletedCount,
         nextCompanySatisfaction
       );
-      const monthlySat = getMonthlySatisfactionFromLedger(nextLedger, nextCompanySatisfaction);
-      const nextReputationLevel = calculateReputationLevel(nextCompletedCount, monthlySat);
 
       return {
         ...state,
@@ -641,6 +685,7 @@ export function recordPackageDelivery(
         completedOrdersCount: nextCompletedCount,
         companySatisfaction: nextCompanySatisfaction,
         annualSatisfactionAvg: nextCompanySatisfaction,
+        satisfactionHistory: nextSatisfactionHistory,
         currentMonthLedger: nextLedger,
         reputationLevel: nextReputationLevel,
         activeOrders: nextActive,
@@ -742,13 +787,12 @@ export function settleWeeklySatisfaction(
   if (state.activeOrders.length === 0) return state;
 
   let nextBalance = state.balance;
-  let companySatisfaction =
-    typeof state.companySatisfaction === 'number' && Number.isFinite(state.companySatisfaction)
-      ? state.companySatisfaction
-      : INITIAL_COMPANY_SATISFACTION;
+  let nextSatisfactionHistory = Array.isArray(state.satisfactionHistory)
+    ? state.satisfactionHistory
+    : [];
+  const baseCompanySat = getRolling30DaySatisfaction(state, sundayGameDay);
   let nextLedger =
-    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(companySatisfaction);
-  let satisfactionTouched = false;
+    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(baseCompanySat);
   const useRandomRng = sundayGameDay >= EARLY_OFFERS_DAY_LIMIT;
   let rngState = useRandomRng ? state.randomRngState : state.rngState;
 
@@ -774,24 +818,12 @@ export function settleWeeklySatisfaction(
 
     if (latePickups === 0 && undeliveredPackages === 0) {
       delta = WEEKLY_ON_TIME_SATISFACTION_BONUS;
-      if (order.kind === 'long_term' && order.weekly.deliveredPackagesThisWeek > 0) {
-        const companyGain = 1.5 + Math.min(1.0, order.weekly.deliveredPackagesThisWeek / 40);
-        companySatisfaction = applyCompanySatisfactionDelta(companySatisfaction, companyGain);
-        satisfactionTouched = true;
-      }
     } else {
       if (latePickups > 0) {
         delta -= latePickups * LATE_PICKUP_SATISFACTION_PENALTY;
-        companySatisfaction = applyCompanySatisfactionDelta(companySatisfaction, -5 * latePickups);
-        satisfactionTouched = true;
       }
       if (undeliveredPackages > 0) {
         delta -= UNDELIVERED_WEEK_SATISFACTION_PENALTY;
-        const undeliveredRatio =
-          undeliveredPackages / Math.max(1, order.weekly.expectedPackagesThisWeek);
-        const companyPenalty = -(8 + Math.min(4, Math.round(undeliveredRatio * 4)));
-        companySatisfaction = applyCompanySatisfactionDelta(companySatisfaction, companyPenalty);
-        satisfactionTouched = true;
         penaltyAmount = roundCurrency(
           undeliveredPackages * order.ratePerPackage * UNDELIVERED_PACKAGE_PENALTY_MULTIPLIER
         );
@@ -820,9 +852,26 @@ export function settleWeeklySatisfaction(
       terminated,
     });
 
+    // Record weekly settlement rating into rolling 30-day history for active long-term contracts
+    // (or any terminated order; non-terminated short-term orders are scored on completion/deadline)
+    if (
+      terminated ||
+      (order.kind === 'long_term' &&
+        (order.weekly.expectedPackagesThisWeek > 0 ||
+          order.weekly.deliveredPackagesThisWeek > 0 ||
+          latePickups > 0 ||
+          undeliveredPackages > 0))
+    ) {
+      const sampleScore = terminated ? 0 : newSatisfaction;
+      nextSatisfactionHistory = recordRollingSatisfactionSample(
+        nextSatisfactionHistory,
+        sundayGameDay,
+        sampleScore
+      );
+      nextLedger = recordMonthlySatisfactionSample(nextLedger, sampleScore);
+    }
+
     if (terminated) {
-      companySatisfaction = applyCompanySatisfactionDelta(companySatisfaction, -10);
-      satisfactionTouched = true;
       nextLedger = {
         ...nextLedger,
         failedOrdersCount: (nextLedger.failedOrdersCount ?? 0) + 1,
@@ -903,13 +952,13 @@ export function settleWeeklySatisfaction(
     }
   }
 
-  if (satisfactionTouched) {
-    nextLedger = recordMonthlySatisfactionSample(nextLedger, companySatisfaction);
-  }
-  const monthlySat = getMonthlySatisfactionFromLedger(nextLedger, companySatisfaction);
+  const companySatisfaction = getRolling30DaySatisfaction(
+    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: sundayMinutes },
+    sundayGameDay
+  );
   const reputationLevel = calculateReputationLevel(
     state.completedOrdersCount,
-    monthlySat
+    companySatisfaction
   );
   const archivedIds = new Set(newlyArchived.map((o) => o.id));
   const cleanedWarehouse = removeOrderIdsFromWarehouseInventory(
@@ -923,6 +972,7 @@ export function settleWeeklySatisfaction(
     balance: nextBalance,
     companySatisfaction,
     annualSatisfactionAvg: companySatisfaction,
+    satisfactionHistory: nextSatisfactionHistory,
     currentMonthLedger: nextLedger,
     reputationLevel,
     warehouseInventory: cleanedWarehouse.warehouseInventory,
@@ -943,6 +993,7 @@ export function settleWeeklySatisfaction(
  * - Deducts Base upkeep for current warehouse level ($350/$440/$540/$680) + additional bike insurance
  *   (+$90/mies. for 2nd & 3rd bike) + any hired staff salaries/insurance
  * - Pays out accumulated long-term contract earnings from the previous month
+ * - Preserves rolling 30-day client satisfaction without resetting on the 1st of the month
  */
 export function processMonthlySettlement(
   state: OrderEconomyState,
@@ -962,10 +1013,7 @@ export function processMonthlySettlement(
   const settlementCashDelta = roundCurrency(longTermContractPayout - monthlyCosts.totalFixedCosts);
   const balanceAfter = roundCurrency(state.balance + settlementCashDelta);
 
-  const companySat =
-    typeof state.companySatisfaction === 'number' && Number.isFinite(state.companySatisfaction)
-      ? state.companySatisfaction
-      : INITIAL_COMPANY_SATISFACTION;
+  const companySat = getRolling30DaySatisfaction(state, settlementDate.gameDay);
   const ledger = state.currentMonthLedger ?? createEmptyCurrentMonthLedger(companySat);
   const shortTermRevenue = roundCurrency(ledger.shortTermRevenue);
   const fuelExpenses = roundCurrency(ledger.fuelExpenses);
@@ -983,10 +1031,7 @@ export function processMonthlySettlement(
       quickBoxExpenses
   );
   const netChange = roundCurrency(totalRevenue - totalExpenses);
-  const averageSatisfaction =
-    ledger.satisfactionSamplesCount > 0
-      ? Math.round((ledger.satisfactionSamplesSum / ledger.satisfactionSamplesCount) * 10) / 10
-      : companySat;
+  const averageSatisfaction = companySat;
 
   const record: MonthlySettlementRecord = {
     id: `settlement-${settlementDate.monthKey}`,
@@ -1022,6 +1067,8 @@ export function processMonthlySettlement(
   return {
     ...state,
     balance: balanceAfter,
+    companySatisfaction: companySat,
+    annualSatisfactionAvg: companySat,
     pendingMonthlyLongTermPayout: 0,
     currentMonthLedger: createEmptyCurrentMonthLedger(companySat),
     activeOrders: resetActiveOrders,
@@ -1130,12 +1177,12 @@ function concludeDueOrdersOnNewDay(
 
   let balance = state.balance;
   let completedOrdersCount = state.completedOrdersCount;
-  let companySatisfaction =
-    typeof state.companySatisfaction === 'number' && Number.isFinite(state.companySatisfaction)
-      ? state.companySatisfaction
-      : INITIAL_COMPANY_SATISFACTION;
+  let nextSatisfactionHistory = Array.isArray(state.satisfactionHistory)
+    ? state.satisfactionHistory
+    : [];
+  const baseCompanySat = getRolling30DaySatisfaction(state, date.gameDay);
   let nextLedger =
-    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(companySatisfaction);
+    state.currentMonthLedger ?? createEmptyCurrentMonthLedger(baseCompanySat);
 
   const stillActive: ActiveOrder[] = [];
   const newlyArchived: ActiveOrder[] = [];
@@ -1149,11 +1196,19 @@ function concludeDueOrdersOnNewDay(
     if (order.kind === 'long_term') {
       // Long-term contract reached its end date without termination -> completed!
       completedOrdersCount += 1;
-      companySatisfaction = applyCompanySatisfactionDelta(companySatisfaction, 2.0);
-      nextLedger = {
-        ...nextLedger,
-        completedOrdersCount: nextLedger.completedOrdersCount + 1,
-      };
+      const finalScore = clampSatisfaction(order.satisfaction);
+      nextSatisfactionHistory = recordRollingSatisfactionSample(
+        nextSatisfactionHistory,
+        date.gameDay,
+        finalScore
+      );
+      nextLedger = recordMonthlySatisfactionSample(
+        {
+          ...nextLedger,
+          completedOrdersCount: nextLedger.completedOrdersCount + 1,
+        },
+        finalScore
+      );
       newlyArchived.push({
         ...order,
         status: 'completed',
@@ -1161,29 +1216,37 @@ function concludeDueOrdersOnNewDay(
         concludedAtMinutes: dayStartMinutes,
       });
     } else {
-      // Short-term order passed its deadline without finishing all packages
+      // Short-term order passed its deadline without finishing all packages:
+      // - >= 50% packages delivered -> archived as 'expired' with 50% score
+      // - < 50% packages delivered -> archived as 'terminated' with 0% score
       const remainingPackages = Math.max(0, order.totalPackages - order.deliveredPackagesTotal);
       const penalty = roundCurrency(
         remainingPackages * order.ratePerPackage * UNDELIVERED_PACKAGE_PENALTY_MULTIPLIER
       );
       balance = roundCurrency(balance - penalty);
-      const finalSatisfaction = clampSatisfaction(
-        order.satisfaction - (remainingPackages > 0 ? UNDELIVERED_WEEK_SATISFACTION_PENALTY : 0)
+      const deliveredRatio =
+        order.totalPackages > 0 ? order.deliveredPackagesTotal / order.totalPackages : 0;
+      const metHalfQuota = deliveredRatio >= 0.5;
+      const finalSatisfaction = metHalfQuota ? 50 : 0;
+      const finalStatus: 'expired' | 'terminated' = metHalfQuota ? 'expired' : 'terminated';
+
+      nextSatisfactionHistory = recordRollingSatisfactionSample(
+        nextSatisfactionHistory,
+        date.gameDay,
+        finalSatisfaction
       );
-      const isTerminated = finalSatisfaction < CONTRACT_TERMINATION_THRESHOLD;
-      companySatisfaction = applyCompanySatisfactionDelta(
-        companySatisfaction,
-        isTerminated ? -10 : -7
+      nextLedger = recordMonthlySatisfactionSample(
+        {
+          ...nextLedger,
+          penaltyExpenses: roundCurrency(nextLedger.penaltyExpenses + penalty),
+          failedOrdersCount: (nextLedger.failedOrdersCount ?? 0) + 1,
+        },
+        finalSatisfaction
       );
-      nextLedger = {
-        ...nextLedger,
-        penaltyExpenses: roundCurrency(nextLedger.penaltyExpenses + penalty),
-        failedOrdersCount: (nextLedger.failedOrdersCount ?? 0) + 1,
-      };
 
       newlyArchived.push({
         ...order,
-        status: isTerminated ? 'terminated' : 'expired',
+        status: finalStatus,
         satisfaction: finalSatisfaction,
         totalPenaltiesPaid: roundCurrency(order.totalPenaltiesPaid + penalty),
         concludedAtGameDay: date.gameDay,
@@ -1198,9 +1261,11 @@ function concludeDueOrdersOnNewDay(
 
   if (newlyArchived.length === 0) return state;
 
-  nextLedger = recordMonthlySatisfactionSample(nextLedger, companySatisfaction);
-  const monthlySat = getMonthlySatisfactionFromLedger(nextLedger, companySatisfaction);
-  const reputationLevel = calculateReputationLevel(completedOrdersCount, monthlySat);
+  const companySatisfaction = getRolling30DaySatisfaction(
+    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: dayStartMinutes },
+    date.gameDay
+  );
+  const reputationLevel = calculateReputationLevel(completedOrdersCount, companySatisfaction);
 
   const archivedIds = new Set(newlyArchived.map((o) => o.id));
   const cleanedWarehouse = removeOrderIdsFromWarehouseInventory(
@@ -1215,6 +1280,7 @@ function concludeDueOrdersOnNewDay(
     completedOrdersCount,
     companySatisfaction,
     annualSatisfactionAvg: companySatisfaction,
+    satisfactionHistory: nextSatisfactionHistory,
     currentMonthLedger: nextLedger,
     reputationLevel,
     warehouseInventory: cleanedWarehouse.warehouseInventory,
@@ -1228,62 +1294,189 @@ function concludeDueOrdersOnNewDay(
   };
 }
 
+function rollDailyOfferCountWithMemory(
+  rngState: number,
+  rollingSatisfaction: number,
+  recentCounts: readonly number[]
+): { count: number; nextRngState: number } {
+  // Base daily weights for [0, 1, 2, 3] new offers tuned by 30-day rolling satisfaction:
+  // - sat30 > 90: slightly higher weights for 2–3 offers/day (still hard-capped at 3)
+  // - 75 <= sat30 <= 90: neutral standard weights
+  // - sat30 < 75: slightly higher weights for 0–1 offers/day (still hard-capped at 3)
+  let w0: number;
+  let w1: number;
+  let w2: number;
+  let w3: number;
+
+  if (rollingSatisfaction > HIGH_SATISFACTION_THRESHOLD) {
+    w0 = 18;
+    w1 = 30;
+    w2 = 33;
+    w3 = 19;
+  } else if (rollingSatisfaction < LOW_SATISFACTION_THRESHOLD) {
+    w0 = 36;
+    w1 = 38;
+    w2 = 19;
+    w3 = 7;
+  } else {
+    w0 = 26;
+    w1 = 36;
+    w2 = 26;
+    w3 = 12;
+  }
+
+  const prev1 = recentCounts.length >= 1 ? recentCounts[recentCounts.length - 1] : null;
+  const prev2 = recentCounts.length >= 2 ? recentCounts[recentCounts.length - 2] : null;
+
+  // Previous-day memory rules for organic pacing with natural breathing room:
+  // - Yesterday was 3 -> force today to 0 or 1 (never 3 back-to-back)
+  // - Yesterday was 2 -> cap today to 0..2 (and gently cool down after consecutive 2-offer days)
+  // - Two consecutive 0-offer days -> force today to 1 or 2
+  if (prev1 !== null && prev1 >= DAILY_OFFERS_MAX) {
+    w2 = 0;
+    w3 = 0;
+  } else if (prev1 === 2) {
+    w3 = 0;
+    if (prev2 !== null && prev2 >= 2) {
+      w2 = Math.max(1, Math.round(w2 * 0.35));
+    }
+  } else if (prev1 === 0 && prev2 === 0) {
+    w0 = 0;
+    w3 = 0;
+  }
+
+  const weights = [w0, w1, w2, w3];
+  const totalWeight = w0 + w1 + w2 + w3;
+  const step = nextRng(rngState);
+  if (totalWeight <= 0) {
+    return { count: 1, nextRngState: step.nextState };
+  }
+
+  let cursor = step.value * totalWeight;
+  for (let count = 0; count <= DAILY_OFFERS_MAX; count++) {
+    cursor -= weights[count];
+    if (cursor < 0) {
+      return { count, nextRngState: step.nextState };
+    }
+  }
+
+  return { count: Math.min(DAILY_OFFERS_MAX, 1), nextRngState: step.nextState };
+}
+
 function processDailyOfferLifecycle(
   state: OrderEconomyState,
   date: GameCalendarDate,
   dayStartMinutes: number,
   buildings: readonly Building[]
 ): OrderEconomyState {
-  // 1. Expire unused offers after 2 days (short-term) / 3 days (long-term)
+  // 1. Expire unused offers (2 days short-term / 3 days long-term / 3 days special)
   const validOffers = state.pendingOffers.filter((offer) => offer.expiresAtGameDay > date.gameDay);
   let nextState: OrderEconomyState =
     validOffers.length !== state.pendingOffers.length
       ? { ...state, pendingOffers: validOffers }
       : state;
 
-  // 2. Hybrid offer inflow schedule:
-  //    - Days 1–14: repeating 3-day cycle -> Day 1 (1,4,7,10,13): 1 offer, Day 2 (2,5,8,11,14): 1 offer, Day 3 (3,6,9,12): 0 offers
-  //    - Day 15+: system-clock-seeded random generator, 2–4 new offers every 2 days (max 7 pending offers)
+  // 2. Ensure special offer countdown is initialized (safe fallback for legacy saves)
+  if (nextState.nextSpecialOfferGameDay === undefined) {
+    const initSpecial = rngInt(
+      nextState.randomRngState,
+      SPECIAL_OFFER_INITIAL_MIN_DAY,
+      SPECIAL_OFFER_INITIAL_MAX_DAY
+    );
+    const fallbackDay =
+      date.gameDay < SPECIAL_OFFER_INITIAL_MIN_DAY
+        ? initSpecial.value
+        : date.gameDay +
+          Math.max(1, initSpecial.value - SPECIAL_OFFER_INITIAL_MIN_DAY + 5);
+    nextState = {
+      ...nextState,
+      nextSpecialOfferGameDay: fallbackDay,
+      randomRngState: initSpecial.nextState,
+    };
+  }
+
+  // 3. Rare Special Offer trigger (appears once every 30–60 gameplay days, starting Day 18..35)
+  const hasPendingSpecial = nextState.pendingOffers.some(
+    (offer) => offer.kind === 'short_term' && Boolean(offer.isSpecial)
+  );
+  if (
+    !hasPendingSpecial &&
+    nextState.nextSpecialOfferGameDay !== undefined &&
+    date.gameDay >= nextState.nextSpecialOfferGameDay
+  ) {
+    const specialGenerated = generateSpecialOffer(nextState, dayStartMinutes, buildings);
+    const intervalStep = rngInt(
+      specialGenerated.nextRandomRngState,
+      SPECIAL_OFFER_INTERVAL_MIN_DAYS,
+      SPECIAL_OFFER_INTERVAL_MAX_DAYS
+    );
+    nextState = {
+      ...nextState,
+      pendingOffers: [...nextState.pendingOffers, specialGenerated.offer],
+      nextOrderSeq: nextState.nextOrderSeq + 1,
+      nextSpecialOfferGameDay: date.gameDay + intervalStep.value,
+      randomRngState: intervalStep.nextState,
+    };
+  }
+
+  // 4. Hybrid regular offer inflow schedule:
+  //    - Days 1–14: steady 1-1-0 3-day cycle (days 1,2,4,5,7,8,10,11,13,14 -> 1 offer; days 3,6,9,12 -> 0 offers)
+  //    - Day 15+: daily weighted roll of 0 / 1 / 2 / 3 offers with previous-day memory & 30-day satisfaction weighting
   const isEarlyPeriod = date.gameDay <= EARLY_OFFERS_DAY_LIMIT;
 
   if (isEarlyPeriod) {
-    const cycleDayIndex = (date.gameDay - 1) % 3;
-    if (cycleDayIndex !== 2 && date.gameDay > nextState.lastOfferGenerationGameDay) {
-      nextState = generateOffersBatch(
-        nextState,
-        1,
-        dayStartMinutes,
-        buildings,
-        false
-      );
+    if (date.gameDay > nextState.lastOfferGenerationGameDay) {
+      const cycleDayIndex = (date.gameDay - 1) % 3;
+      const desiredEarlyCount = cycleDayIndex === 2 ? 0 : 1;
+      if (desiredEarlyCount > 0) {
+        nextState = generateOffersBatch(
+          nextState,
+          desiredEarlyCount,
+          dayStartMinutes,
+          buildings,
+          false
+        );
+      }
+      const prevHistory = Array.isArray(nextState.recentDailyOfferCounts)
+        ? nextState.recentDailyOfferCounts
+        : [];
       nextState = {
         ...nextState,
         lastOfferGenerationGameDay: date.gameDay,
+        recentDailyOfferCounts: [...prevHistory, desiredEarlyCount].slice(-4),
       };
     }
     return nextState;
   }
 
-  if (date.gameDay - nextState.lastOfferGenerationGameDay >= LATE_OFFERS_INTERVAL_DAYS) {
-    const countStep = rngInt(
+  if (date.gameDay > nextState.lastOfferGenerationGameDay) {
+    const rollingSatisfaction = getRolling30DaySatisfaction(nextState, date.gameDay);
+    const prevHistory = Array.isArray(nextState.recentDailyOfferCounts)
+      ? nextState.recentDailyOfferCounts
+      : [];
+    const rolled = rollDailyOfferCountWithMemory(
       nextState.randomRngState,
-      LATE_OFFERS_BATCH_MIN,
-      LATE_OFFERS_BATCH_MAX
+      rollingSatisfaction,
+      prevHistory
     );
-    const desiredCount = countStep.value;
-    nextState = { ...nextState, randomRngState: countStep.nextState };
+    const desiredCount = Math.max(0, Math.min(DAILY_OFFERS_MAX, rolled.count));
 
-    nextState = generateOffersBatch(
-      nextState,
-      desiredCount,
-      dayStartMinutes,
-      buildings,
-      true
-    );
     nextState = {
       ...nextState,
+      randomRngState: rolled.nextRngState,
       lastOfferGenerationGameDay: date.gameDay,
+      recentDailyOfferCounts: [...prevHistory, desiredCount].slice(-4),
     };
+
+    if (desiredCount > 0) {
+      nextState = generateOffersBatch(
+        nextState,
+        desiredCount,
+        dayStartMinutes,
+        buildings,
+        true
+      );
+    }
   }
 
   return nextState;
@@ -1357,6 +1550,36 @@ export function advanceOrderEconomy(
       // 1. Conclude any orders whose endGameDay was reached & complete due Cat. B driving courses
       current = concludeDueOrdersOnNewDay(current, date, dayStartMinutes);
       current = completeDueCourierTrainings(current, date.gameDay);
+
+      // 1b. Refresh rolling 30-day satisfaction window & prune samples older than 35 days
+      const rawHistory = Array.isArray(current.satisfactionHistory)
+        ? current.satisfactionHistory
+        : [];
+      const prunedHistory = rawHistory.filter(
+        (entry) => date.gameDay - entry.gameDay <= SATISFACTION_HISTORY_RETENTION_DAYS
+      );
+      const refreshedSat = getRolling30DaySatisfaction(
+        { satisfactionHistory: prunedHistory, lastProcessedMinutes: dayStartMinutes },
+        date.gameDay
+      );
+      const refreshedReputation = calculateReputationLevel(
+        current.completedOrdersCount,
+        refreshedSat
+      );
+      if (
+        prunedHistory.length !== rawHistory.length ||
+        current.companySatisfaction !== refreshedSat ||
+        current.annualSatisfactionAvg !== refreshedSat ||
+        current.reputationLevel !== refreshedReputation
+      ) {
+        current = {
+          ...current,
+          satisfactionHistory: prunedHistory,
+          companySatisfaction: refreshedSat,
+          annualSatisfactionAvg: refreshedSat,
+          reputationLevel: refreshedReputation,
+        };
+      }
 
       // 2. Every 1 Styczeń (new year): advance calendar stats year without resetting continuous companySatisfaction
       if (date.monthIndex === 0 && date.dayOfMonth === 1 && date.year > current.annualStatsYear) {

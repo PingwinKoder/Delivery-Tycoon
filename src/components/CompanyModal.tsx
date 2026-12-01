@@ -78,6 +78,7 @@ import {
   getOwnedVanByIndex,
   getOwnedVans,
   getRepairCourierReadiness,
+  getRolling30DaySatisfaction,
   getScooterModelSpec,
   getTotalOwnedVehiclesCount,
   getTotalTwoWheelersCount,
@@ -2700,10 +2701,18 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
           {/* TAB 4: FINANCES */}
           {activeTab === 'finances' && (() => {
-            const companySat =
-              economyState.companySatisfaction ??
-              economyState.annualSatisfactionAvg ??
-              INITIAL_COMPANY_SATISFACTION;
+            const companySat = getRolling30DaySatisfaction(economyState, currentGameDay);
+            const rollingSatLabel =
+              language === 'en'
+                ? 'Client satisfaction (last 30 days)'
+                : 'Zadowolenie klientów (ostatnie 30 dni)';
+            const rollingSatText = `${Number.isInteger(companySat) ? companySat : companySat.toFixed(1)}%`;
+            const rollingSatTone =
+              companySat >= 80
+                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                : companySat >= 65
+                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                  : 'bg-rose-500/15 border-rose-400/40 text-rose-300';
             const ledger =
               economyState.currentMonthLedger ?? createEmptyCurrentMonthLedger(companySat);
             const shortTermRev = ledger.shortTermRevenue;
@@ -2773,6 +2782,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </span>
                         {projectedMonthBalance >= 0 ? '+' : '-'}
                         {formatCurrencyUsd(Math.abs(projectedMonthBalance), false)}
+                      </div>
+                      <div
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${rollingSatTone}`}
+                      >
+                        <span className="font-sans font-semibold mr-1.5">{rollingSatLabel}:</span>
+                        {rollingSatText}
                       </div>
                       <div
                         className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold ${diagnosis.tone}`}

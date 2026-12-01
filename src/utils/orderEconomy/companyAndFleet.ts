@@ -328,6 +328,7 @@ export function createInitialOrderEconomyState(
     annualSatisfactionCount: 1,
     companySatisfaction: INITIAL_COMPANY_SATISFACTION,
     annualSatisfactionAvg: INITIAL_COMPANY_SATISFACTION,
+    satisfactionHistory: [],
     annualStatsYear: startDate.year,
     currentMonthLedger: createEmptyCurrentMonthLedger(INITIAL_COMPANY_SATISFACTION),
     reputationLevel: 1,

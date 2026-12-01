@@ -9,6 +9,7 @@ import type {
   OwnedScooter,
   OwnedVan,
   ReputationLevel,
+  SatisfactionHistoryEntry,
   VehicleRepairTask,
   WarehouseLoadedBatch,
   WarehouseTier,
@@ -20,12 +21,18 @@ import {
   MINUTES_PER_DAY,
 } from './gameClock';
 import {
+  DAILY_OFFERS_MAX,
   DEFAULT_LEGACY_SCOOTER_MODEL_ID,
   DEFAULT_LEGACY_VAN_MODEL_ID,
   DEFAULT_VEHICLE_DURABILITY,
   INITIAL_COMPANY_SATISFACTION,
   MAX_MONTHLY_SETTLEMENTS_HISTORY,
   MAX_TWO_WHEELERS,
+  SATISFACTION_HISTORY_RETENTION_DAYS,
+  SPECIAL_OFFER_INITIAL_MAX_DAY,
+  SPECIAL_OFFER_INITIAL_MIN_DAY,
+  WAREHOUSE_TIERS,
+  calculateReputationLevel,
   clampFuelLiters,
   clampFuelPrice,
   clampVehicleDurability,
@@ -33,6 +40,7 @@ import {
   createEmptyCurrentMonthLedger,
   createOwnedScooter,
   createOwnedVan,
+  getRolling30DaySatisfaction,
   getScooterModelSpec,
   getSeasonalTargetFuelPrice,
   getVanModelSpec,
@@ -66,10 +74,12 @@ export interface SavedGameState {
   cash: number;
   /** Total completed orders across the career */
   completedOrdersCount: number;
-  /** Annual average client satisfaction % (synced with companySatisfaction) */
+  /** Annual average client satisfaction % (synced with rolling 30-day satisfaction) */
   annualSatisfactionAvg: number;
-  /** Smooth continuous company satisfaction % (0–100, optional in legacy saves -> fallback 80) */
+  /** Rolling 30-day client satisfaction % (0–100, optional in legacy saves -> fallback 80) */
   companySatisfaction?: number;
+  /** Rolling satisfaction rating samples from the last 35 gameplay days (optional in legacy saves) */
+  satisfactionHistory?: SatisfactionHistoryEntry[];
   /** Live financial ledger for the current calendar month (optional in legacy saves) */
   currentMonthLedger?: CurrentMonthLedger;
   /** Current company reputation level (1–4) */
@@ -118,6 +128,10 @@ export interface SavedGameState {
   quickBoxLicenseOwned?: boolean;
   /** Owned QuickBox parcel lockers (optional in legacy saves -> []) */
   quickBoxes?: OwnedQuickBox[];
+  /** 1-based gameplay day when the next rare special order can appear (optional in legacy saves) */
+  nextSpecialOfferGameDay?: number;
+  /** Rolling memory of daily regular offer counts rolled from Day 15+ (optional in legacy saves) */
+  recentDailyOfferCounts?: number[];
   /** Full underlying economy state snapshot for exact lossless restoration */
   economyState?: OrderEconomyState;
 }
@@ -159,12 +173,6 @@ function deepCloneJson<T>(value: T): T {
 }
 
 function clampWarehouseTier(value: unknown): WarehouseTier {
-  const num = Number(value);
-  if (num === 2 || num === 3 || num === 4) return num;
-  return 1;
-}
-
-function clampReputationLevel(value: unknown): ReputationLevel {
   const num = Number(value);
   if (num === 2 || num === 3 || num === 4) return num;
   return 1;
@@ -556,6 +564,67 @@ function mergeCargoIntoInventory(
   };
 }
 
+function normalizeSatisfactionHistory(
+  rawHistory: unknown,
+  archivedOrders: unknown,
+  fallbackSatisfaction: number,
+  currentGameDay: number,
+  completedOrdersCount: number
+): SatisfactionHistoryEntry[] {
+  const safeDay = Math.max(1, Math.floor(currentGameDay));
+  if (Array.isArray(rawHistory)) {
+    const cleaned: SatisfactionHistoryEntry[] = [];
+    for (let i = 0; i < rawHistory.length; i++) {
+      const entry = rawHistory[i];
+      if (
+        isPlainObject(entry) &&
+        typeof entry.gameDay === 'number' &&
+        Number.isFinite(entry.gameDay) &&
+        typeof entry.score === 'number' &&
+        Number.isFinite(entry.score) &&
+        safeDay - entry.gameDay <= SATISFACTION_HISTORY_RETENTION_DAYS
+      ) {
+        cleaned.push({
+          gameDay: Math.max(1, Math.floor(entry.gameDay)),
+          score: Math.round(Math.max(0, Math.min(100, entry.score)) * 10) / 10,
+        });
+      }
+    }
+    return cleaned;
+  }
+
+  // Legacy save migration: reconstruct from archivedOrders with concludedAtGameDay
+  const reconstructed: SatisfactionHistoryEntry[] = [];
+  if (Array.isArray(archivedOrders)) {
+    for (let i = 0; i < archivedOrders.length; i++) {
+      const ord = archivedOrders[i];
+      if (
+        isPlainObject(ord) &&
+        typeof ord.concludedAtGameDay === 'number' &&
+        Number.isFinite(ord.concludedAtGameDay) &&
+        typeof ord.satisfaction === 'number' &&
+        Number.isFinite(ord.satisfaction) &&
+        safeDay - ord.concludedAtGameDay <= SATISFACTION_HISTORY_RETENTION_DAYS
+      ) {
+        reconstructed.push({
+          gameDay: Math.max(1, Math.floor(ord.concludedAtGameDay)),
+          score: Math.round(Math.max(0, Math.min(100, ord.satisfaction)) * 10) / 10,
+        });
+      }
+    }
+  }
+  if (reconstructed.length > 0) {
+    return reconstructed;
+  }
+
+  // Fallback for legacy saves without dated archive entries: preserve saved companySatisfaction
+  const safeSat = Math.round(Math.max(0, Math.min(100, fallbackSatisfaction)) * 10) / 10;
+  if (completedOrdersCount > 0 || safeSat !== INITIAL_COMPANY_SATISFACTION) {
+    return [{ gameDay: safeDay, score: safeSat }];
+  }
+  return [];
+}
+
 /**
  * Normalizes a saved game state for safe restoration directly at Base:
  * - Clears all temporary `assignedCourierId` task claims from `weeklyPlan`
@@ -593,7 +662,30 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         : rawLegacySat > 0
           ? rawLegacySat
           : INITIAL_COMPANY_SATISFACTION;
-  const safeSatisfaction = Math.round(rawCompanySat * 10) / 10;
+  const rawSatisfactionHistorySource = Array.isArray(cloned.satisfactionHistory)
+    ? cloned.satisfactionHistory
+    : isPlainObject(cloned.economyState) && Array.isArray(cloned.economyState.satisfactionHistory)
+      ? cloned.economyState.satisfactionHistory
+      : undefined;
+  const rawArchivedOrders =
+    isPlainObject(cloned.economyState) && Array.isArray(cloned.economyState.archivedOrders)
+      ? cloned.economyState.archivedOrders
+      : undefined;
+  const safeSatisfactionHistory = normalizeSatisfactionHistory(
+    rawSatisfactionHistorySource,
+    rawArchivedOrders,
+    rawCompanySat,
+    safeGameDay,
+    safeCompleted
+  );
+  const safeSatisfaction = getRolling30DaySatisfaction(
+    {
+      satisfactionHistory: safeSatisfactionHistory,
+      companySatisfaction: rawCompanySat,
+      lastProcessedMinutes: safeMinutes,
+    },
+    safeGameDay
+  );
   const rawLedgerSource = isPlainObject(cloned.currentMonthLedger)
     ? cloned.currentMonthLedger
     : isPlainObject(cloned.economyState) && isPlainObject(cloned.economyState.currentMonthLedger)
@@ -619,8 +711,10 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         ),
       }
     : createEmptyCurrentMonthLedger(safeSatisfaction);
-  const safeReputation = clampReputationLevel(cloned.reputationLevel);
+  const safeReputation = calculateReputationLevel(safeCompleted, safeSatisfaction);
   const safeWarehouseLevel = clampWarehouseTier(cloned.warehouseLevel);
+  const safeWarehouseCapacity =
+    WAREHOUSE_TIERS[safeWarehouseLevel - 1]?.capacity ?? WAREHOUSE_TIERS[0].capacity;
   const safeParkingSpots = Math.max(0, Math.min(8, Math.floor(Number(cloned.parkingSpots) || 0)));
   const rawScootersSource =
     Array.isArray(cloned.scooters) && cloned.scooters.length > 0
@@ -791,6 +885,38 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     });
   }
 
+  const specialInitSpan = Math.max(
+    1,
+    SPECIAL_OFFER_INITIAL_MAX_DAY - SPECIAL_OFFER_INITIAL_MIN_DAY + 1
+  );
+  const fallbackNextSpecialDay =
+    safeGameDay < SPECIAL_OFFER_INITIAL_MIN_DAY
+      ? SPECIAL_OFFER_INITIAL_MIN_DAY +
+        ((safeGameDay * 7 + safeCompleted * 3) % specialInitSpan)
+      : safeGameDay + 7 + ((safeGameDay * 5 + safeCompleted * 3) % 15);
+  const rawNextSpecialOfferGameDay =
+    typeof cloned.nextSpecialOfferGameDay === 'number' &&
+    Number.isFinite(cloned.nextSpecialOfferGameDay) &&
+    cloned.nextSpecialOfferGameDay >= 1
+      ? Math.floor(cloned.nextSpecialOfferGameDay)
+      : isPlainObject(cloned.economyState) &&
+          typeof cloned.economyState.nextSpecialOfferGameDay === 'number' &&
+          Number.isFinite(cloned.economyState.nextSpecialOfferGameDay) &&
+          cloned.economyState.nextSpecialOfferGameDay >= 1
+        ? Math.floor(cloned.economyState.nextSpecialOfferGameDay)
+        : fallbackNextSpecialDay;
+
+  const rawRecentDailyOfferCounts = Array.isArray(cloned.recentDailyOfferCounts)
+    ? cloned.recentDailyOfferCounts
+    : isPlainObject(cloned.economyState) &&
+        Array.isArray(cloned.economyState.recentDailyOfferCounts)
+      ? cloned.economyState.recentDailyOfferCounts
+      : [];
+  const safeRecentDailyOfferCounts: number[] = rawRecentDailyOfferCounts
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    .map((v) => Math.max(0, Math.min(DAILY_OFFERS_MAX, Math.floor(v))))
+    .slice(-4);
+
   let normalizedEconomyState: OrderEconomyState | undefined = cloned.economyState;
   if (normalizedEconomyState && isPlainObject(normalizedEconomyState)) {
     const cleanCompanyCouriers: CompanyCourier[] =
@@ -804,6 +930,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       completedOrdersCount: safeCompleted,
       companySatisfaction: safeSatisfaction,
       annualSatisfactionAvg: safeSatisfaction,
+      satisfactionHistory: safeSatisfactionHistory.map((e) => ({ ...e })),
       currentMonthLedger: { ...safeCurrentMonthLedger },
       monthlySettlements: Array.isArray(normalizedEconomyState.monthlySettlements)
         ? normalizedEconomyState.monthlySettlements.slice(0, MAX_MONTHLY_SETTLEMENTS_HISTORY)
@@ -811,6 +938,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       reputationLevel: safeReputation,
       warehouseLevel: safeWarehouseLevel,
       warehouseTier: safeWarehouseLevel,
+      warehouseCapacity: safeWarehouseCapacity,
       parkingSpots: safeParkingSpots,
       bikesCount: safeBikesCount,
       bicyclesCount: safeBikesCount,
@@ -833,6 +961,8 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
       weeklyPriorityOrder: normalizeWeeklyPriorityOrderMap(
         normalizedEconomyState.weeklyPriorityOrder
       ),
+      nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
+      recentDailyOfferCounts: [...safeRecentDailyOfferCounts],
       currentFuelPricePerLiter: safeCurrentFuelPrice,
       previousFuelPricePerLiter: safePreviousFuelPrice,
       nextFuelPriceChangeGameDay: rawNextFuelChangeDay,
@@ -849,6 +979,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     completedOrdersCount: safeCompleted,
     annualSatisfactionAvg: safeSatisfaction,
     companySatisfaction: safeSatisfaction,
+    satisfactionHistory: safeSatisfactionHistory,
     currentMonthLedger: safeCurrentMonthLedger,
     reputationLevel: safeReputation,
     warehouseLevel: safeWarehouseLevel,
@@ -862,6 +993,8 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     nextFuelPriceChangeGameDay: rawNextFuelChangeDay,
     quickBoxLicenseOwned: safeQuickBoxLicenseOwned,
     quickBoxes: safeQuickBoxes,
+    nextSpecialOfferGameDay: rawNextSpecialOfferGameDay,
+    recentDailyOfferCounts: safeRecentDailyOfferCounts,
     vans: safeVans,
     vansCount: safeVansCount,
     activeVehicle: safeActiveVehicle,
@@ -1010,16 +1143,36 @@ export function createSavedGameState(
       ? Math.floor(economyState.nextFuelPriceChangeGameDay)
       : gameDay + 4;
 
-  const savedCompanySatisfaction =
-    typeof economyState.companySatisfaction === 'number' &&
-    Number.isFinite(economyState.companySatisfaction)
-      ? Math.max(0, Math.min(100, economyState.companySatisfaction))
-      : economyState.annualSatisfactionAvg > 0
-        ? economyState.annualSatisfactionAvg
-        : INITIAL_COMPANY_SATISFACTION;
+  const savedSatisfactionHistory: SatisfactionHistoryEntry[] = normalizeSatisfactionHistory(
+    economyState.satisfactionHistory,
+    economyState.archivedOrders,
+    economyState.companySatisfaction ?? economyState.annualSatisfactionAvg ?? INITIAL_COMPANY_SATISFACTION,
+    gameDay,
+    economyState.completedOrdersCount
+  );
+  const savedCompanySatisfaction = getRolling30DaySatisfaction(
+    {
+      satisfactionHistory: savedSatisfactionHistory,
+      companySatisfaction: economyState.companySatisfaction,
+      lastProcessedMinutes: safeMinutes,
+    },
+    gameDay
+  );
   const savedLedger: CurrentMonthLedger = economyState.currentMonthLedger
     ? { ...economyState.currentMonthLedger }
     : createEmptyCurrentMonthLedger(savedCompanySatisfaction);
+  const savedNextSpecialOfferGameDay =
+    typeof economyState.nextSpecialOfferGameDay === 'number' &&
+    Number.isFinite(economyState.nextSpecialOfferGameDay) &&
+    economyState.nextSpecialOfferGameDay >= 1
+      ? Math.floor(economyState.nextSpecialOfferGameDay)
+      : Math.max(SPECIAL_OFFER_INITIAL_MIN_DAY, gameDay + 14);
+  const savedRecentDailyOfferCounts: number[] = Array.isArray(economyState.recentDailyOfferCounts)
+    ? economyState.recentDailyOfferCounts
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+        .map((v) => Math.max(0, Math.min(DAILY_OFFERS_MAX, Math.floor(v))))
+        .slice(-4)
+    : [];
 
   return {
     gameMinutes: safeMinutes,
@@ -1028,6 +1181,7 @@ export function createSavedGameState(
     completedOrdersCount: economyState.completedOrdersCount,
     annualSatisfactionAvg: savedCompanySatisfaction,
     companySatisfaction: savedCompanySatisfaction,
+    satisfactionHistory: savedSatisfactionHistory.map((e) => ({ ...e })),
     currentMonthLedger: savedLedger,
     reputationLevel: economyState.reputationLevel,
     warehouseLevel: economyState.warehouseLevel ?? economyState.warehouseTier,
@@ -1058,8 +1212,13 @@ export function createSavedGameState(
     quickBoxes: Array.isArray(economyState.quickBoxes)
       ? economyState.quickBoxes.map((qb) => ({ ...qb }))
       : [],
+    nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
+    recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
     economyState: deepCloneJson({
       ...economyState,
+      companySatisfaction: savedCompanySatisfaction,
+      annualSatisfactionAvg: savedCompanySatisfaction,
+      satisfactionHistory: savedSatisfactionHistory.map((e) => ({ ...e })),
       bikesCount: safeBikesCount,
       bicyclesCount: safeBikesCount,
       bikeDurabilities: savedBikeDurabilities,
@@ -1076,6 +1235,8 @@ export function createSavedGameState(
       quickBoxes: Array.isArray(economyState.quickBoxes)
         ? economyState.quickBoxes.map((qb) => ({ ...qb }))
         : [],
+      nextSpecialOfferGameDay: savedNextSpecialOfferGameDay,
+      recentDailyOfferCounts: [...savedRecentDailyOfferCounts],
     }),
   };
 }

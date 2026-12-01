@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpDown,
   Boxes,
   CalendarDays,
@@ -7,6 +8,7 @@ import {
   ChevronDown,
   ClipboardList,
   Files,
+  Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
@@ -31,6 +33,7 @@ import {
   getGameClockDisplay,
 } from '../utils/gameClock';
 import {
+  WAREHOUSE_TIERS,
   calculateMonthlyCompanyCosts,
   countUnreadOffers,
   formatCurrencyUsd,
@@ -40,7 +43,7 @@ import {
 } from '../utils/orderEconomy';
 import type { SupportedLanguage } from '../utils/settingsSystem';
 
-type OrdersTabId = 'offers' | 'active' | 'schedule';
+type OrdersTabId = 'offers' | 'special' | 'active' | 'schedule';
 
 interface OrdersModalProps {
   isOpen: boolean;
@@ -182,6 +185,44 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
   const [selectedScheduleGameDay, setSelectedScheduleGameDay] = useState<number | null>(null);
 
   const unreadOffersCount = useMemo(() => countUnreadOffers(economyState), [economyState]);
+  const [locallySeenOfferKeys, setLocallySeenOfferKeys] = useState<Record<string, true>>({});
+
+  const regularOffers = useMemo(
+    () =>
+      economyState.pendingOffers.filter(
+        (offer) => !(offer.kind === 'short_term' && Boolean(offer.isSpecial))
+      ),
+    [economyState.pendingOffers]
+  );
+  const specialOffers = useMemo(
+    () =>
+      economyState.pendingOffers.filter(
+        (offer) => offer.kind === 'short_term' && Boolean(offer.isSpecial)
+      ),
+    [economyState.pendingOffers]
+  );
+
+  const getOfferSeenKey = (offer: OrderOffer) =>
+    `${offer.id}:${offer.orderNumber}:${offer.createdAtGameDay}`;
+
+  const unreadRegularCount = useMemo(
+    () =>
+      regularOffers.reduce(
+        (sum, offer) =>
+          sum + (!offer.isSeen && !locallySeenOfferKeys[getOfferSeenKey(offer)] ? 1 : 0),
+        0
+      ),
+    [regularOffers, locallySeenOfferKeys]
+  );
+  const unreadSpecialCount = useMemo(
+    () =>
+      specialOffers.reduce(
+        (sum, offer) =>
+          sum + (!offer.isSeen && !locallySeenOfferKeys[getOfferSeenKey(offer)] ? 1 : 0),
+        0
+      ),
+    [specialOffers, locallySeenOfferKeys]
+  );
 
   // Default Weekly Plan selector to today whenever the modal opens
   useEffect(() => {
@@ -215,12 +256,58 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
     return () => window.removeEventListener('pointerdown', handlePointerDown);
   }, [sortMenuOpen]);
 
-  // Mark all currently listed pending offers as seen immediately when the "New Offers" tab is open
+  // Clear local per-tab seen cache once all economy offers are marked seen
   useEffect(() => {
-    if (isOpen && activeTab === 'offers' && unreadOffersCount > 0) {
-      onMarkOffersSeen();
+    if (unreadOffersCount === 0 && Object.keys(locallySeenOfferKeys).length > 0) {
+      setLocallySeenOfferKeys({});
     }
-  }, [isOpen, activeTab, unreadOffersCount, onMarkOffersSeen]);
+  }, [unreadOffersCount, locallySeenOfferKeys]);
+
+  // Mark offers on the currently viewed tab ("New Offers" or "Special") as seen;
+  // propagate to economy state once both tabs' unread offers have been viewed.
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeTab !== 'offers' && activeTab !== 'special') return;
+
+    const visibleOffers = activeTab === 'offers' ? regularOffers : specialOffers;
+    const newlyViewedKeys: string[] = [];
+    for (const offer of visibleOffers) {
+      const key = getOfferSeenKey(offer);
+      if (!offer.isSeen && !locallySeenOfferKeys[key]) {
+        newlyViewedKeys.push(key);
+      }
+    }
+
+    const nextSeenMap: Record<string, true> =
+      newlyViewedKeys.length > 0
+        ? {
+            ...locallySeenOfferKeys,
+            ...Object.fromEntries(newlyViewedKeys.map((k) => [k, true as const])),
+          }
+        : locallySeenOfferKeys;
+
+    if (newlyViewedKeys.length > 0) {
+      setLocallySeenOfferKeys(nextSeenMap);
+    }
+
+    if (unreadOffersCount > 0) {
+      const anyRemainingUnread = economyState.pendingOffers.some(
+        (offer) => !offer.isSeen && !nextSeenMap[getOfferSeenKey(offer)]
+      );
+      if (!anyRemainingUnread) {
+        onMarkOffersSeen();
+      }
+    }
+  }, [
+    isOpen,
+    activeTab,
+    regularOffers,
+    specialOffers,
+    economyState.pendingOffers,
+    locallySeenOfferKeys,
+    unreadOffersCount,
+    onMarkOffersSeen,
+  ]);
 
   // Close sort menu first, or modal on Escape key
   useEffect(() => {
@@ -349,14 +436,49 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                 className={`font-mono-nums ${activeTab === 'offers' ? 'text-slate-900' : 'text-slate-400'
                   }`}
               >
-                ({economyState.pendingOffers.length})
+                ({regularOffers.length})
               </span>
-              {activeTab !== 'offers' && unreadOffersCount > 0 && (
+              {activeTab !== 'offers' && unreadRegularCount > 0 && (
                 <span
-                  aria-label={t(language, 'orders.unreadCountAria', { count: unreadOffersCount })}
+                  aria-label={t(language, 'orders.unreadCountAria', { count: unreadRegularCount })}
                   className="ml-0.5 min-w-[14px] h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[20px] [@media(min-width:1024px)_and_(min-height:541px)]:h-5 px-1 rounded-full bg-rose-600 text-white text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums inline-flex items-center justify-center"
                 >
-                  {unreadOffersCount}
+                  {unreadRegularCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              id="tab-special"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'special'}
+              aria-controls="panel-special"
+              onClick={() => setActiveTab('special')}
+              className={`relative px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${activeTab === 'special'
+                ? 'bg-violet-500 text-white shadow-sm'
+                : specialOffers.length > 0
+                  ? 'bg-violet-950/70 text-violet-100 hover:bg-violet-900/70 border border-violet-500/60'
+                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+                }`}
+            >
+              <Sparkles
+                className={`w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${activeTab === 'special' ? 'text-white' : 'text-violet-300'}`}
+                aria-hidden="true"
+              />
+              <span>{t(language, 'orders.tabSpecial')}</span>
+              <span
+                className={`font-mono-nums ${activeTab === 'special' ? 'text-violet-100' : specialOffers.length > 0 ? 'text-violet-300' : 'text-slate-400'
+                  }`}
+              >
+                ({specialOffers.length})
+              </span>
+              {activeTab !== 'special' && unreadSpecialCount > 0 && (
+                <span
+                  aria-label={t(language, 'orders.unreadCountAria', { count: unreadSpecialCount })}
+                  className="ml-0.5 inline-flex items-center gap-1"
+                >
+                  <span className="w-2 h-2 [@media(min-width:1024px)_and_(min-height:541px)]:w-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-2.5 rounded-full bg-rose-500 ring-2 ring-rose-500/35 shrink-0" />
                 </span>
               )}
             </button>
@@ -407,10 +529,10 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
         >
-          {/* TAB 1: NEW OFFERS */}
+          {/* TAB 1: NEW OFFERS (STANDARD) */}
           {activeTab === 'offers' && (
             <div id="panel-offers" role="tabpanel" aria-labelledby="tab-offers">
-              {economyState.pendingOffers.length === 0 ? (
+              {regularOffers.length === 0 ? (
                 <div className="py-6 [@media(min-width:1024px)_and_(min-height:541px)]:py-10 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-center border border-slate-800 rounded-lg bg-slate-900/60">
                   <p className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-semibold text-slate-200">
                     {t(language, 'orders.offersEmptyTitle')}
@@ -421,12 +543,43 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
-                  {economyState.pendingOffers.map((offer) => (
+                  {regularOffers.map((offer) => (
                     <OfferCard
                       key={offer.id}
                       offer={offer}
                       language={language}
                       gameMinutes={gameMinutes}
+                      warehouseCapacity={economyState.warehouseCapacity}
+                      onAccept={onAcceptOffer}
+                      onReject={onRejectOffer}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: SPECIAL OFFERS */}
+          {activeTab === 'special' && (
+            <div id="panel-special" role="tabpanel" aria-labelledby="tab-special">
+              {specialOffers.length === 0 ? (
+                <div className="py-6 [@media(min-width:1024px)_and_(min-height:541px)]:py-10 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-center border border-violet-900/50 rounded-lg bg-slate-900/60">
+                  <p className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-semibold text-slate-200">
+                    {t(language, 'orders.specialEmptyTitle')}
+                  </p>
+                  <p className="mt-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-slate-400">
+                    {t(language, 'orders.specialEmptyDesc')}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  {specialOffers.map((offer) => (
+                    <OfferCard
+                      key={offer.id}
+                      offer={offer}
+                      language={language}
+                      gameMinutes={gameMinutes}
+                      warehouseCapacity={economyState.warehouseCapacity}
                       onAccept={onAcceptOffer}
                       onReject={onRejectOffer}
                     />
@@ -938,13 +1091,14 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
 };
 
 // ============================================================================
-// Offer Card (Tab 1: New Offers)
+// Offer Card (Tab 1: New Offers & Tab 2: Special)
 // ============================================================================
 
 interface OfferCardProps {
   offer: OrderOffer;
   language: SupportedLanguage;
   gameMinutes: number;
+  warehouseCapacity: number;
   onAccept: (offerId: string) => void;
   onReject: (offerId: string) => void;
 }
@@ -953,10 +1107,21 @@ const OfferCard: React.FC<OfferCardProps> = ({
   offer,
   language,
   gameMinutes,
+  warehouseCapacity,
   onAccept,
   onReject,
 }) => {
   const isLongTerm = offer.kind === 'long_term';
+  const isSpecial = offer.kind === 'short_term' && Boolean(offer.isSpecial);
+  const warehouseTooSmall =
+    isSpecial && offer.kind === 'short_term' && offer.totalPackages > warehouseCapacity;
+  const requiredMinWarehouseTier =
+    isSpecial && offer.kind === 'short_term'
+      ? WAREHOUSE_TIERS.find((tier) => tier.capacity >= offer.totalPackages)?.tier ??
+        offer.requiredWarehouseTier ??
+        4
+      : null;
+
   const durationLabel = formatDurationLabel(offer, language);
   const rawRemaining = formatTimeRemaining(offer.expiresAtMinutes, gameMinutes, language);
   const expiresLabel =
@@ -973,12 +1138,32 @@ const OfferCard: React.FC<OfferCardProps> = ({
       : `${durationLabel} • ${formatLocalizedPackages(offer.totalPackages, language)} • ${formatCurrencyUsd(offer.ratePerPackage)}${t(language, 'orders.perPkgShort')}`;
 
   return (
-    <article className="flex flex-col justify-between rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+    <article
+      className={`flex flex-col justify-between rounded-lg p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
+        isSpecial
+          ? 'bg-[#1b1f34] border border-violet-500/65 shadow-sm shadow-violet-950/30'
+          : 'bg-[#182030] border border-slate-700/85'
+      }`}
+    >
       {/* 1. Order type + expiry */}
       <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
         <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-          <span className={`font-medium truncate ${isLongTerm ? 'text-sky-300' : 'text-amber-300'}`}>
-            {isLongTerm ? t(language, 'orders.kindLongTerm') : t(language, 'orders.kindShortTerm')}
+          {isSpecial && (
+            <Sparkles
+              className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 text-violet-300 shrink-0"
+              aria-hidden="true"
+            />
+          )}
+          <span
+            className={`font-medium truncate ${
+              isSpecial ? 'text-violet-300 font-semibold' : isLongTerm ? 'text-sky-300' : 'text-amber-300'
+            }`}
+          >
+            {isSpecial
+              ? t(language, 'orders.kindSpecial')
+              : isLongTerm
+                ? t(language, 'orders.kindLongTerm')
+                : t(language, 'orders.kindShortTerm')}
           </span>
           {offer.kind === 'long_term' && offer.pickupDaysPerWeek === 2 && (
             <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-sky-500/15 border border-sky-400/45 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-sky-200 font-mono-nums whitespace-nowrap shrink-0">
@@ -999,7 +1184,9 @@ const OfferCard: React.FC<OfferCardProps> = ({
         <h3
           className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold text-slate-100 truncate leading-snug"
         >
-          <span className="font-mono-nums text-amber-300">#{offer.orderNumber}</span>
+          <span className={`font-mono-nums ${isSpecial ? 'text-violet-300' : 'text-amber-300'}`}>
+            #{offer.orderNumber}
+          </span>
           <span className="text-slate-500 mx-1" aria-hidden="true">•</span>
           <span>{translatedClient}</span>
         </h3>
@@ -1010,8 +1197,8 @@ const OfferCard: React.FC<OfferCardProps> = ({
         </p>
       </div>
 
-      {/* 3. Single combined parameters strip */}
-      <div className="min-w-0 pt-0.5">
+      {/* 3. Parameters strip (+ Special warehouse & duration details) */}
+      <div className="min-w-0 pt-0.5 space-y-0.5">
         <p
           className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-300 font-mono-nums truncate"
         >
@@ -1019,52 +1206,99 @@ const OfferCard: React.FC<OfferCardProps> = ({
         </p>
         {offer.kind === 'long_term' && (
           <p
-            className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-sky-300/90 font-mono-nums truncate leading-tight mt-0.5"
+            className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-sky-300/90 font-mono-nums truncate leading-tight"
           >
             {t(language, 'orders.deliveryWindow3Days')}
           </p>
         )}
+        {isSpecial && offer.kind === 'short_term' && requiredMinWarehouseTier !== null && (
+          <>
+            <p
+              className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums leading-tight ${
+                warehouseTooSmall ? 'text-amber-300 font-semibold' : 'text-violet-200/90'
+              }`}
+            >
+              {t(language, 'orders.specialReqWarehouse', {
+                tier: requiredMinWarehouseTier,
+                minCapacity: offer.totalPackages,
+              })}
+            </p>
+            <p className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 font-mono-nums leading-tight">
+              {t(language, 'orders.specialDeadlineLabel', { days: offer.durationDays })}
+              {' • '}
+              {t(language, 'orders.specialVisibilityLabel')}
+            </p>
+          </>
+        )}
       </div>
 
-      {/* 4. Bottom action bar */}
-      <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 mt-0.5 border-t border-slate-800">
-        <div className="min-w-0 leading-none">
-          <span className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-emerald-400 font-mono-nums">
-            {formatCurrencyUsd(
-              offer.kind === 'long_term' ? offer.totalContractValue : offer.totalExpectedPayout
-            )}
-          </span>
-          {offer.kind === 'long_term' && (
-            <span className="ml-1 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 font-mono-nums whitespace-nowrap">
-              ({formatCurrencyUsd(offer.estimatedMonthlyPayout, false)}
-              {t(language, 'orders.perMonthShort')})
+      {/* 4. Bottom action bar (+ optional too-small warehouse warning) */}
+      <div className="space-y-1.5 pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 mt-0.5 border-t border-slate-800">
+        <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+          <div className="min-w-0 leading-none">
+            <span className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-emerald-400 font-mono-nums">
+              {formatCurrencyUsd(
+                offer.kind === 'long_term' ? offer.totalContractValue : offer.totalExpectedPayout
+              )}
             </span>
-          )}
+            {offer.kind === 'long_term' && (
+              <span className="ml-1 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 font-mono-nums whitespace-nowrap">
+                ({formatCurrencyUsd(offer.estimatedMonthlyPayout, false)}
+                {t(language, 'orders.perMonthShort')})
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={warehouseTooSmall}
+              onClick={() => {
+                if (!warehouseTooSmall) {
+                  onAccept(offer.id);
+                }
+              }}
+              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                warehouseTooSmall
+                  ? 'bg-slate-700/80 text-slate-400 border border-slate-600/75 cursor-not-allowed opacity-75 focus-visible:outline-slate-400'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer focus-visible:outline-emerald-300'
+              }`}
+            >
+              {t(language, 'orders.accept')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onReject(offer.id)}
+              className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400"
+            >
+              {t(language, 'orders.reject')}
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onAccept(offer.id)}
-            className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-300"
+        {warehouseTooSmall && offer.kind === 'short_term' && (
+          <div
+            role="alert"
+            className="flex items-start gap-1.5 rounded-md bg-amber-500/12 border border-amber-400/50 px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-amber-200 leading-snug"
           >
-            {t(language, 'orders.accept')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onReject(offer.id)}
-            className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400"
-          >
-            {t(language, 'orders.reject')}
-          </button>
-        </div>
+            <AlertTriangle
+              className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <span>
+              {t(language, 'orders.specialWarehouseTooSmall', {
+                minCapacity: offer.totalPackages,
+              })}
+            </span>
+          </div>
+        )}
       </div>
     </article>
   );
 };
 
 // ============================================================================
-// Active Order Card (Tab 2: Active)
+// Active Order Card (Tab 3: Active)
 // ============================================================================
 
 interface ActiveOrderCardProps {
@@ -1084,6 +1318,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
 }) => {
   const [confirmingResign, setConfirmingResign] = useState<boolean>(false);
   const isLongTerm = order.kind === 'long_term';
+  const isSpecial = order.kind === 'short_term' && Boolean(order.isSpecial);
   const resignPenalty = roundCurrency(
     (order.kind === 'short_term' ? order.totalExpectedPayout : order.totalContractValue) * 0.5
   );
@@ -1115,12 +1350,32 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
   });
 
   return (
-    <article className="flex flex-col justify-between rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+    <article
+      className={`flex flex-col justify-between rounded-lg p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
+        isSpecial
+          ? 'bg-[#1b1f34] border border-violet-500/60'
+          : 'bg-[#182030] border border-slate-700/85'
+      }`}
+    >
       {/* 1. Order type + remaining time */}
       <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
         <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-          <span className={`font-medium truncate ${isLongTerm ? 'text-sky-300' : 'text-amber-300'}`}>
-            {isLongTerm ? t(language, 'orders.kindLongTerm') : t(language, 'orders.kindShortTerm')}
+          {isSpecial && (
+            <Sparkles
+              className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 text-violet-300 shrink-0"
+              aria-hidden="true"
+            />
+          )}
+          <span
+            className={`font-medium truncate ${
+              isSpecial ? 'text-violet-300 font-semibold' : isLongTerm ? 'text-sky-300' : 'text-amber-300'
+            }`}
+          >
+            {isSpecial
+              ? t(language, 'orders.kindSpecial')
+              : isLongTerm
+                ? t(language, 'orders.kindLongTerm')
+                : t(language, 'orders.kindShortTerm')}
           </span>
           {order.kind === 'long_term' && order.pickupDaysPerWeek === 2 && (
             <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-sky-500/15 border border-sky-400/45 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-sky-200 font-mono-nums whitespace-nowrap shrink-0">

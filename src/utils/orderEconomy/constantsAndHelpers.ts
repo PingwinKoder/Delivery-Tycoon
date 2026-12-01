@@ -6,6 +6,7 @@ import type {
   OwnedVan,
   ReputationLevel,
   ReputationTierConfig,
+  SatisfactionHistoryEntry,
   ScooterModelId,
   ScooterModelSpec,
   VanCondition,
@@ -147,6 +148,10 @@ export const SCOOTER_CARGO_REPAIR_GAME_MINUTES = 45;
 export const VAN_REPAIR_GAME_MINUTES = 60;
 /** Initial continuous company satisfaction percentage (0–100) */
 export const INITIAL_COMPANY_SATISFACTION = 80;
+/** Rolling client satisfaction window in gameplay days (last 30 days) */
+export const ROLLING_SATISFACTION_WINDOW_DAYS = 30;
+/** Maximum age (in gameplay days) of satisfaction history entries kept before pruning */
+export const SATISFACTION_HISTORY_RETENTION_DAYS = 35;
 /** Maximum number of closed monthly settlement records retained in history */
 export const MAX_MONTHLY_SETTLEMENTS_HISTORY = 12;
 
@@ -165,6 +170,86 @@ export function createEmptyCurrentMonthLedger(
     satisfactionSamplesSum: safeSat,
     satisfactionSamplesCount: 1,
   };
+}
+
+/**
+ * Appends a new satisfaction rating sample `{ gameDay, score }` to `satisfactionHistory`
+ * and prunes any entries older than `SATISFACTION_HISTORY_RETENTION_DAYS` (35 days).
+ */
+export function recordRollingSatisfactionSample(
+  history: readonly SatisfactionHistoryEntry[] | undefined,
+  gameDay: number,
+  score: number
+): SatisfactionHistoryEntry[] {
+  const safeDay = Math.max(1, Math.floor(Number.isFinite(gameDay) ? gameDay : 1));
+  const safeScore = Math.round(
+    Math.max(0, Math.min(100, Number.isFinite(score) ? score : INITIAL_COMPANY_SATISFACTION)) * 10
+  ) / 10;
+
+  const retained: SatisfactionHistoryEntry[] = [];
+  if (Array.isArray(history)) {
+    for (let i = 0; i < history.length; i++) {
+      const entry = history[i];
+      if (
+        entry &&
+        typeof entry.gameDay === 'number' &&
+        Number.isFinite(entry.gameDay) &&
+        typeof entry.score === 'number' &&
+        Number.isFinite(entry.score) &&
+        safeDay - entry.gameDay <= SATISFACTION_HISTORY_RETENTION_DAYS
+      ) {
+        retained.push({
+          gameDay: Math.max(1, Math.floor(entry.gameDay)),
+          score: Math.round(Math.max(0, Math.min(100, entry.score)) * 10) / 10,
+        });
+      }
+    }
+  }
+
+  retained.push({ gameDay: safeDay, score: safeScore });
+  return retained;
+}
+
+/**
+ * Computes rolling 30-day client satisfaction (0–100, rounded to 0.1%) from all rated orders
+ * and weekly settlements recorded in `state.satisfactionHistory` within the last 30 gameplay days
+ * (`currentGameDay - entry.gameDay < 30`). Falls back to `INITIAL_COMPANY_SATISFACTION` (80%)
+ * when no rated order exists in the last 30 days.
+ */
+export function getRolling30DaySatisfaction(
+  state: Pick<OrderEconomyState, 'satisfactionHistory'> &
+    Partial<Pick<OrderEconomyState, 'companySatisfaction' | 'lastProcessedMinutes'>>,
+  currentGameDay?: number
+): number {
+  const effectiveGameDay =
+    typeof currentGameDay === 'number' && Number.isFinite(currentGameDay) && currentGameDay >= 1
+      ? Math.floor(currentGameDay)
+      : Math.floor(Math.max(0, state.lastProcessedMinutes ?? 0) / MINUTES_PER_DAY) + 1;
+
+  const history = Array.isArray(state.satisfactionHistory) ? state.satisfactionHistory : [];
+  let sum = 0;
+  let count = 0;
+
+  for (let i = 0; i < history.length; i++) {
+    const entry = history[i];
+    if (
+      entry &&
+      typeof entry.gameDay === 'number' &&
+      Number.isFinite(entry.gameDay) &&
+      typeof entry.score === 'number' &&
+      Number.isFinite(entry.score) &&
+      effectiveGameDay - entry.gameDay < ROLLING_SATISFACTION_WINDOW_DAYS
+    ) {
+      sum += Math.max(0, Math.min(100, entry.score));
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    return INITIAL_COMPANY_SATISFACTION;
+  }
+
+  return Math.round((sum / count) * 10) / 10;
 }
 
 /**
@@ -215,27 +300,19 @@ export function getMonthlySatisfactionFromLedger(
 }
 
 /**
- * Returns the company's current monthly client satisfaction (0–100):
- * - Average of samples recorded in the current calendar month (`currentMonthLedger`) if any exist;
- * - Otherwise the last settled month's average satisfaction (`monthlySettlements[0]?.averageSatisfaction`),
- *   or `companySatisfaction` (default 80%) so a brand-new month never drops artificially to 0%.
+ * Backwards-compatible alias returning the company's rolling 30-day client satisfaction (0–100).
+ * Delegates directly to `getRolling30DaySatisfaction` so HUD, Finances, and offer generation
+ * never reset on the 1st of a new calendar month.
  */
 export function getMonthlySatisfaction(
-  state: Pick<OrderEconomyState, 'currentMonthLedger' | 'monthlySettlements' | 'companySatisfaction'>
+  state: Pick<
+    OrderEconomyState,
+    'satisfactionHistory' | 'companySatisfaction' | 'lastProcessedMinutes'
+  > &
+    Partial<Pick<OrderEconomyState, 'currentMonthLedger' | 'monthlySettlements'>>,
+  currentGameDay?: number
 ): number {
-  const ledger = state.currentMonthLedger;
-  if (ledger && ledger.satisfactionSamplesCount > 0) {
-    return Math.round((ledger.satisfactionSamplesSum / ledger.satisfactionSamplesCount) * 10) / 10;
-  }
-  const lastSettledAvg = state.monthlySettlements?.[0]?.averageSatisfaction;
-  if (typeof lastSettledAvg === 'number' && Number.isFinite(lastSettledAvg)) {
-    return Math.round(Math.max(0, Math.min(100, lastSettledAvg)) * 10) / 10;
-  }
-  const liveSat = state.companySatisfaction;
-  if (typeof liveSat === 'number' && Number.isFinite(liveSat)) {
-    return Math.round(Math.max(0, Math.min(100, liveSat)) * 10) / 10;
-  }
-  return INITIAL_COMPANY_SATISFACTION;
+  return getRolling30DaySatisfaction(state, currentGameDay);
 }
 
 /** Number of in-game days (including pickup day) to deliver picked-up packages for long-term contracts (capped at Sunday 23:59) */
@@ -498,21 +575,21 @@ export const WAREHOUSE_TIERS: readonly WarehouseTierConfig[] = [
   {
     tier: 2,
     name: 'Rozbudowany magazyn (Poz. 2)',
-    capacity: 70,
+    capacity: 65,
     upgradeCost: 3000,
     monthlyUpkeepCost: 440,
   },
   {
     tier: 3,
     name: 'Centrum przeładunkowe (Poz. 3)',
-    capacity: 140,
+    capacity: 115,
     upgradeCost: 7000,
     monthlyUpkeepCost: 540,
   },
   {
     tier: 4,
     name: 'Duża baza logistyczna (Poz. 4)',
-    capacity: 250,
+    capacity: 180,
     upgradeCost: 13500,
     monthlyUpkeepCost: 680,
   },
@@ -545,10 +622,28 @@ export const EARLY_OFFERS_BATCH_SIZE = 2;
 export const LATE_OFFERS_INTERVAL_DAYS = 2;
 export const LATE_OFFERS_BATCH_MIN = 2;
 export const LATE_OFFERS_BATCH_MAX = 4;
+/** Hard daily cap on new regular offers generated per day from Day 15 onward */
+export const DAILY_OFFERS_MAX = 3;
 export const MAX_PENDING_OFFERS = 7;
 export const SHORT_TERM_OFFER_EXPIRY_DAYS = 2;
 export const LONG_TERM_OFFER_EXPIRY_DAYS = 3;
 export const OFFER_EXPIRY_DAYS = SHORT_TERM_OFFER_EXPIRY_DAYS;
+/** Rare large special order timing, capacity & pricing constants */
+export const SPECIAL_OFFER_EXPIRY_DAYS = 3;
+export const SPECIAL_OFFER_DURATION_DAYS = 14;
+export const SPECIAL_OFFER_INITIAL_MIN_DAY = 18;
+export const SPECIAL_OFFER_INITIAL_MAX_DAY = 35;
+export const SPECIAL_OFFER_INTERVAL_MIN_DAYS = 30;
+export const SPECIAL_OFFER_INTERVAL_MAX_DAYS = 60;
+export const SPECIAL_OFFER_RATE_MULTIPLIER_MIN = 0.85;
+export const SPECIAL_OFFER_RATE_MULTIPLIER_MAX = 1.15;
+export const SPECIAL_OFFER_CAPACITY_MIN_RATIO = 0.4;
+export const SPECIAL_OFFER_CAPACITY_MAX_RATIO = 0.6;
+/** Rolling 30-day satisfaction thresholds & power-curve rate bias exponents */
+export const HIGH_SATISFACTION_THRESHOLD = 90;
+export const LOW_SATISFACTION_THRESHOLD = 75;
+export const HIGH_SATISFACTION_RATE_BIAS_EXPONENT = 0.78;
+export const LOW_SATISFACTION_RATE_BIAS_EXPONENT = 1.3;
 /** Late-game 2x/week long-term contract unlock threshold & roll probability (~33%) */
 export const TWO_DAY_LONG_TERM_MIN_COMPLETED_ORDERS = 25;
 export const TWO_DAY_LONG_TERM_OFFER_CHANCE = 0.33;
@@ -574,8 +669,8 @@ export const REPUTATION_TIERS: readonly ReputationTierConfig[] = [
     minCompletedOrders: 0,
     maxCompletedOrders: 14,
     minAnnualSatisfaction: null,
-    ratePerPackageMin: 5.5,
-    ratePerPackageMax: 8.0,
+    ratePerPackageMin: 4.95,
+    ratePerPackageMax: 7.2,
     maxShortTermDays: 7,
     allowedLongTermMonths: [],
   },
@@ -585,9 +680,9 @@ export const REPUTATION_TIERS: readonly ReputationTierConfig[] = [
     minCompletedOrders: 15,
     maxCompletedOrders: 39,
     minAnnualSatisfaction: 72,
-    ratePerPackageMin: 7.0,
-    ratePerPackageMax: 10.5,
-    maxShortTermDays: 14,
+    ratePerPackageMin: 6.3,
+    ratePerPackageMax: 9.45,
+    maxShortTermDays: 7,
     allowedLongTermMonths: [3],
   },
   {
@@ -596,9 +691,9 @@ export const REPUTATION_TIERS: readonly ReputationTierConfig[] = [
     minCompletedOrders: 40,
     maxCompletedOrders: 84,
     minAnnualSatisfaction: 82,
-    ratePerPackageMin: 9.0,
-    ratePerPackageMax: 13.5,
-    maxShortTermDays: 14,
+    ratePerPackageMin: 8.1,
+    ratePerPackageMax: 12.15,
+    maxShortTermDays: 7,
     allowedLongTermMonths: [3, 6],
   },
   {
@@ -607,9 +702,9 @@ export const REPUTATION_TIERS: readonly ReputationTierConfig[] = [
     minCompletedOrders: 85,
     maxCompletedOrders: null,
     minAnnualSatisfaction: 90,
-    ratePerPackageMin: 11.5,
-    ratePerPackageMax: 17.0,
-    maxShortTermDays: 14,
+    ratePerPackageMin: 10.35,
+    ratePerPackageMax: 15.3,
+    maxShortTermDays: 7,
     allowedLongTermMonths: [3, 6, 12],
   },
 ] as const;
@@ -669,17 +764,31 @@ export function rngPick<T>(
   };
 }
 
+export function getSatisfactionRateBiasExponent(rollingSatisfaction: number): number {
+  if (rollingSatisfaction > HIGH_SATISFACTION_THRESHOLD) {
+    return HIGH_SATISFACTION_RATE_BIAS_EXPONENT;
+  }
+  if (rollingSatisfaction < LOW_SATISFACTION_THRESHOLD) {
+    return LOW_SATISFACTION_RATE_BIAS_EXPONENT;
+  }
+  return 1;
+}
+
 export function rngRate(
   state: number,
   minRate: number,
-  maxRate: number
+  maxRate: number,
+  biasExponent = 1
 ): { value: number; nextState: number } {
-  // Generate realistic rates in $0.25 increments within [minRate, maxRate]
-  const minSteps = Math.round(minRate * 4);
-  const maxSteps = Math.round(maxRate * 4);
-  const step = rngInt(state, minSteps, maxSteps);
+  // Generate realistic rates in $0.05 increments strictly within [minRate, maxRate]
+  const minSteps = Math.round(minRate * 20);
+  const maxSteps = Math.round(maxRate * 20);
+  const span = Math.max(1, maxSteps - minSteps + 1);
+  const step = nextRng(state);
+  const biasedUnit = biasExponent === 1 ? step.value : Math.pow(step.value, biasExponent);
+  const stepIndex = Math.min(maxSteps, minSteps + Math.floor(biasedUnit * span));
   return {
-    value: roundCurrency(step.value / 4),
+    value: roundCurrency(stepIndex / 20),
     nextState: step.nextState,
   };
 }
