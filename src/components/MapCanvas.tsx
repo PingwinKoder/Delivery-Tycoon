@@ -35,7 +35,12 @@ import {
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
-import { PixiCityStage, type PixiQuickBoxItem } from '../utils/pixiRenderer';
+import {
+  PixiCityStage,
+  type PixiActiveCourierInput,
+  type PixiParkedVanInput,
+  type PixiQuickBoxItem,
+} from '../utils/pixiRenderer';
 import {
   GAS_STATION_PRICE_PYLONS,
   type ParkedScooterRenderEntry,
@@ -2509,11 +2514,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
 
-      // 1. Render static ground & roads on GPU via PixiJS when ready (clear transparent 2D overlay only),
+      // 1. Sync static ground on GPU via PixiJS when ready (clear transparent 2D overlay only;
+      //    actual `pixiStage.renderFrame` runs below right after syncing routes & dynamic entities),
       //    or fall back seamlessly to Viewport Ground Cache on 2D canvas during async init / non-WebGL devices
-      if (groundBufferRef.current && pixiStage.isReady()) {
+      const pixiActive = Boolean(groundBufferRef.current && pixiStage.isReady());
+      if (pixiActive && groundBufferRef.current) {
         pixiStage.syncGroundBuffer(groundBufferRef.current);
-        pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
         ctx.clearRect(0, 0, vw, vh);
         if (viewportGroundCacheRef.current) {
           disposeViewportGroundCache(viewportGroundCacheRef.current);
@@ -2725,6 +2731,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       };
 
       if (isFootprintOnly) {
+        if (pixiActive) {
+          pixiStage.clearDynamicAndOverlays();
+          pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
+        }
         // 2D Footprints Mode: footprints, QuickBox courier bays & optional road grid are baked into static ground buffer
         drawBaseLoadingZone(ctx, curBaseDepot.loadingZone);
         drawDynamicRouteAndPin();
@@ -2760,9 +2770,142 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (streetNamesVisible) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
         }
+      } else if (pixiActive) {
+        // Normal 3D Mode on PixiJS WebGL:
+        // Base loading zone, orange routes, shadows, static 3D buildings/props/QuickBoxes,
+        // bike shelter, parked vans, and active couriers are ALL rendered in 1 synchronized GPU frame.
+        const isOverview = Boolean(propsRef.current.overviewMode);
+        const activeRoutes: Array<readonly Point[]> = [];
+        const activeCouriersForGpu: PixiActiveCourierInput[] = [];
+
+        if (anyCourierInRoute) {
+          for (const slotIndex of COURIER_SLOT_INDICES) {
+            const entry = fleet[slotIndex];
+            if (!entry || !entry.inRoute || entry.courier.phase === 'idle') continue;
+            if (!isOverview && entry.activeRoute.length >= 2) {
+              activeRoutes.push(entry.activeRoute);
+            }
+            const c = entry.courier;
+            const cargoCount = getCourierCargoCount(c.cargo);
+            const isoPos = canvasToIso(c.x, c.y);
+            let uMin: number;
+            let uMax: number;
+            let vMin: number;
+            let vMax: number;
+            if (c.vehicleType === 'van') {
+              const fx = Math.cos(c.angle);
+              const fy = Math.sin(c.angle);
+              const du = fx * 0.5 + fy;
+              const dv = fx * 0.5 - fy;
+              const dLen = Math.hypot(du, dv) || 1;
+              const au = Math.abs(du / dLen);
+              const av = Math.abs(dv / dLen);
+              const halfU = 9.4 * au + 4.6 * av;
+              const halfV = 9.4 * av + 4.6 * au;
+              uMin = isoPos.u - halfU;
+              uMax = isoPos.u + halfU;
+              vMin = isoPos.v - halfV;
+              vMax = isoPos.v + halfV;
+            } else {
+              const halfFoot = 3.2;
+              uMin = isoPos.u - halfFoot;
+              uMax = isoPos.u + halfFoot;
+              vMin = isoPos.v - halfFoot;
+              vMax = isoPos.v + halfFoot;
+            }
+
+            const ownedVan =
+              c.vehicleType === 'van' && currentEco
+                ? getOwnedVanByIndex(currentEco, c.vehicleIndex)
+                : undefined;
+            const ownedScooter =
+              c.vehicleType === 'scooter' && currentEco
+                ? getOwnedScooterByIndex(currentEco, c.vehicleIndex)
+                : undefined;
+
+            activeCouriersForGpu.push({
+              slotIndex,
+              vehicleType: c.vehicleType,
+              vehicleIndex: c.vehicleIndex,
+              x: c.x,
+              y: c.y,
+              uMin,
+              uMax,
+              vMin,
+              vMax,
+              angle: c.angle,
+              wheelPhase: c.wheelPhase,
+              withRider: c.riderMounted,
+              isDelivering: c.phase === 'delivering',
+              cargoCount,
+              cargoCapacity: c.cargoCapacity,
+              condition: ownedVan?.condition,
+              tier: ownedVan?.tier,
+              scooterModelId: c.scooterModelId ?? ownedScooter?.modelId,
+            });
+          }
+        }
+
+        const parkedVanSlotsForGpu = getBaseParkedVanSlots(
+          curBaseDepot.parking,
+          curVansCount,
+          null
+        );
+        const parkedVansForGpu: PixiParkedVanInput[] = [];
+        for (let i = 0; i < parkedVanSlotsForGpu.length; i++) {
+          const slot = parkedVanSlotsForGpu[i];
+          if (activeOutVanIndices && activeOutVanIndices.has(slot.vanIndex)) continue;
+          const ownedVan = currentEco ? getOwnedVanByIndex(currentEco, slot.vanIndex) : undefined;
+          parkedVansForGpu.push({
+            vanIndex: slot.vanIndex,
+            u: slot.spot.u,
+            v: slot.spot.v,
+            x: slot.spot.x,
+            y: slot.spot.y,
+            angle: slot.parkedAngle,
+            condition: ownedVan?.condition ?? 'used',
+            tier: ownedVan?.tier ?? 'standard',
+          });
+        }
+
+        const dynamicSpriteScale =
+          window.matchMedia('(pointer: coarse)').matches || vw < 1024 ? 1.5 : 2.0;
+
+        pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
+        pixiStage.syncDynamicEntities({
+          rack,
+          parkedBikeIndices,
+          parkedScooters,
+          parkedVans: parkedVansForGpu,
+          activeCouriers: activeCouriersForGpu,
+          invScale,
+          spriteScale: dynamicSpriteScale,
+        });
+        pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
+
+        // Lightweight 2D overlay canvas: street names, delivery destination pins & Base marker only
+        // (zero ctx.clip(), zero 3D building/vehicle/route redrawing on 2D canvas)
+        if (streetNamesVisible && !isOverview) {
+          renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
+        }
+        if (anyCourierInRoute && !isOverview) {
+          for (const slotIndex of COURIER_SLOT_INDICES) {
+            const entry = fleet[slotIndex];
+            if (
+              entry &&
+              entry.inRoute &&
+              entry.targetMarker &&
+              (entry.courier.phase === 'outbound' || entry.courier.phase === 'delivering')
+            ) {
+              drawCourierDestinationPin(ctx, entry.targetMarker, invScale);
+            }
+          }
+        }
+        if (curBaseNode) {
+          drawBaseMarker(curBaseNode);
+        }
       } else {
-        // Normal 3D Mode: Base loading zone & active routes on ground (QuickBox bays & lockers are baked into static tile buffers),
-        // then Z-sorted 3D scene interleaved ONLY with dynamic entities (BAZA bike rack, parked fleet vans, active couriers)
+        // Fallback Canvas 2D 3D Mode (while PixiJS initializes or on non-WebGL devices)
         let depthEntities: DepthSortedEntity[];
         if (!anyCourierInRoute) {
           depthEntities = cachedIdleDepthEntities;
@@ -2832,24 +2975,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (anyCourierInRoute && !propsRef.current.overviewMode) {
           drawDynamicRouteAndPin();
         }
-        if (pixiStage.isReady()) {
-          // Static 3D buildings, shadows, props & QuickBoxes are already drawn on the underlying
-          // PixiJS WebGL canvas; draw only dynamic entities + clipped 3D occluders on 2D overlay.
-          renderBuildings3DFromTileBuffer(
-            ctx,
-            null,
-            curBuildings,
-            null,
-            null,
-            effectiveZoom,
-            viewBounds,
-            depthEntities,
-            sceneSpriteAtlasRef.current?.buildings ?? null,
-            sceneSpriteAtlasRef.current?.fences ?? null,
-            sceneSpriteAtlasRef.current?.urbanProps ?? null,
-            true
-          );
-        } else if (staticScene3DBufferRef.current) {
+        if (staticScene3DBufferRef.current) {
           renderBuildings3DFromTileBuffer(
             ctx,
             staticScene3DBufferRef.current,

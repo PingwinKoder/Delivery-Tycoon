@@ -11784,7 +11784,7 @@ function drawStaticSceneEntry(
   }
 }
 
-function isIsoBoxBehind(
+export function isIsoBoxBehind(
   a: { uMin: number; uMax: number; vMin: number; vMax: number },
   b: { uMin: number; uMax: number; vMin: number; vMax: number },
   eps = 1e-3
