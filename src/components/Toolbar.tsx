@@ -42,6 +42,7 @@ interface ToolbarProps {
   randomEventOpen?: boolean;
   activeTemporaryEffects?: readonly ActiveTemporaryEffect[];
   fps: number | null;
+  rendererMode?: 'webgl' | 'canvas2d';
   showFpsCounter?: boolean;
   onChangeGameSpeed: (speed: GameSpeed) => void;
   onOpenSkipTime: () => void;
@@ -87,6 +88,7 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
   randomEventOpen = false,
   activeTemporaryEffects = [],
   fps,
+  rendererMode = 'canvas2d',
   showFpsCounter = true,
   onChangeGameSpeed,
   onOpenSkipTime,
@@ -480,6 +482,13 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                 {fps ?? '--'}
               </span>
               <span className="text-slate-400 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px]">FPS</span>
+              <span
+                className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] font-bold tracking-tight ${
+                  rendererMode === 'webgl' ? 'text-emerald-400/80' : 'text-amber-400/80'
+                }`}
+              >
+                {rendererMode === 'webgl' ? 'GL' : '2D'}
+              </span>
             </div>
           )}
         </div>

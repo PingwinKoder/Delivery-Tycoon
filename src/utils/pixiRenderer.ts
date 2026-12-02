@@ -8,6 +8,7 @@ import {
   Texture,
   type TextureSource,
 } from 'pixi.js';
+import { translateStreetName } from '../i18n/translations';
 import type { Building } from '../types/building';
 import type { ScooterModelId, VanCondition, VanTier } from '../types/orders';
 import type { Point } from '../types/roadGraph';
@@ -25,6 +26,7 @@ import {
   isIsoBoxBehind,
   mergeEntitiesIntoBackToFrontOrder,
 } from './cityRenderer/buildings';
+import { STREET_LABEL_PLACEMENTS } from './cityRenderer/terrainAndRoads';
 import type { SceneSpriteAtlas, StaticGroundBuffer } from './cityRenderer/types';
 import {
   type ParkedScooterRenderEntry,
@@ -35,12 +37,14 @@ import {
   drawQuickBoxActiveLocker,
   drawQuickBoxConstructionSite,
 } from './courierRenderer';
+import type { SupportedLanguage } from './settingsSystem';
 
 const DEFAULT_BACKGROUND_COLOR = 0x161b22;
 
-const ENTITY_OCCLUDER_MARGIN_X = 28;
-const ENTITY_OCCLUDER_MARGIN_TOP = 48;
-const ENTITY_OCCLUDER_MARGIN_BOTTOM = 24;
+// Occluder search window matched to full active courier sprite footprint (vehicle + floating cargo badge)
+const ENTITY_OCCLUDER_MARGIN_X = 68;
+const ENTITY_OCCLUDER_MARGIN_TOP = 74;
+const ENTITY_OCCLUDER_MARGIN_BOTTOM = 30;
 
 // Reusable offscreen sprite dimensions in world units for dynamic GPU pool
 const PARKED_VAN_WORLD_W = 56;
@@ -48,10 +52,11 @@ const PARKED_VAN_WORLD_H = 48;
 const PARKED_VAN_ORIGIN_X = 28;
 const PARKED_VAN_ORIGIN_Y = 32;
 
-const ACTIVE_COURIER_WORLD_W = 112;
-const ACTIVE_COURIER_WORLD_H = 84;
-const ACTIVE_COURIER_ORIGIN_X = 56;
-const ACTIVE_COURIER_ORIGIN_Y = 60;
+// Generous margins keep >= 4px transparent padding around both vehicle & badge even at max invScale = 1.55
+const ACTIVE_COURIER_WORLD_W = 136;
+const ACTIVE_COURIER_WORLD_H = 104;
+const ACTIVE_COURIER_ORIGIN_X = 68;
+const ACTIVE_COURIER_ORIGIN_Y = 74;
 
 export interface PixiQuickBoxItem {
   id: string;
@@ -146,18 +151,20 @@ interface DynamicSpriteSlot {
  * Manages the PixiJS v8 (WebGL 2D) GPU stage mounted underneath the interactive 2D overlay
  * canvas in `MapCanvas.tsx`.
  *
- * - Step 3A: tiled static city ground & road network (`groundLayer`).
- * - Step 3B: batched static 3D cast shadows (`shadowLayer`) and Z-sorted static buildings, fences,
- *   trees, urban props & QuickBox lockers (`scene3DLayer`) directly from `SceneSpriteAtlas`.
- * - Step 3C: ground overlays (`groundOverlayLayer`: Base loading zone & orange courier routes) and
- *   pooled GPU dynamic 3D entities (bike shelter, parked fleet vans, active couriers) natively
- *   depth-interleaved inside `scene3DLayer` via `sortableChildren`.
- * - Prepares `dynamicLayer` and `lightingLayer` for Step 3D (day/night cycle & dynamic shadows).
+ * Layer hierarchy (back-to-front):
+ *  1. `groundLayer`        — tiled static city terrain & road network (`StaticGroundBuffer`)
+ *  2. `groundOverlayLayer` — Base loading zone & active orange courier routes
+ *  3. `streetLabelsLayer`  — baked GPU street name plaques (naturally occluded by tall buildings)
+ *  4. `shadowLayer`        — single-draw-call batched static 3D cast shadows
+ *  5. `scene3DLayer`       — sortableChildren Z-interleaved buildings, fences, props, QuickBoxes & vehicles
+ *  6. `dynamicLayer`       — optional post-3D dynamic layer
+ *  7. `lightingLayer`      — reserved for Step 3D (day/night cycle & dynamic lighting)
  */
 export class PixiCityStage {
   readonly worldContainer: Container;
   readonly groundLayer: Container;
   readonly groundOverlayLayer: Container;
+  readonly streetLabelsLayer: Container;
   readonly shadowLayer: Container;
   readonly scene3DLayer: Container;
   readonly dynamicLayer: Container;
@@ -179,6 +186,13 @@ export class PixiCityStage {
   private groundOverlayGfx: Graphics;
   private lastGroundOverlayKey: string | null = null;
 
+  // Street labels GPU cache (rebuilt strictly on language or labelScale change)
+  private streetLabelSprites: Sprite[] = [];
+  private ownedStreetLabelCanvases: HTMLCanvasElement[] = [];
+  private currentStreetLabelsLanguage: SupportedLanguage | null = null;
+  private currentStreetLabelsScale = 1;
+  private lastStreetLabelsInvScaleKey = -1;
+
   private currentScene3DKey: string | null = null;
   private pendingScene3D: PendingScene3DSync | null = null;
   private staticSprites: Sprite[] = [];
@@ -190,13 +204,24 @@ export class PixiCityStage {
 
   // Reusable GPU sprite pools for dynamic 3D objects inside `scene3DLayer` (<= 15 objects total)
   private bikeRackSlot: DynamicSpriteSlot | null = null;
+  private cachedRackRef: BaseBikeRackSpec | null = null;
+  private cachedRackId: string | null = null;
+  private cachedRackBounds = { minX: 0, minY: 0, worldW: 1, worldH: 1 };
   private parkedVanPool = new Map<number, DynamicSpriteSlot>();
   private activeCourierPool = new Map<number, DynamicSpriteSlot>();
+
+  // Reusable scratch collections to avoid per-frame GC allocations
+  private reusableActiveParkedIndices = new Set<number>();
+  private reusableVisibleCourierSlots = new Set<number>();
+  private reusableNearbyStatic: StaticDepthMeta[] = [];
+  private reusableFrontStatic: StaticDepthMeta[] = [];
 
   constructor() {
     this.worldContainer = new Container({ label: 'worldContainer' });
     this.groundLayer = new Container({ label: 'groundLayer' });
     this.groundOverlayLayer = new Container({ label: 'groundOverlayLayer' });
+    this.streetLabelsLayer = new Container({ label: 'streetLabelsLayer' });
+    this.streetLabelsLayer.visible = false;
     this.shadowLayer = new Container({ label: 'shadowLayer' });
     this.scene3DLayer = new Container({ label: 'scene3DLayer' });
     this.scene3DLayer.sortableChildren = true;
@@ -206,11 +231,10 @@ export class PixiCityStage {
     this.groundOverlayGfx = new Graphics();
     this.groundOverlayLayer.addChild(this.groundOverlayGfx);
 
-    // Ordered back-to-front scene hierarchy:
-    // ground -> ground overlays (loading zone & routes) -> shadows -> 3D scene -> dynamic -> lighting
     this.worldContainer.addChild(
       this.groundLayer,
       this.groundOverlayLayer,
+      this.streetLabelsLayer,
       this.shadowLayer,
       this.scene3DLayer,
       this.dynamicLayer,
@@ -295,6 +319,7 @@ export class PixiCityStage {
     this.app = app;
     this.ready = true;
     this.initializing = false;
+    console.info('[PixiCityStage] Active renderer: PixiJS WebGL');
 
     // Apply any viewport resize that occurred while `app.init` was pending
     if (
@@ -372,6 +397,140 @@ export class PixiCityStage {
     }
 
     this.currentGroundKey = groundBuffer.key;
+  }
+
+  /**
+   * Renders baked street name plaques on `streetLabelsLayer` (strictly below `shadowLayer` and
+   * `scene3DLayer` so tall buildings naturally occlude street labels).
+   * Bakes plaque textures once per language/scale change and only adjusts sprite uniform scale
+   * when camera zoom changes.
+   */
+  syncStreetLabels(
+    visible: boolean,
+    language: SupportedLanguage,
+    invScale: number,
+    labelScale: number
+  ): void {
+    if (!this.isReady()) return;
+
+    this.streetLabelsLayer.visible = visible;
+    if (!visible) return;
+
+    const safeScale = Math.max(1, labelScale);
+    const needsRebuild =
+      this.streetLabelSprites.length === 0 ||
+      this.currentStreetLabelsLanguage !== language ||
+      Math.abs(this.currentStreetLabelsScale - safeScale) > 1e-4;
+
+    if (needsRebuild) {
+      this.clearStreetLabelsLayer();
+
+      const measureCanvas = document.createElement('canvas');
+      measureCanvas.width = 4;
+      measureCanvas.height = 4;
+      const measureCtx = measureCanvas.getContext('2d');
+      const widthCache = new Map<string, number>();
+
+      for (let i = 0; i < STREET_LABEL_PLACEMENTS.length; i++) {
+        const label = STREET_LABEL_PLACEMENTS[i];
+        const displayName = translateStreetName(language, label.name);
+        const isAvenue = label.kind === 'avenue';
+        const isAccess = label.kind === 'access';
+        const fontSize = isAvenue ? 11.5 : isAccess ? 8.6 : 10;
+        const fontStr = `${isAvenue ? 700 : 600} ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+
+        const wKey = `${label.kind}|${displayName}`;
+        let textWidth = widthCache.get(wKey);
+        if (textWidth === undefined) {
+          if (measureCtx) {
+            measureCtx.font = fontStr;
+            textWidth = measureCtx.measureText(displayName).width;
+          } else {
+            textWidth = displayName.length * fontSize * 0.6;
+          }
+          widthCache.set(wKey, textWidth);
+        }
+
+        const padX = isAccess ? 4.4 : 6;
+        const padY = isAccess ? 1.9 : 2.6;
+        const boxW = textWidth + padX * 2;
+        const boxH = fontSize + padY * 2;
+        const radius = isAccess ? 2.8 : 3.5;
+
+        // 2px transparent outer border per side prevents clamp-to-edge bleed under rotation
+        const worldW = Math.ceil(boxW + 4);
+        const worldH = Math.ceil(boxH + 4);
+        const pxW = Math.max(1, Math.ceil(worldW * safeScale));
+        const pxH = Math.max(1, Math.ceil(worldH * safeScale));
+
+        const lblCanvas = document.createElement('canvas');
+        lblCanvas.width = pxW;
+        lblCanvas.height = pxH;
+        const lCtx = lblCanvas.getContext('2d');
+        if (!lCtx) continue;
+
+        lCtx.save();
+        lCtx.setTransform(safeScale, 0, 0, safeScale, pxW * 0.5, pxH * 0.5);
+        lCtx.textAlign = 'center';
+        lCtx.textBaseline = 'middle';
+        lCtx.font = fontStr;
+
+        lCtx.fillStyle = isAvenue
+          ? 'rgba(15, 23, 42, 0.78)'
+          : isAccess
+            ? 'rgba(15, 23, 42, 0.58)'
+            : 'rgba(15, 23, 42, 0.66)';
+        lCtx.beginPath();
+        lCtx.roundRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH, radius);
+        lCtx.fill();
+
+        lCtx.strokeStyle = isAvenue
+          ? 'rgba(250, 204, 21, 0.45)'
+          : isAccess
+            ? 'rgba(203, 213, 225, 0.22)'
+            : 'rgba(226, 232, 240, 0.25)';
+        lCtx.lineWidth = 1;
+        lCtx.stroke();
+
+        lCtx.fillStyle = isAvenue ? '#fef9c3' : isAccess ? '#e2e8f0' : '#f1f5f9';
+        lCtx.fillText(displayName, 0, 0.5);
+        lCtx.restore();
+
+        const source = new CanvasSource({
+          resource: lblCanvas,
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          resolution: 1,
+          autoGenerateMipmaps: false,
+        });
+        const texture = new Texture({ source });
+        const sprite = new Sprite(texture);
+        sprite.anchor.set(0.5, 0.5);
+        sprite.position.set(label.x, label.y);
+        sprite.rotation = label.angle;
+        sprite.scale.set(invScale / safeScale);
+
+        this.streetLabelsLayer.addChild(sprite);
+        this.streetLabelSprites.push(sprite);
+        this.ownedStreetLabelCanvases.push(lblCanvas);
+      }
+
+      measureCanvas.width = 0;
+      measureCanvas.height = 0;
+      this.currentStreetLabelsLanguage = language;
+      this.currentStreetLabelsScale = safeScale;
+      this.lastStreetLabelsInvScaleKey = Math.round(invScale * 200);
+      return;
+    }
+
+    const qInv = Math.round(invScale * 200);
+    if (qInv !== this.lastStreetLabelsInvScaleKey) {
+      const spriteScale = invScale / this.currentStreetLabelsScale;
+      for (let i = 0; i < this.streetLabelSprites.length; i++) {
+        this.streetLabelSprites[i].scale.set(spriteScale);
+      }
+      this.lastStreetLabelsInvScaleKey = qInv;
+    }
   }
 
   /**
@@ -768,8 +927,9 @@ export class PixiCityStage {
 
   /**
    * Renders the Base loading zone and active orange courier routes on `groundOverlayLayer`
-   * (strictly below `shadowLayer` and `scene3DLayer` so routes naturally pass behind tall buildings).
-   * Skips redrawing when neither the loading zone nor active routes/zoom changed.
+   * (strictly below `streetLabelsLayer`, `shadowLayer`, and `scene3DLayer`).
+   * Cache key incorporates length, start, midpoint, end, and full vertex checksum so any
+   * mid-route turn change reliably refreshes the orange route graphic.
    */
   syncGroundOverlays(
     loadingZone: BaseLoadingZoneSpec | null,
@@ -786,10 +946,17 @@ export class PixiCityStage {
       key += `|s:${qInv}|r:`;
       for (let i = 0; i < routes.length; i++) {
         const r = routes[i];
-        if (r.length < 2) continue;
+        const len = r.length;
+        if (len < 2) continue;
         const first = r[0];
-        const last = r[r.length - 1];
-        key += `${r.length}:${Math.round(first.x)},${Math.round(first.y)}>${Math.round(last.x)},${Math.round(last.y)};`;
+        const mid = r[len >> 1];
+        const last = r[len - 1];
+        let checksum = 0;
+        for (let p = 0; p < len; p++) {
+          const pt = r[p];
+          checksum = (Math.imul(checksum, 31) + Math.round(pt.x) * 17 + Math.round(pt.y)) | 0;
+        }
+        key += `${len}:${Math.round(first.x)},${Math.round(first.y)}>${Math.round(mid.x)},${Math.round(mid.y)}>${Math.round(last.x)},${Math.round(last.y)}#${checksum};`;
       }
     }
 
@@ -911,7 +1078,7 @@ export class PixiCityStage {
   /**
    * Synchronizes all dynamic 3D entities (bike/scooter shelter, parked fleet vans, and active
    * couriers) inside `scene3DLayer` using reusable offscreen-canvas GPU sprite pools and exact
-   * isometric `zIndex` interleaving with buildings, fences, trees, and QuickBox lockers.
+   * transitive isometric `zIndex` interleaving with buildings, fences, trees, and QuickBox lockers.
    */
   syncDynamicEntities(input: PixiDynamicEntitiesInput): void {
     if (!this.isReady()) return;
@@ -919,17 +1086,32 @@ export class PixiCityStage {
     const { rack, parkedBikeIndices, parkedScooters, parkedVans, activeCouriers, invScale } = input;
     const spriteScale = Math.max(1, input.spriteScale);
 
-    // 1. Base bike & scooter shelter (redrawn ONLY when parked bikes/scooters or depot changes)
-    const r0 = isoToCanvas(rack.uMin, rack.vMin);
-    const r1 = isoToCanvas(rack.uMax, rack.vMin);
-    const r2 = isoToCanvas(rack.uMax, rack.vMax);
-    const r3 = isoToCanvas(rack.uMin, rack.vMax);
-    const rackMinX = Math.floor(Math.min(r0.x, r1.x, r2.x, r3.x) - 14);
-    const rackMaxX = Math.ceil(Math.max(r0.x, r1.x, r2.x, r3.x) + 14);
-    const rackMinY = Math.floor(Math.min(r0.y, r1.y, r2.y, r3.y) - 26);
-    const rackMaxY = Math.ceil(Math.max(r0.y, r1.y, r2.y, r3.y) + 10);
-    const rackWorldW = Math.max(1, rackMaxX - rackMinX);
-    const rackWorldH = Math.max(1, rackMaxY - rackMinY);
+    // 1. Base bike & scooter shelter (bounds cached per rack instance; redrawn ONLY on state change)
+    if (rack !== this.cachedRackRef || rack.id !== this.cachedRackId) {
+      const r0 = isoToCanvas(rack.uMin, rack.vMin);
+      const r1 = isoToCanvas(rack.uMax, rack.vMin);
+      const r2 = isoToCanvas(rack.uMax, rack.vMax);
+      const r3 = isoToCanvas(rack.uMin, rack.vMax);
+      const minX = Math.floor(Math.min(r0.x, r1.x, r2.x, r3.x) - 14);
+      const maxX = Math.ceil(Math.max(r0.x, r1.x, r2.x, r3.x) + 14);
+      const minY = Math.floor(Math.min(r0.y, r1.y, r2.y, r3.y) - 26);
+      const maxY = Math.ceil(Math.max(r0.y, r1.y, r2.y, r3.y) + 10);
+      this.cachedRackRef = rack;
+      this.cachedRackId = rack.id;
+      this.cachedRackBounds = {
+        minX,
+        minY,
+        worldW: Math.max(1, maxX - minX),
+        worldH: Math.max(1, maxY - minY),
+      };
+    }
+
+    const {
+      minX: rackMinX,
+      minY: rackMinY,
+      worldW: rackWorldW,
+      worldH: rackWorldH,
+    } = this.cachedRackBounds;
 
     const bikeKey = parkedBikeIndices.join(',');
     const scooterKey = parkedScooters.map((s) => `${s.index}:${s.modelId}`).join(',');
@@ -963,7 +1145,7 @@ export class PixiCityStage {
       rackSlot.sprite.width = rackWorldW;
       rackSlot.sprite.height = rackWorldH;
       rackSlot.lastStateKey = rackStateKey;
-      rackSlot.lastScene3DKey = null; // Force zIndex refresh
+      rackSlot.lastScene3DKey = null;
     }
     if (rackSlot.lastScene3DKey !== this.currentScene3DKey) {
       rackSlot.sprite.zIndex = this.computeDynamicZIndex(rack);
@@ -972,7 +1154,9 @@ export class PixiCityStage {
     rackSlot.sprite.visible = true;
 
     // 2. Parked fleet vans on Base stalls P1–P8 (redrawn ONLY when a van's state/position changes)
-    const activeParkedIndices = new Set<number>();
+    const activeParkedIndices = this.reusableActiveParkedIndices;
+    activeParkedIndices.clear();
+
     for (let i = 0; i < parkedVans.length; i++) {
       const van = parkedVans[i];
       activeParkedIndices.add(van.vanIndex);
@@ -1031,7 +1215,8 @@ export class PixiCityStage {
     }
 
     // 3. Active couriers on route (<= 6 slots, each with its own small reusable GPU sprite)
-    const visibleCourierSlots = new Set<number>();
+    const visibleCourierSlots = this.reusableVisibleCourierSlots;
+    visibleCourierSlots.clear();
     const qInv = Math.round(invScale * 100);
 
     for (let i = 0; i < activeCouriers.length; i++) {
@@ -1132,13 +1317,14 @@ export class PixiCityStage {
   }
 
   /**
-   * Hides GPU ground overlays and dynamic 3D entity sprites (used when switching to 2D footprint mode).
+   * Hides GPU ground overlays, street labels, and dynamic 3D entity sprites (used in 2D footprint mode).
    */
   clearDynamicAndOverlays(): void {
     if (this.lastGroundOverlayKey !== null) {
       this.groundOverlayGfx.clear();
       this.lastGroundOverlayKey = null;
     }
+    this.streetLabelsLayer.visible = false;
     if (this.bikeRackSlot) {
       this.bikeRackSlot.sprite.visible = false;
     }
@@ -1197,7 +1383,7 @@ export class PixiCityStage {
   }
 
   /**
-   * Releases all GPU textures, dynamic sprite pools, Graphics contexts, and removes the WebGL canvas.
+   * Releases all GPU textures, street label plaques, dynamic sprite pools, and WebGL renderer.
    */
   destroy(): void {
     if (this.destroyed) return;
@@ -1211,6 +1397,7 @@ export class PixiCityStage {
     this.lastGroundOverlayKey = null;
 
     this.clearGroundLayer();
+    this.clearStreetLabelsLayer();
     this.clearScene3DLayers();
     this.clearDynamicPool();
 
@@ -1242,6 +1429,13 @@ export class PixiCityStage {
     this.hostEl = null;
   }
 
+  /**
+   * Computes exact transitive zIndex for a dynamic entity relative to nearby static objects:
+   *  1. Collects all static items whose screen AABB overlaps the entity's full sprite envelope.
+   *  2. Identifies direct occluders (`isIsoBoxBehind(box, item)`) and transitive occluders
+   *     (`isIsoBoxBehind(frontA, itemB)`) so vehicles behind dense row blocks always receive
+   *     a strictly smaller zIndex than every occluding facade.
+   */
   private computeDynamicZIndex(box: {
     uMin: number;
     uMax: number;
@@ -1253,8 +1447,15 @@ export class PixiCityStage {
     const eMinY = ISO_ORIGIN_Y + (box.uMin - box.vMax) * 0.5 - ENTITY_OCCLUDER_MARGIN_TOP;
     const eMaxY = ISO_ORIGIN_Y + (box.uMax - box.vMin) * 0.5 + ENTITY_OCCLUDER_MARGIN_BOTTOM;
 
+    const nearby = this.reusableNearbyStatic;
+    const front = this.reusableFrontStatic;
+    nearby.length = 0;
+    front.length = 0;
+
     let minFrontZIndex = Infinity;
     const items = this.staticDepthItems;
+
+    // Pass 1: collect nearby static items & direct occluders in one linear scan
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (
@@ -1265,9 +1466,39 @@ export class PixiCityStage {
       ) {
         continue;
       }
-      if (item.zIndex >= minFrontZIndex) continue;
       if (isIsoBoxBehind(box, item)) {
-        minFrontZIndex = item.zIndex;
+        front.push(item);
+        if (item.zIndex < minFrontZIndex) {
+          minFrontZIndex = item.zIndex;
+        }
+      } else {
+        nearby.push(item);
+      }
+    }
+
+    // Pass 2: transitive occlusion closure across remaining nearby static items
+    if (front.length > 0 && nearby.length > 0) {
+      let added = true;
+      while (added) {
+        added = false;
+        for (let ni = 0; ni < nearby.length; ni++) {
+          const cand = nearby[ni];
+          if (cand.zIndex >= minFrontZIndex && front.includes(cand)) continue;
+          let occludesFront = false;
+          for (let fi = 0; fi < front.length; fi++) {
+            if (isIsoBoxBehind(front[fi], cand)) {
+              occludesFront = true;
+              break;
+            }
+          }
+          if (occludesFront && !front.includes(cand)) {
+            front.push(cand);
+            if (cand.zIndex < minFrontZIndex) {
+              minFrontZIndex = cand.zIndex;
+            }
+            added = true;
+          }
+        }
       }
     }
 
@@ -1346,6 +1577,8 @@ export class PixiCityStage {
       this.destroyDynamicSlot(this.bikeRackSlot);
       this.bikeRackSlot = null;
     }
+    this.cachedRackRef = null;
+    this.cachedRackId = null;
     for (const slot of this.parkedVanPool.values()) {
       this.destroyDynamicSlot(slot);
     }
@@ -1354,6 +1587,21 @@ export class PixiCityStage {
       this.destroyDynamicSlot(slot);
     }
     this.activeCourierPool.clear();
+  }
+
+  private clearStreetLabelsLayer(): void {
+    const children = this.streetLabelsLayer.removeChildren();
+    for (let i = 0; i < children.length; i++) {
+      children[i].destroy({ children: true, texture: true, textureSource: true });
+    }
+    this.streetLabelSprites = [];
+    for (let i = 0; i < this.ownedStreetLabelCanvases.length; i++) {
+      this.ownedStreetLabelCanvases[i].width = 0;
+      this.ownedStreetLabelCanvases[i].height = 0;
+    }
+    this.ownedStreetLabelCanvases = [];
+    this.currentStreetLabelsLanguage = null;
+    this.lastStreetLabelsInvScaleKey = -1;
   }
 
   private traceDashedSegment(

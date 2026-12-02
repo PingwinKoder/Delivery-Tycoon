@@ -113,6 +113,7 @@ import type {
   ActiveVehicleSelection,
   CompanyCourier,
   OrderEconomyState,
+  OwnedVan,
   WarehouseLoadedBatch,
 } from '../types/orders';
 import { type GameSpeed, getGameClockDisplay } from '../utils/gameClock';
@@ -187,6 +188,7 @@ interface MapCanvasProps {
   quickBoxPlacementMode?: boolean;
   onSelectQuickBoxSlot?: (slotId: string) => void;
   onFpsChange?: (fps: number) => void;
+  onRendererModeChange?: (mode: 'webgl' | 'canvas2d') => void;
   onAtlasReady?: () => void;
   onMapReady?: () => void;
   onIntroFlyInComplete?: () => void;
@@ -358,6 +360,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   quickBoxPlacementMode = false,
   onSelectQuickBoxSlot,
   onFpsChange,
+  onRendererModeChange,
   onAtlasReady,
   onMapReady,
   onIntroFlyInComplete,
@@ -446,6 +449,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
+    onRendererModeChange,
     onAtlasReady,
   onMapReady,
     onIntroFlyInComplete,
@@ -482,6 +486,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
+    onRendererModeChange,
     onAtlasReady,
   onMapReady,
     onIntroFlyInComplete,
@@ -906,12 +911,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     const pixiStage = new PixiCityStage();
     pixiStageRef.current = pixiStage;
 
+    let cachedDynamicSpriteScale = 2.0;
+    let cachedGpuParkedDepot: BaseDepotSpec | null = null;
+    let cachedGpuParkedVansCount = -1;
+    let cachedGpuParkedOwnedVans: readonly OwnedVan[] | undefined = undefined;
+    let cachedGpuParkedOutKey = '';
+    let cachedGpuParkedVans: PixiParkedVanInput[] = [];
+
     const updateCanvasSize = () => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
       const isMobileOrTouch =
         window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
+      cachedDynamicSpriteScale = isMobileOrTouch ? 1.5 : 2.0;
       const maxDpr = isMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
       const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), maxDpr);
 
@@ -2846,48 +2859,64 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           }
         }
 
-        const parkedVanSlotsForGpu = getBaseParkedVanSlots(
-          curBaseDepot.parking,
-          curVansCount,
-          null
-        );
-        const parkedVansForGpu: PixiParkedVanInput[] = [];
-        for (let i = 0; i < parkedVanSlotsForGpu.length; i++) {
-          const slot = parkedVanSlotsForGpu[i];
-          if (activeOutVanIndices && activeOutVanIndices.has(slot.vanIndex)) continue;
-          const ownedVan = currentEco ? getOwnedVanByIndex(currentEco, slot.vanIndex) : undefined;
-          parkedVansForGpu.push({
-            vanIndex: slot.vanIndex,
-            u: slot.spot.u,
-            v: slot.spot.v,
-            x: slot.spot.x,
-            y: slot.spot.y,
-            angle: slot.parkedAngle,
-            condition: ownedVan?.condition ?? 'used',
-            tier: ownedVan?.tier ?? 'standard',
-          });
+        let outVanKey = '';
+        if (activeOutVanIndices && activeOutVanIndices.size > 0) {
+          outVanKey = Array.from(activeOutVanIndices).sort((a, b) => a - b).join(',');
+        }
+        if (
+          cachedGpuParkedDepot !== curBaseDepot ||
+          cachedGpuParkedVansCount !== curVansCount ||
+          cachedGpuParkedOwnedVans !== ownedVansList ||
+          cachedGpuParkedOutKey !== outVanKey
+        ) {
+          cachedGpuParkedDepot = curBaseDepot;
+          cachedGpuParkedVansCount = curVansCount;
+          cachedGpuParkedOwnedVans = ownedVansList;
+          cachedGpuParkedOutKey = outVanKey;
+          const parkedVanSlotsForGpu = getBaseParkedVanSlots(
+            curBaseDepot.parking,
+            curVansCount,
+            null
+          );
+          const nextParkedVans: PixiParkedVanInput[] = [];
+          for (let i = 0; i < parkedVanSlotsForGpu.length; i++) {
+            const slot = parkedVanSlotsForGpu[i];
+            if (activeOutVanIndices && activeOutVanIndices.has(slot.vanIndex)) continue;
+            const ownedVan = currentEco ? getOwnedVanByIndex(currentEco, slot.vanIndex) : undefined;
+            nextParkedVans.push({
+              vanIndex: slot.vanIndex,
+              u: slot.spot.u,
+              v: slot.spot.v,
+              x: slot.spot.x,
+              y: slot.spot.y,
+              angle: slot.parkedAngle,
+              condition: ownedVan?.condition ?? 'used',
+              tier: ownedVan?.tier ?? 'standard',
+            });
+          }
+          cachedGpuParkedVans = nextParkedVans;
         }
 
-        const dynamicSpriteScale =
-          window.matchMedia('(pointer: coarse)').matches || vw < 1024 ? 1.5 : 2.0;
-
         pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
+        pixiStage.syncStreetLabels(
+          streetNamesVisible && !isOverview,
+          propsRef.current.language ?? 'pl',
+          invScale,
+          cachedDynamicSpriteScale
+        );
         pixiStage.syncDynamicEntities({
           rack,
           parkedBikeIndices,
           parkedScooters,
-          parkedVans: parkedVansForGpu,
+          parkedVans: cachedGpuParkedVans,
           activeCouriers: activeCouriersForGpu,
           invScale,
-          spriteScale: dynamicSpriteScale,
+          spriteScale: cachedDynamicSpriteScale,
         });
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
 
-        // Lightweight 2D overlay canvas: street names, delivery destination pins & Base marker only
-        // (zero ctx.clip(), zero 3D building/vehicle/route redrawing on 2D canvas)
-        if (streetNamesVisible && !isOverview) {
-          renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
-        }
+        // Lightweight 2D overlay canvas: delivery destination pins & Base marker only
+        // (street labels, routes, buildings, shadows & vehicles all render on PixiJS WebGL)
         if (anyCourierInRoute && !isOverview) {
           for (const slotIndex of COURIER_SLOT_INDICES) {
             const entry = fleet[slotIndex];
@@ -3064,6 +3093,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let mapReadyRafId: number | null = null;
 
     const initialMetrics = updateCanvasSize();
+    propsRef.current.onRendererModeChange?.('canvas2d');
     const pixiHost = pixiHostRef.current;
     if (pixiHost) {
       void pixiStage
@@ -3073,8 +3103,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           initialMetrics.height,
           initialMetrics.dpr
         )
-        .then(() => {
+        .then((ok) => {
           if (pixiStageRef.current === pixiStage) {
+            if (ok) {
+              propsRef.current.onRendererModeChange?.('webgl');
+            }
             ensureStaticCaches();
           }
         });

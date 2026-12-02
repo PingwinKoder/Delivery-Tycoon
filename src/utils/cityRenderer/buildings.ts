@@ -12159,9 +12159,21 @@ export function renderBuildings3DFromTileBuffer(
         }
 
         if (entityOccluders.length > 0) {
+          const m = ctx.getTransform();
+          const scaleX = m.a || 1;
+          const scaleY = m.d || 1;
+          const sx0 = Math.floor(eBox.minX * scaleX + m.e);
+          const sy0 = Math.floor(eBox.minY * scaleY + m.f);
+          const sx1 = Math.ceil(eBox.maxX * scaleX + m.e);
+          const sy1 = Math.ceil(eBox.maxY * scaleY + m.f);
+          const clipX = (sx0 - m.e) / scaleX;
+          const clipY = (sy0 - m.f) / scaleY;
+          const clipW = (sx1 - sx0) / scaleX;
+          const clipH = (sy1 - sy0) / scaleY;
+
           ctx.save();
           ctx.beginPath();
-          ctx.rect(eBox.minX, eBox.minY, eBox.maxX - eBox.minX, eBox.maxY - eBox.minY);
+          ctx.rect(clipX, clipY, clipW, clipH);
           ctx.clip();
           for (let oi = 0; oi < entityOccluders.length; oi++) {
             drawStaticSceneEntry(

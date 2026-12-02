@@ -74,6 +74,8 @@ import type {
   WorldViewBounds,
 } from './types';
 
+export type { StreetLabelPlacement };
+
 export const INTERSECTIONS: IntersectionInfo[] = getAllIntersections();
 
 function isIsoPointOnConcretePlot(u: number, v: number, margin = 4): boolean {
@@ -3313,7 +3315,7 @@ function buildStreetLabelPlacements(): StreetLabelPlacement[] {
   return placements;
 }
 
-const STREET_LABEL_PLACEMENTS: StreetLabelPlacement[] = buildStreetLabelPlacements();
+export const STREET_LABEL_PLACEMENTS: StreetLabelPlacement[] = buildStreetLabelPlacements();
 const STREET_LABEL_WIDTH_CACHE = new Map<string, number>();
 
 /**
