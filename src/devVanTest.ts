@@ -8,3 +8,7 @@ export const DEV_DAILY_RANDOM_EVENT = false;
 // export const DEV_ALL_QUICKBOXES_BUILT = false;
 export const DEV_ALL_QUICKBOXES_BUILT = false;
 
+// DEV TEST: łatwe przełączanie poziomów Bazy (1–4) w oknie Firma -> Magazyn
+// export const DEV_WAREHOUSE_TIER_PREVIEW = false;
+export const DEV_WAREHOUSE_TIER_PREVIEW = true;
+

@@ -8060,7 +8060,7 @@ export function buildSceneSpriteAtlas(
         const slotId = `b:${buildingArchetypeToSlot.size}`;
         const bldg = entry.item.building;
         const extraPad =
-          bldg.typ === 'sklep'
+          bldg.typ === 'sklep' || bldg.typ === 'baza'
             ? BUILDING_SPRITE_PAD + 28
             : bldg.typ === 'dom'
               ? BUILDING_SPRITE_PAD + 24

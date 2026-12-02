@@ -33,6 +33,7 @@ import type {
   VanCondition,
   VanModelId,
   VanTier,
+  WarehouseTier,
 } from '../types/orders';
 import type { SupportedLanguage } from '../utils/settingsSystem';
 import { MINUTES_PER_DAY } from '../utils/gameClock';
@@ -429,6 +430,7 @@ interface CompanyModalProps {
   courierAtBaseBySlot?: Readonly<Record<number, boolean>>;
   onClose: () => void;
   onUpgradeWarehouse: () => void;
+  onDevSetWarehouseTier?: (tier: WarehouseTier) => void;
   onBuyParkingSpot: () => void;
   onBuyBicycle: () => void;
   onBuyScooter: (modelId: ScooterModelId) => void;
@@ -663,6 +665,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   courierAtBaseBySlot,
   onClose,
   onUpgradeWarehouse,
+  onDevSetWarehouseTier,
   onBuyParkingSpot,
   onBuyBicycle,
   onBuyScooter,
@@ -1165,6 +1168,49 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       : t(language, 'company.maxLevelBtn')}
                   </button>
                 </div>
+
+                {/* DEV TEST: szybki podgląd poziomów Bazy (1–4) — sterowany flagą DEV_WAREHOUSE_TIER_PREVIEW w devVanTest.ts */}
+                {onDevSetWarehouseTier && (
+                  <div className="mt-1 pt-1.5 px-2 py-1.5 rounded-lg bg-fuchsia-950/35 border border-dashed border-amber-400/75 flex items-center justify-between gap-2">
+                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-amber-300 font-mono-nums truncate">
+                      [DEV Podgląd Bazy] {warehouseLevel}/{MAX_WAREHOUSE_TIER}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={warehouseLevel <= 1}
+                        onClick={() =>
+                          onDevSetWarehouseTier(
+                            Math.max(1, warehouseLevel - 1) as WarehouseTier
+                          )
+                        }
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold transition-colors touch-manipulation ${
+                          warehouseLevel > 1
+                            ? 'bg-fuchsia-600/80 hover:bg-fuchsia-500 text-white cursor-pointer'
+                            : 'bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed'
+                        }`}
+                      >
+                        − Zdegraduj
+                      </button>
+                      <button
+                        type="button"
+                        disabled={warehouseLevel >= MAX_WAREHOUSE_TIER}
+                        onClick={() =>
+                          onDevSetWarehouseTier(
+                            Math.min(MAX_WAREHOUSE_TIER, warehouseLevel + 1) as WarehouseTier
+                          )
+                        }
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold transition-colors touch-manipulation ${
+                          warehouseLevel < MAX_WAREHOUSE_TIER
+                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                            : 'bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed'
+                        }`}
+                      >
+                        + Ulepsz
+                      </button>
+                    </div>
+                  </div>
+                )}
               </article>
 
               {/* Card 2: Parking Spots */}

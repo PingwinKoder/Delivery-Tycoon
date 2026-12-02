@@ -29,6 +29,7 @@ import type {
   ScooterModelId,
   VanModelId,
   WarehouseLoadedBatch,
+  WarehouseTier,
   WeeklyScheduleTask,
   WeeklyTaskSortMode,
 } from './types/orders';
@@ -129,10 +130,14 @@ const devModules = import.meta.glob('./devVanTest.ts', { eager: true }) as Recor
       activeVehicle: { type: 'bike' | 'van'; index: number };
     };
     DEV_ALL_QUICKBOXES_BUILT?: boolean;
+    DEV_WAREHOUSE_TIER_PREVIEW?: boolean;
   }
 >;
 const devOverride = Object.values(devModules)[0]?.DEV_VAN_OVERRIDE;
 const devAllQuickBoxesBuilt = Boolean(Object.values(devModules)[0]?.DEV_ALL_QUICKBOXES_BUILT);
+const devWarehouseTierPreview = Boolean(
+  Object.values(devModules)[0]?.DEV_WAREHOUSE_TIER_PREVIEW
+);
 
 function applyDevQuickBoxesOverride(state: OrderEconomyState): OrderEconomyState {
   if (!devAllQuickBoxesBuilt) return state;
@@ -1464,6 +1469,21 @@ export function App() {
     applyEconomyUpdate((prev) => purchaseWarehouseUpgrade(prev).state);
   }, [applyEconomyUpdate]);
 
+  // DEV TEST: instant free warehouse tier switch (1–4) when DEV_WAREHOUSE_TIER_PREVIEW is enabled
+  const handleDevSetWarehouseTier = useCallback(
+    (tier: WarehouseTier) => {
+      const clampedTier = Math.max(1, Math.min(4, Math.round(tier))) as WarehouseTier;
+      const cfg = getWarehouseTierConfig(clampedTier);
+      applyEconomyUpdate((prev) => ({
+        ...prev,
+        warehouseLevel: clampedTier,
+        warehouseTier: clampedTier,
+        warehouseCapacity: cfg.capacity,
+      }));
+    },
+    [applyEconomyUpdate]
+  );
+
   const handleBuyParkingSpot = useCallback(() => {
     applyEconomyUpdate((prev) => purchaseParkingSpot(prev).state);
   }, [applyEconomyUpdate]);
@@ -1745,6 +1765,9 @@ export function App() {
           courierAtBaseBySlot={courierAtBaseBySlot}
           onClose={handleCloseCompany}
           onUpgradeWarehouse={handleUpgradeWarehouse}
+          onDevSetWarehouseTier={
+            devWarehouseTierPreview ? handleDevSetWarehouseTier : undefined
+          }
           onBuyParkingSpot={handleBuyParkingSpot}
           onBuyBicycle={handleBuyBicycle}
           onBuyScooter={handleBuyScooter}

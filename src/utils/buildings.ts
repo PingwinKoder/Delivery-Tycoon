@@ -2410,7 +2410,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     vMin: starterBaseSpec.vMin,
     vMax: starterBaseSpec.vMax,
     heightOverride: starterBaseSpec.height,
-    colorVariant: 0,
+    colorVariant: 1,
     forcedStreetId: 'u_4', // al. Główna
     allowBaseYard: true,
     dostepnyDlaDostaw: false,
@@ -7856,7 +7856,8 @@ export function applyWarehouseTierToBuildings(
     existing.uMax === spec.uMax &&
     existing.vMin === spec.vMin &&
     existing.vMax === spec.vMax &&
-    existing.height === spec.height
+    existing.height === spec.height &&
+    existing.colorVariant === warehouseTier
   ) {
     return buildings;
   }
@@ -7869,6 +7870,7 @@ export function applyWarehouseTierToBuildings(
     vMin: spec.vMin,
     vMax: spec.vMax,
     height: spec.height,
+    colorVariant: warehouseTier,
   };
   return next;
 }
