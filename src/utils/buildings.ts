@@ -272,7 +272,7 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     { roof: '#ea580c', leftWall: '#788496', rightWall: '#525d6d' },
   ]),
   dworzec: buildPalettes('dworzec', [
-    { roof: '#0f766e', leftWall: '#115e59', rightWall: '#134e4a' },
+    { roof: '#334155', leftWall: '#f6f2e9', rightWall: '#dadfe6', accent: '#f59e0b' },
   ]),
   sklep: buildPalettes('sklep', [
     // 0: Fresh Eco-Market (emerald green + crisp light facade)
@@ -351,171 +351,225 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     },
   ]),
   blok_wysoki: buildPalettes('blok_wysoki', [
-    // 0: Renovated warm cream-sand + terracotta accent
+    // 0: Warm sunny honey-yellow + terracotta stripes
     {
       roof: '#525b68',
-      leftWall: '#f4e8d4',
-      rightWall: '#d9c7ad',
+      leftWall: '#f9df8e',
+      rightWall: '#e0be62',
       footprintFill: 'rgba(79, 70, 229, 0.30)',
       footprintStroke: '#4338ca',
-      accent: '#d97706',
+      accent: '#d95d39',
     },
-    // 1: Renovated pale sage-sky + graphite accent
+    // 1: Lively pastel peach-coral + white window frames
     {
-      roof: '#475569',
-      leftWall: '#dcece6',
-      rightWall: '#bdd2ca',
+      roof: '#57534e',
+      leftWall: '#f9cbb4',
+      rightWall: '#dfab91',
       footprintFill: 'rgba(99, 102, 241, 0.30)',
       footprintStroke: '#3730a3',
+      accent: '#ea580c',
+    },
+    // 2: Fresh sky-blue / coastal turquoise pastel + navy plinth
+    {
+      roof: '#475569',
+      leftWall: '#b8e1f2',
+      rightWall: '#92c3da',
+      footprintFill: 'rgba(79, 70, 229, 0.28)',
+      footprintStroke: '#4f46e5',
       accent: '#0284c7',
     },
-    // 2: Older wielka płyta warm concrete beige-grey
+    // 3: Lively fresh mint / sage + sunny cream stripes
     {
-      roof: '#505660',
-      leftWall: '#d6d0c6',
-      rightWall: '#b4ada2',
-      footprintFill: 'rgba(79, 70, 229, 0.26)',
-      footprintStroke: '#4f46e5',
-      accent: '#b45309',
-    },
-    // 3: Older wielka płyta muted ochre-olive
-    {
-      roof: '#4b525c',
-      leftWall: '#d8d2ba',
-      rightWall: '#b7b096',
+      roof: '#4b5563',
+      leftWall: '#bde8cf',
+      rightWall: '#97cba9',
       footprintFill: 'rgba(67, 56, 202, 0.30)',
       footprintStroke: '#4338ca',
-      accent: '#65a30d',
+      accent: '#eab308',
     },
-    // 4: Modern white + graphite + warm wood
+    // 4: Classic red-brick residential block
+    {
+      roof: '#4b525c',
+      leftWall: '#c96248',
+      rightWall: '#a44832',
+      footprintFill: 'rgba(185, 28, 28, 0.30)',
+      footprintStroke: '#991b1b',
+      accent: '#dc2626',
+    },
+    // 5: Warm golden-ochre clinker brick block
+    {
+      roof: '#475569',
+      leftWall: '#d9a452',
+      rightWall: '#b88337',
+      footprintFill: 'rgba(180, 83, 9, 0.30)',
+      footprintStroke: '#92400e',
+      accent: '#d97706',
+    },
+    // 6: Modern crisp white + warm wood panels + vibrant orange stairwell
     {
       roof: '#334155',
       leftWall: '#f8fafc',
       rightWall: '#dde4ed',
       footprintFill: 'rgba(79, 70, 229, 0.32)',
       footprintStroke: '#312e81',
-      accent: '#334155',
+      accent: '#f97316',
     },
-    // 5: Modern light graphite + cream + amber
+    // 7: Modern elegant light cream + deep navy-graphite bays
     {
       roof: '#2c3543',
-      leftWall: '#d7dfe8',
-      rightWall: '#b7c2cf',
+      leftWall: '#f6efe2',
+      rightWall: '#ddd3c0',
       footprintFill: 'rgba(99, 102, 241, 0.32)',
       footprintStroke: '#3730a3',
-      accent: '#f59e0b',
+      accent: '#1e3a5f',
     },
   ]),
   blok_sredni: buildPalettes('blok_sredni', [
-    // 0: Renovated warm cream-sand + terracotta accent
+    // 0: Warm sunny honey-yellow + terracotta stripes
     {
       roof: '#525b68',
-      leftWall: '#f4e8d4',
-      rightWall: '#d9c7ad',
+      leftWall: '#f9df8e',
+      rightWall: '#e0be62',
       footprintFill: 'rgba(13, 148, 136, 0.32)',
       footprintStroke: '#0f766e',
-      accent: '#d97706',
+      accent: '#d95d39',
     },
-    // 1: Renovated pale sage-sky + graphite accent
+    // 1: Lively pastel peach-coral + white window frames
     {
-      roof: '#475569',
-      leftWall: '#dcece6',
-      rightWall: '#bdd2ca',
+      roof: '#57534e',
+      leftWall: '#f9cbb4',
+      rightWall: '#dfab91',
       footprintFill: 'rgba(20, 184, 166, 0.30)',
       footprintStroke: '#115e59',
-      accent: '#0284c7',
+      accent: '#ea580c',
     },
-    // 2: Older wielka płyta warm concrete beige-grey
+    // 2: Fresh sky-blue / coastal turquoise pastel + navy plinth
     {
-      roof: '#505660',
-      leftWall: '#d6d0c6',
-      rightWall: '#b4ada2',
+      roof: '#475569',
+      leftWall: '#b8e1f2',
+      rightWall: '#92c3da',
       footprintFill: 'rgba(13, 148, 136, 0.28)',
       footprintStroke: '#0d9488',
-      accent: '#b45309',
+      accent: '#0284c7',
     },
-    // 3: Older wielka płyta muted ochre-olive
+    // 3: Lively fresh mint / sage + sunny cream stripes
     {
-      roof: '#4b525c',
-      leftWall: '#d8d2ba',
-      rightWall: '#b7b096',
+      roof: '#4b5563',
+      leftWall: '#bde8cf',
+      rightWall: '#97cba9',
       footprintFill: 'rgba(15, 118, 110, 0.32)',
       footprintStroke: '#134e4a',
-      accent: '#65a30d',
+      accent: '#eab308',
     },
-    // 4: Modern white + graphite + warm wood
+    // 4: Classic red-brick residential block
+    {
+      roof: '#4b525c',
+      leftWall: '#c96248',
+      rightWall: '#a44832',
+      footprintFill: 'rgba(185, 28, 28, 0.28)',
+      footprintStroke: '#991b1b',
+      accent: '#dc2626',
+    },
+    // 5: Warm golden-ochre clinker brick block
+    {
+      roof: '#475569',
+      leftWall: '#d9a452',
+      rightWall: '#b88337',
+      footprintFill: 'rgba(180, 83, 9, 0.28)',
+      footprintStroke: '#92400e',
+      accent: '#d97706',
+    },
+    // 6: Modern crisp white + warm wood panels + vibrant orange stairwell
     {
       roof: '#334155',
       leftWall: '#f8fafc',
       rightWall: '#dde4ed',
       footprintFill: 'rgba(13, 148, 136, 0.34)',
       footprintStroke: '#0f766e',
-      accent: '#334155',
+      accent: '#f97316',
     },
-    // 5: Modern light graphite + cream + amber
+    // 7: Modern elegant light cream + deep navy-graphite bays
     {
       roof: '#2c3543',
-      leftWall: '#d7dfe8',
-      rightWall: '#b7c2cf',
+      leftWall: '#f6efe2',
+      rightWall: '#ddd3c0',
       footprintFill: 'rgba(20, 184, 166, 0.34)',
       footprintStroke: '#115e59',
-      accent: '#f59e0b',
+      accent: '#1e3a5f',
     },
   ]),
   blok_maly: buildPalettes('blok_maly', [
-    // 0: Renovated warm cream-sand + terracotta accent
+    // 0: Warm sunny honey-yellow + terracotta stripes
     {
       roof: '#525b68',
-      leftWall: '#f4e8d4',
-      rightWall: '#d9c7ad',
+      leftWall: '#f9df8e',
+      rightWall: '#e0be62',
       footprintFill: 'rgba(217, 119, 6, 0.32)',
       footprintStroke: '#b45309',
-      accent: '#d97706',
+      accent: '#d95d39',
     },
-    // 1: Renovated pale sage-sky + graphite accent
+    // 1: Lively pastel peach-coral + white window frames
     {
-      roof: '#475569',
-      leftWall: '#dcece6',
-      rightWall: '#bdd2ca',
+      roof: '#57534e',
+      leftWall: '#f9cbb4',
+      rightWall: '#dfab91',
       footprintFill: 'rgba(245, 158, 11, 0.30)',
       footprintStroke: '#92400e',
-      accent: '#0284c7',
+      accent: '#ea580c',
     },
-    // 2: Older wielka płyta warm concrete beige-grey
+    // 2: Fresh sky-blue / coastal turquoise pastel + navy plinth
     {
-      roof: '#505660',
-      leftWall: '#d6d0c6',
-      rightWall: '#b4ada2',
+      roof: '#475569',
+      leftWall: '#b8e1f2',
+      rightWall: '#92c3da',
       footprintFill: 'rgba(217, 119, 6, 0.28)',
       footprintStroke: '#b45309',
-      accent: '#b45309',
+      accent: '#0284c7',
     },
-    // 3: Older wielka płyta muted ochre-olive
+    // 3: Lively fresh mint / sage + sunny cream stripes
     {
-      roof: '#4b525c',
-      leftWall: '#d8d2ba',
-      rightWall: '#b7b096',
+      roof: '#4b5563',
+      leftWall: '#bde8cf',
+      rightWall: '#97cba9',
       footprintFill: 'rgba(180, 83, 9, 0.30)',
       footprintStroke: '#78350f',
-      accent: '#65a30d',
+      accent: '#eab308',
     },
-    // 4: Modern white + graphite + warm wood
+    // 4: Classic red-brick residential block
+    {
+      roof: '#4b525c',
+      leftWall: '#c96248',
+      rightWall: '#a44832',
+      footprintFill: 'rgba(185, 28, 28, 0.30)',
+      footprintStroke: '#991b1b',
+      accent: '#dc2626',
+    },
+    // 5: Warm golden-ochre clinker brick block
+    {
+      roof: '#475569',
+      leftWall: '#d9a452',
+      rightWall: '#b88337',
+      footprintFill: 'rgba(180, 83, 9, 0.30)',
+      footprintStroke: '#92400e',
+      accent: '#d97706',
+    },
+    // 6: Modern crisp white + warm wood panels + vibrant orange stairwell
     {
       roof: '#334155',
       leftWall: '#f8fafc',
       rightWall: '#dde4ed',
       footprintFill: 'rgba(217, 119, 6, 0.34)',
       footprintStroke: '#b45309',
-      accent: '#334155',
+      accent: '#f97316',
     },
-    // 5: Modern light graphite + cream + amber
+    // 7: Modern elegant light cream + deep navy-graphite bays
     {
       roof: '#2c3543',
-      leftWall: '#d7dfe8',
-      rightWall: '#b7c2cf',
+      leftWall: '#f6efe2',
+      rightWall: '#ddd3c0',
       footprintFill: 'rgba(245, 158, 11, 0.34)',
       footprintStroke: '#92400e',
-      accent: '#f59e0b',
+      accent: '#1e3a5f',
     },
   ]),
   dom: buildPalettes('dom', [
@@ -2698,8 +2752,26 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
       const depth = 46;
       const seed = q.ui * 13 + q.vi * 7 + qIdx;
+      const quarterTheme = Math.abs(seed) % 8;
+      // Harmonious estate pairings: ~73% dominant + close sister shade, ~27% lively contrasting accent
+      const QUARTER_ESTATE_PALETTES: ReadonlyArray<{
+        primary: number;
+        sister: number;
+        accent: number;
+      }> = [
+        { primary: 0, sister: 1, accent: 4 }, // Sunny honey + peach, red-brick accent
+        { primary: 1, sister: 0, accent: 6 }, // Peach-coral + sunny honey, modern white/orange accent
+        { primary: 2, sister: 3, accent: 7 }, // Sky-turquoise + mint-sage, modern navy/cream accent
+        { primary: 3, sister: 2, accent: 5 }, // Lively mint + sky-turquoise, ochre-brick accent
+        { primary: 4, sister: 0, accent: 5 }, // Classic red brick + warm honey-cream, ochre clinker accent
+        { primary: 5, sister: 4, accent: 6 }, // Golden-ochre clinker + red brick, modern white/wood accent
+        { primary: 6, sister: 7, accent: 4 }, // Modern white/wood + navy/cream, red-brick accent
+        { primary: 7, sister: 6, accent: 2 }, // Modern navy/cream + white/orange, fresh sky accent
+      ];
+      const estatePalette = QUARTER_ESTATE_PALETTES[quarterTheme];
+
       let stepCounter = 0;
-      let prevVariant = Math.abs(seed) % 6;
+      let prevVariant = estatePalette.primary;
       let prevType: BuildingType | null = null;
 
       const placeContiguousStrip = (
@@ -2720,7 +2792,18 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           const cu = (u0 + u1) / 2;
           const cv = (v0 + v1) / 2;
           const typ = pickFrontageBlockType(cu, cv, stepCounter, seed, prevType);
-          const variant = (prevVariant + 1 + (Math.abs(seed + stepCounter) % 3)) % 6;
+          const pick = Math.abs(seed * 7 + stepCounter * 17 + Math.round(cu + cv)) % 100;
+          let variant =
+            pick < 45
+              ? estatePalette.primary
+              : pick < 73
+                ? estatePalette.sister
+                : estatePalette.accent;
+          // Gentle anti-monotony swap between primary & sister so neighbors stay varied yet cohesive
+          if (stepCounter > 0 && variant === prevVariant && stepCounter % 3 === 1) {
+            variant =
+              variant === estatePalette.primary ? estatePalette.sister : estatePalette.primary;
+          }
 
           const placed = tryPushBlock(typ, u0, u1, v0, v1, variant, streetSide);
           if (placed) {
