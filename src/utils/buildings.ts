@@ -1423,7 +1423,8 @@ export interface UrbanPlazaSpec {
   padBox?: { uMin: number; uMax: number; vMin: number; vMax: number };
   walkwayAxis?: 'u' | 'v' | 'both';
   hasPergola?: boolean;
-  busShelterSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+  isFencedPark?: boolean;
+  hasGazebo?: boolean;
 }
 
 export type UrbanProp3D =
@@ -1699,12 +1700,11 @@ export type UrbanProp3D =
       maxY: number;
     }
   | {
-      propKind: 'busShelter';
+      propKind: 'parkGazebo';
       id: string;
       u: number;
       v: number;
-      axis: 'u' | 'v';
-      facingSign: 1 | -1;
+      radius: number;
       height: number;
       uMin: number;
       uMax: number;
@@ -4669,54 +4669,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     return bestBox;
   };
 
-  const matchBorderingAvenueSide = (
-    q: CityQuarter,
-    box: { uMin: number; uMax: number; vMin: number; vMax: number }
-  ): 'uMin' | 'uMax' | 'vMin' | 'vMax' | undefined => {
-    const midU = (box.uMin + box.uMax) * 0.5;
-    const midV = (box.vMin + box.vMax) * 0.5;
-    let bestSide: 'uMin' | 'uMax' | 'vMin' | 'vMax' | undefined;
-    let bestDist = 28;
-
-    for (const s of U_STREETS) {
-      if (s.kind !== 'avenue' || !streetCoversValue(s, midV, -4)) continue;
-      const half = s.asphaltWidth * 0.5 + s.sidewalkWidth;
-      if (Math.abs(s.coord + half - q.uMin) <= 10) {
-        const d = box.uMin - q.uMin;
-        if (d < bestDist) {
-          bestDist = d;
-          bestSide = 'uMin';
-        }
-      }
-      if (Math.abs(s.coord - half - q.uMax) <= 10) {
-        const d = q.uMax - box.uMax;
-        if (d < bestDist) {
-          bestDist = d;
-          bestSide = 'uMax';
-        }
-      }
-    }
-    for (const s of V_STREETS) {
-      if (s.kind !== 'avenue' || !streetCoversValue(s, midU, -4)) continue;
-      const half = s.asphaltWidth * 0.5 + s.sidewalkWidth;
-      if (Math.abs(s.coord + half - q.vMin) <= 10) {
-        const d = box.vMin - q.vMin;
-        if (d < bestDist) {
-          bestDist = d;
-          bestSide = 'vMin';
-        }
-      }
-      if (Math.abs(s.coord - half - q.vMax) <= 10) {
-        const d = q.vMax - box.vMax;
-        if (d < bestDist) {
-          bestDist = d;
-          bestSide = 'vMax';
-        }
-      }
-    }
-    return bestSide;
-  };
-
   // 1) Pasaże 3–4 pawilonów usługowych + szerokie zielono-brukowe aleje (q_2_3, q_3_6, q_3_5)
   for (const promQuarterId of ['q_2_3', 'q_3_6', 'q_3_5']) {
     const q = CITY_QUARTERS.find((cq) => cq.id === promQuarterId && cq.kind === 'blocks');
@@ -4972,6 +4924,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // 3) Automatyczne wypełnienie WSZYSTKICH pozostałych dużych (>= 64×64) i średnich (30×30..63×63)
   //    pustych placów w kwartałach blokowych (q.kind === 'blocks'), z pominięciem Rynku (q_1_6) i Kawiarni (q_0_5)
   let blockSquareSeq = 0;
+  let stationParkAssigned = false;
   for (const q of CITY_QUARTERS) {
     if (q.kind !== 'blocks' || q.id === 'q_1_6' || q.id === 'q_0_5') continue;
 
@@ -4984,6 +4937,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const isLarge = rw >= 64 && rh >= 64;
 
       if (isLarge) {
+        const isStationPark = q.id === 'q_2_4' && !stationParkAssigned;
+        if (isStationPark) {
+          stationParkAssigned = true;
+        }
         urbanPlazas.push({
           id: `up_sq_${q.id}_${++urbanPlazaSeq}`,
           quarterId: q.id,
@@ -4993,10 +4950,10 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           vMin: rect.vMin,
           vMax: rect.vMax,
           walkwayAxis: 'both',
-          hasPergola: blockSquareSeq++ % 2 === 0,
+          hasPergola: isStationPark ? false : blockSquareSeq++ % 2 === 0,
+          ...(isStationPark ? { isFencedPark: true, hasGazebo: true } : {}),
         });
       } else {
-        const busShelterSide = matchBorderingAvenueSide(q, rect);
         urbanPlazas.push({
           id: `up_isl_${q.id}_${++urbanPlazaSeq}`,
           quarterId: q.id,
@@ -5005,7 +4962,6 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           uMax: rect.uMax,
           vMin: rect.vMin,
           vMax: rect.vMax,
-          ...(busShelterSide ? { busShelterSide } : {}),
         });
       }
     }
@@ -7127,6 +7083,285 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           treeSize: 'normal',
         });
       }
+    } else if (up.kind === 'block_square' && up.isFencedPark) {
+      // Full City-Park-grade fenced square beside the Bus Station (`q_2_4`):
+      // wrought-iron perimeter fence with 4 gated entrances, central circular gazebo with steps,
+      // perimeter walking loop, central & entrance lamps, benches, and rich mixed trees.
+      const minDim = Math.min(pw, ph);
+      const fenceInset = 2.0;
+      const fu0 = round1(up.uMin + fenceInset);
+      const fu1 = round1(up.uMax - fenceInset);
+      const fv0 = round1(up.vMin + fenceInset);
+      const fv1 = round1(up.vMax - fenceInset);
+      const fenceHeight = 15;
+      const gatePostHeight = 17;
+      const crossPathWidth = 10;
+      const entranceHalfWidth = 7.5; // 15u wide open entrance matching the 10u cross path
+      const loopInset = Math.min(20, Math.max(10, minDim * 0.14));
+      const loopPathWidth = minDim >= 110 ? 8.5 : 7.0;
+      const centerR = Math.max(22, Math.min(34, minDim * 0.22));
+
+      // 1. Wrought-iron perimeter fence (identical style & span subdivision to q_2_2 City Park)
+      const addFencedSquarePost = (u: number, v: number, isGatePost: boolean) => {
+        const c = isoToCanvas(u, v);
+        const h = isGatePost ? gatePostHeight : fenceHeight + 1;
+        urbanProps.push({
+          propKind: 'parkFencePost',
+          id: `park_fpost_${++propSeq}`,
+          u: round1(u),
+          v: round1(v),
+          height: h,
+          isGatePost,
+          uMin: round1(u - 0.9),
+          uMax: round1(u + 0.9),
+          vMin: round1(v - 0.9),
+          vMax: round1(v + 0.9),
+          minX: c.x - 5,
+          maxX: c.x + 7,
+          minY: c.y - h - 4,
+          maxY: c.y + 4,
+        });
+      };
+
+      const addFencedSquareSpan = (
+        axis: 'u' | 'v',
+        fixedCoord: number,
+        fromCoord: number,
+        toCoord: number,
+        startIsGate: boolean,
+        endIsGate: boolean,
+        skipStartCorner = false,
+        skipEndCorner = false
+      ) => {
+        const spanLen = toCoord - fromCoord;
+        if (spanLen < 4) return;
+        const segCount = Math.max(1, Math.round(spanLen / 20));
+        const step = spanLen / segCount;
+        for (let i = 0; i <= segCount; i++) {
+          if (i === 0 && skipStartCorner) continue;
+          if (i === segCount && skipEndCorner) continue;
+          const pos = fromCoord + i * step;
+          const isGate = (i === 0 && startIsGate) || (i === segCount && endIsGate);
+          if (axis === 'u') {
+            addFencedSquarePost(pos, fixedCoord, isGate);
+          } else {
+            addFencedSquarePost(fixedCoord, pos, isGate);
+          }
+        }
+        for (let i = 0; i < segCount; i++) {
+          const a = fromCoord + i * step;
+          const b = fromCoord + (i + 1) * step;
+          const u1 = axis === 'u' ? a : fixedCoord;
+          const v1 = axis === 'u' ? fixedCoord : a;
+          const u2 = axis === 'u' ? b : fixedCoord;
+          const v2 = axis === 'u' ? fixedCoord : b;
+          const p1 = isoToCanvas(u1, v1);
+          const p2 = isoToCanvas(u2, v2);
+          urbanProps.push({
+            propKind: 'parkFenceSegment',
+            id: `park_fseg_${++propSeq}`,
+            u1: round1(u1),
+            v1: round1(v1),
+            u2: round1(u2),
+            v2: round1(v2),
+            axis,
+            height: fenceHeight,
+            uMin: round1(Math.min(u1, u2) - 0.6),
+            uMax: round1(Math.max(u1, u2) + 0.6),
+            vMin: round1(Math.min(v1, v2) - 0.6),
+            vMax: round1(Math.max(v1, v2) + 0.6),
+            minX: Math.min(p1.x, p2.x) - 3,
+            maxX: Math.max(p1.x, p2.x) + 6,
+            minY: Math.min(p1.y, p2.y) - fenceHeight - 4,
+            maxY: Math.max(p1.y, p2.y) + 4,
+          });
+        }
+      };
+
+      // 4 perimeter sides split cleanly at the 4 crossing-walkway entrances
+      addFencedSquareSpan('u', fv0, fu0, midU - entranceHalfWidth, false, true);
+      addFencedSquareSpan('u', fv0, midU + entranceHalfWidth, fu1, true, false);
+      addFencedSquareSpan('u', fv1, fu0, midU - entranceHalfWidth, false, true);
+      addFencedSquareSpan('u', fv1, midU + entranceHalfWidth, fu1, true, false);
+      addFencedSquareSpan('v', fu0, fv0, midV - entranceHalfWidth, false, true, true, false);
+      addFencedSquareSpan('v', fu0, midV + entranceHalfWidth, fv1, true, false, false, true);
+      addFencedSquareSpan('v', fu1, fv0, midV - entranceHalfWidth, false, true, true, false);
+      addFencedSquareSpan('v', fu1, midV + entranceHalfWidth, fv1, true, false, false, true);
+
+      // 2. Central circular roofed park gazebo with entry steps (`radius: 14`, `height: 28`)
+      if (up.hasGazebo) {
+        const gazeboR = 14;
+        const gazeboH = 28;
+        const gBox = {
+          uMin: round1(midU - gazeboR),
+          uMax: round1(midU + gazeboR),
+          vMin: round1(midV - gazeboR),
+          vMax: round1(midV + gazeboR),
+        };
+        const gc = isoToCanvas(midU, midV);
+        placedBoxes.push(gBox);
+        urbanProps.push({
+          propKind: 'parkGazebo',
+          id: `prop_gazebo_${++propSeq}`,
+          u: midU,
+          v: midV,
+          radius: gazeboR,
+          height: gazeboH,
+          uMin: gBox.uMin,
+          uMax: gBox.uMax,
+          vMin: gBox.vMin,
+          vMax: gBox.vMax,
+          minX: gc.x - 32,
+          maxX: gc.x + 36,
+          minY: gc.y - gazeboH - 20,
+          maxY: gc.y + 22,
+        });
+      }
+
+      // 3. Park street lamps: 4 diagonal lamps framing the central gazebo plaza + entrance lamps
+      const plazaLampDist = Math.max(19.5, centerR - 2.0);
+      const centralLamps = [
+        { u: round1(midU - plazaLampDist * 0.72), v: round1(midV - plazaLampDist * 0.72), h: 25 },
+        { u: round1(midU + plazaLampDist * 0.72), v: round1(midV - plazaLampDist * 0.72), h: 25 },
+        { u: round1(midU - plazaLampDist * 0.72), v: round1(midV + plazaLampDist * 0.72), h: 25 },
+        { u: round1(midU + plazaLampDist * 0.72), v: round1(midV + plazaLampDist * 0.72), h: 25 },
+      ];
+      for (const lp of centralLamps) {
+        const lBox = { uMin: lp.u - 1.8, uMax: lp.u + 1.8, vMin: lp.v - 1.8, vMax: lp.v + 1.8 };
+        if (!canPlaceLocal(lBox, 26, 1.5)) continue;
+        placedBoxes.push(lBox);
+        urbanProps.push(makeLampProp(lp.u, lp.v, lp.h));
+      }
+
+      const lampGateOff = entranceHalfWidth + 3.0;
+      const entranceLamps = [
+        { u: round1(midU - lampGateOff), v: round1(fv0 + 3.8) },
+        { u: round1(midU + lampGateOff), v: round1(fv0 + 3.8) },
+        { u: round1(midU - lampGateOff), v: round1(fv1 - 3.8) },
+        { u: round1(midU + lampGateOff), v: round1(fv1 - 3.8) },
+        { u: round1(fu0 + 3.8), v: round1(midV - lampGateOff) },
+        { u: round1(fu0 + 3.8), v: round1(midV + lampGateOff) },
+        { u: round1(fu1 - 3.8), v: round1(midV - lampGateOff) },
+        { u: round1(fu1 - 3.8), v: round1(midV + lampGateOff) },
+      ];
+      for (const lp of entranceLamps) {
+        const lBox = { uMin: lp.u - 1.8, uMax: lp.u + 1.8, vMin: lp.v - 1.8, vMax: lp.v + 1.8 };
+        if (!canPlaceLocal(lBox, 25, 1.8)) continue;
+        placedBoxes.push(lBox);
+        urbanProps.push(makeLampProp(lp.u, lp.v, 23));
+      }
+
+      // 4. Park benches: 4 facing inward around the gazebo plaza (offset clear of walkway/step axes)
+      //    plus 2–4 benches along the main crossing avenues
+      const rimDist = round1(Math.max(18.5, centerR - 2.6));
+      const rimShift = round1(Math.min(11.5, Math.max(8.5, centerR * 0.34)));
+      const parkBenches: Array<{ u: number; v: number; axis: 'u' | 'v'; facing: 1 | -1 }> = [
+        { u: round1(midU - rimShift), v: round1(midV - rimDist), axis: 'u', facing: 1 },
+        { u: round1(midU + rimShift), v: round1(midV + rimDist), axis: 'u', facing: -1 },
+        { u: round1(midU - rimDist), v: round1(midV + rimShift), axis: 'v', facing: 1 },
+        { u: round1(midU + rimDist), v: round1(midV - rimShift), axis: 'v', facing: -1 },
+      ];
+
+      const loopU0 = up.uMin + loopInset;
+      const loopU1 = up.uMax - loopInset;
+      const loopV0 = up.vMin + loopInset;
+      const loopV1 = up.vMax - loopInset;
+      const innerLoopU0 = loopU0 + loopPathWidth * 0.5;
+      const innerLoopU1 = loopU1 - loopPathWidth * 0.5;
+      const innerLoopV0 = loopV0 + loopPathWidth * 0.5;
+      const innerLoopV1 = loopV1 - loopPathWidth * 0.5;
+
+      const aveBenchOff = crossPathWidth * 0.5 + 3.4;
+      if (midU - centerR - innerLoopU0 >= 14) {
+        const midULeft = round1((innerLoopU0 + (midU - centerR)) * 0.5);
+        parkBenches.push({ u: midULeft, v: round1(midV + aveBenchOff), axis: 'u', facing: -1 });
+      }
+      if (innerLoopU1 - (midU + centerR) >= 14) {
+        const midURight = round1(((midU + centerR) + innerLoopU1) * 0.5);
+        parkBenches.push({ u: midURight, v: round1(midV - aveBenchOff), axis: 'u', facing: 1 });
+      }
+      if (midV - centerR - innerLoopV0 >= 14) {
+        const midVTop = round1((innerLoopV0 + (midV - centerR)) * 0.5);
+        parkBenches.push({ u: round1(midU - aveBenchOff), v: midVTop, axis: 'v', facing: 1 });
+      }
+      if (innerLoopV1 - (midV + centerR) >= 14) {
+        const midVBot = round1(((midV + centerR) + innerLoopV1) * 0.5);
+        parkBenches.push({ u: round1(midU + aveBenchOff), v: midVBot, axis: 'v', facing: -1 });
+      }
+
+      for (const bc of parkBenches) {
+        const halfU = bc.axis === 'u' ? 3.8 : 1.7;
+        const halfV = bc.axis === 'u' ? 1.7 : 3.8;
+        const bBox = {
+          uMin: round1(bc.u - halfU),
+          uMax: round1(bc.u + halfU),
+          vMin: round1(bc.v - halfV),
+          vMax: round1(bc.v + halfV),
+        };
+        if (!canPlaceLocal(bBox, 10, 1.4)) continue;
+        placedBoxes.push(bBox);
+        urbanProps.push(makeBenchProp(bc.u, bc.v, bc.axis, bc.facing));
+      }
+
+      // 5. Lush mixed deciduous & conifer trees across all 4 lawn quadrants
+      //    (strictly clear of fence, perimeter loop, crossing paths, central plaza, lamps & benches)
+      const isPointOnFencedParkPath = (u: number, v: number, pad: number): boolean => {
+        if (Math.hypot(u - midU, v - midV) < centerR + pad) return true;
+        if (Math.abs(u - midU) < crossPathWidth * 0.5 + pad) return true;
+        if (Math.abs(v - midV) < crossPathWidth * 0.5 + pad) return true;
+        const halfLoop = loopPathWidth * 0.5 + pad;
+        const inOuterU = u >= loopU0 - halfLoop && u <= loopU1 + halfLoop;
+        const inOuterV = v >= loopV0 - halfLoop && v <= loopV1 + halfLoop;
+        if (inOuterU && (Math.abs(v - loopV0) < halfLoop || Math.abs(v - loopV1) < halfLoop)) return true;
+        if (inOuterV && (Math.abs(u - loopU0) < halfLoop || Math.abs(u - loopU1) < halfLoop)) return true;
+        return false;
+      };
+
+      let fpSeed = 734921;
+      const nextFpRand = () => {
+        fpSeed = (fpSeed * 1664525 + 1013904223) >>> 0;
+        return fpSeed / 4294967296;
+      };
+      const placedFencedParkTrees: Array<{ u: number; v: number }> = [];
+      const fpTreeMargin = fenceInset + 6.5;
+      const fpTreeStep = minDim >= 170 ? 20 : 15;
+      const fpMinTreeSpacing = minDim >= 170 ? 18.5 : 14.5;
+
+      for (let u = up.uMin + fpTreeMargin; u <= up.uMax - fpTreeMargin; u += fpTreeStep) {
+        for (let v = up.vMin + fpTreeMargin; v <= up.vMax - fpTreeMargin; v += fpTreeStep) {
+          const ju = round1(u + (nextFpRand() - 0.5) * (fpTreeStep * 0.42));
+          const jv = round1(v + (nextFpRand() - 0.5) * (fpTreeStep * 0.42));
+          if (
+            ju < up.uMin + fpTreeMargin ||
+            ju > up.uMax - fpTreeMargin ||
+            jv < up.vMin + fpTreeMargin ||
+            jv > up.vMax - fpTreeMargin
+          ) {
+            continue;
+          }
+          if (isPointOnFencedParkPath(ju, jv, 5.2)) continue;
+          if (placedFencedParkTrees.some((t) => Math.hypot(t.u - ju, t.v - jv) < fpMinTreeSpacing)) {
+            continue;
+          }
+          // Skip ~22% for airy natural park glades
+          if (nextFpRand() < 0.22) continue;
+
+          const tBox = { uMin: ju - 3.0, uMax: ju + 3.0, vMin: jv - 3.0, vMax: jv + 3.0 };
+          if (!canPlaceLocal(tBox, 36, 1.8)) continue;
+          if (hasNearbySpatialProp(ju, jv, 11.5)) continue;
+
+          const isConifer = nextFpRand() < 0.34;
+          const crownRadius = isConifer ? 7.5 + nextFpRand() * 2.2 : 8.2 + nextFpRand() * 2.8;
+          const height = isConifer ? 31 + nextFpRand() * 9 : 28 + nextFpRand() * 10;
+          const variant = Math.floor(nextFpRand() * 4);
+          placedBoxes.push(tBox);
+          placedFencedParkTrees.push({ u: ju, v: jv });
+          recordSpatialProp(ju, jv);
+          urbanProps.push(
+            makeTreeProp(ju, jv, isConifer ? 'conifer' : 'deciduous', crownRadius, height, variant)
+          );
+        }
+      }
     } else if (up.kind === 'block_square') {
       const centerR = Math.min(pw, ph) * 0.2;
 
@@ -7239,65 +7474,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         });
       }
     } else {
-      // 'green_island': medium urban greenery island + optional glass-and-steel bus shelter along main avenues
+      // 'green_island': medium urban greenery island with trees and lamps
       const turfLawn = {
         uMin: round1(up.uMin + 2.4),
         uMax: round1(up.uMax - 2.4),
         vMin: round1(up.vMin + 2.4),
         vMax: round1(up.vMax - 2.4),
       };
-
-      if (up.busShelterSide) {
-        const side = up.busShelterSide;
-        const axis: 'u' | 'v' = side === 'vMin' || side === 'vMax' ? 'u' : 'v';
-        const facingSign: 1 | -1 = side === 'vMax' || side === 'uMax' ? 1 : -1;
-        const halfU = axis === 'u' ? 7.0 : 3.2;
-        const halfV = axis === 'u' ? 3.2 : 7.0;
-        const su =
-          side === 'uMin'
-            ? round1(up.uMin + halfU + 2.5)
-            : side === 'uMax'
-              ? round1(up.uMax - halfU - 2.5)
-              : midU;
-        const sv =
-          side === 'vMin'
-            ? round1(up.vMin + halfV + 2.5)
-            : side === 'vMax'
-              ? round1(up.vMax - halfV - 2.5)
-              : midV;
-        const shBox = {
-          uMin: round1(su - halfU),
-          uMax: round1(su + halfU),
-          vMin: round1(sv - halfV),
-          vMax: round1(sv + halfV),
-        };
-        if (canPlaceLocal(shBox, 18, 2.0)) {
-          const c = isoToCanvas(su, sv);
-          placedBoxes.push(shBox);
-          urbanProps.push({
-            propKind: 'busShelter',
-            id: `prop_shelter_${++propSeq}`,
-            u: su,
-            v: sv,
-            axis,
-            facingSign,
-            height: 13.5,
-            uMin: shBox.uMin,
-            uMax: shBox.uMax,
-            vMin: shBox.vMin,
-            vMax: shBox.vMax,
-            minX: c.x - 22,
-            maxX: c.x + 24,
-            minY: c.y - 24,
-            maxY: c.y + 14,
-          });
-          // Trim turf lawn rect past the shelter so remaining trees sit symmetrically on the open turf
-          if (side === 'uMin') turfLawn.uMin = Math.max(turfLawn.uMin, round1(shBox.uMax + 2.5));
-          else if (side === 'uMax') turfLawn.uMax = Math.min(turfLawn.uMax, round1(shBox.uMin - 2.5));
-          else if (side === 'vMin') turfLawn.vMin = Math.max(turfLawn.vMin, round1(shBox.vMax + 2.5));
-          else turfLawn.vMax = Math.min(turfLawn.vMax, round1(shBox.vMin - 2.5));
-        }
-      }
 
       // 1–2 street lamps
       const islLamps = [

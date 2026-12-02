@@ -133,7 +133,7 @@ export function renderBuildingFootprints(
       prop.propKind !== 'outdoorGymStation' &&
       prop.propKind !== 'bikeRackProp' &&
       prop.propKind !== 'woodenPergola' &&
-      prop.propKind !== 'busShelter'
+      prop.propKind !== 'parkGazebo'
     ) {
       continue;
     }
@@ -144,6 +144,25 @@ export function renderBuildingFootprints(
         prop.maxY < viewBounds.minY ||
         prop.minY > viewBounds.maxY)
     ) {
+      continue;
+    }
+    if (prop.propKind === 'parkGazebo') {
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const ang = (k + 0.5) * (Math.PI / 4);
+        const pt = isoToCanvas(
+          prop.u + Math.cos(ang) * prop.radius,
+          prop.v + Math.sin(ang) * prop.radius
+        );
+        if (k === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(201, 73, 53, 0.52)';
+      ctx.fill();
+      ctx.lineWidth = 1.4 * invScale;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
       continue;
     }
     const pBack = isoToCanvas(prop.uMin, prop.vMax);
@@ -173,9 +192,7 @@ export function renderBuildingFootprints(
                 ? 'rgba(14, 165, 233, 0.5)'
                 : prop.propKind === 'woodenPergola'
                   ? 'rgba(180, 83, 9, 0.5)'
-                  : prop.propKind === 'busShelter'
-                    ? 'rgba(2, 132, 199, 0.52)'
-                    : 'rgba(234, 88, 12, 0.45)';
+                  : 'rgba(234, 88, 12, 0.45)';
     ctx.fill();
     ctx.lineWidth = 1.4 * invScale;
     ctx.strokeStyle = '#1e293b';
@@ -8407,14 +8424,543 @@ const CONIFER_TREE_PALETTES = [
 ] as const;
 
 /**
+ * Detailed cartoon-style 3D vector renderer for the circular/octagonal roofed park gazebo
+ * (`propKind: 'parkGazebo'`) with raised stone-and-timber platform, front entry steps,
+ * wrought-iron & timber balustrade, 8 slender columns, decorative eave frieze, terracotta
+ * conical shingled roof with SW/SE shading, and ornamental roof finial.
+ */
+function drawParkGazebo3D(
+  ctx: CanvasRenderingContext2D,
+  prop: Extract<UrbanProp3D, { propKind: 'parkGazebo' }>,
+  invScale: number
+) {
+  const cu = prop.u;
+  const cv = prop.v;
+  const R = prop.radius;
+  const h = prop.height;
+  const ink = '#1e293b';
+
+  const deckZ = 4.6;
+  const railBotZ = deckZ + 0.8;
+  const railTopZ = deckZ + 4.4;
+  const eaveZ = deckZ + 12.6;
+  const apexZ = h + 5.5;
+  const roofR = R + 2.5;
+  const friezeR = R + 0.9;
+
+  // Regular octagon aligned with cardinal iso axes: edge 5->6 faces -v (sunlit SW front walkway)
+  const octAngles: number[] = [];
+  for (let k = 0; k < 8; k++) {
+    octAngles.push((k + 0.5) * (Math.PI / 4));
+  }
+  const octUV = (radius: number, k: number) => {
+    const a = octAngles[k & 7];
+    return { u: cu + Math.cos(a) * radius, v: cv + Math.sin(a) * radius };
+  };
+  const octPt = (radius: number, k: number, z: number) => {
+    const uv = octUV(radius, k);
+    return isoPtZ(uv.u, uv.v, z);
+  };
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Soft ground shadow cast across the stone plaza beneath gazebo & entry steps
+  const centerScreen = isoToCanvas(cu, cv);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(
+    centerScreen.x + 4.5,
+    centerScreen.y + 2.4,
+    R * 1.54,
+    R * 0.77,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Front entry steps geometry along edge 5 -> 6 (v = vEdge, facing -v sunlit walkway)
+  const vEdge = cv - Math.sin((3 * Math.PI) / 8) * R;
+  const stepHalfW = R * 0.30;
+  const stepU0 = cu - stepHalfW;
+  const stepU1 = cu + stepHalfW;
+  const stepDepth = 1.85;
+  const cheekW = 0.95;
+
+  // Soft shadow under protruding entry steps
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(stepU0 - cheekW, vEdge + 0.2, 0.05),
+      isoPtZ(stepU1 + cheekW + 1.4, vEdge + 0.2, 0.05),
+      isoPtZ(stepU1 + cheekW + 1.4, vEdge - stepDepth * 3 - 0.8, 0.05),
+      isoPtZ(stepU0 - cheekW, vEdge - stepDepth * 3 - 0.8, 0.05),
+    ],
+    'rgba(15, 23, 42, 0.20)'
+  );
+
+  // 2. Raised octagonal stone plinth (`z = 0..deckZ`) — visible front-facing faces: 5->6, 6->7, 7->0
+  const plinthFaces: Array<{ k: number; fill: string }> = [
+    { k: 5, fill: '#d8d3c8' }, // sunlit SW front-left face (with steps)
+    { k: 6, fill: '#c2c8d1' }, // bottom-center transition face
+    { k: 7, fill: '#94a3b8' }, // shaded SE front-right face
+  ];
+  for (const pf of plinthFaces) {
+    const kNext = (pf.k + 1) & 7;
+    const b0 = octPt(R, pf.k, 0);
+    const b1 = octPt(R, kNext, 0);
+    const t1 = octPt(R, kNext, deckZ);
+    const t0 = octPt(R, pf.k, deckZ);
+    drawIsoQuad(ctx, [b0, b1, t1, t0], pf.fill, ink, 0.95 * invScale);
+
+    // Subtle stone block mid-joint line on plinth face
+    const midB = { x: (b0.x + b1.x) * 0.5, y: (b0.y + b1.y) * 0.5 };
+    const midT = { x: (t0.x + t1.x) * 0.5, y: (t0.y + t1.y) * 0.5 };
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
+    ctx.lineWidth = 0.65 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(midB.x, midB.y);
+    ctx.lineTo(midT.x, midT.y);
+    ctx.stroke();
+  }
+
+  // Octagonal stone curb top rim + warm wooden plank interior floor (`z = deckZ`)
+  const rimPts = Array.from({ length: 8 }, (_, k) => octPt(R, k, deckZ));
+  drawIsoQuad(ctx, rimPts, '#e5e0d5', ink, 1.0 * invScale);
+
+  const woodR = R * 0.87;
+  const woodPts = Array.from({ length: 8 }, (_, k) => octPt(woodR, k, deckZ));
+  drawIsoQuad(ctx, woodPts, '#c98a4b', ink, 0.75 * invScale);
+
+  // Subtle wooden plank lines clipped cleanly inside the wooden floor octagon
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < woodPts.length; i++) {
+    if (i === 0) ctx.moveTo(woodPts[i].x, woodPts[i].y);
+    else ctx.lineTo(woodPts[i].x, woodPts[i].y);
+  }
+  ctx.closePath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.34)';
+  ctx.lineWidth = 0.7 * invScale;
+  ctx.beginPath();
+  for (let dv = -woodR + 2.2; dv <= woodR - 2.0; dv += 2.6) {
+    const pA = isoPtZ(cu - woodR, cv + dv, deckZ);
+    const pB = isoPtZ(cu + woodR, cv + dv, deckZ);
+    ctx.moveTo(pA.x, pA.y);
+    ctx.lineTo(pB.x, pB.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Subtle decorative circular inlay medallion in the center of the timber floor
+  const floorCenter = isoPtZ(cu, cv, deckZ);
+  ctx.fillStyle = '#b47438';
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.45)';
+  ctx.lineWidth = 0.7 * invScale;
+  ctx.beginPath();
+  ctx.ellipse(floorCenter.x, floorCenter.y, R * 0.34, R * 0.17, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 3. Entry steps leading up onto the gazebo platform (from front -v walkway onto edge 5->6)
+  // Left stone cheek wall (smaller u -> behind steps in isometric painter's order)
+  drawIsoBox(
+    ctx,
+    stepU0 - cheekW,
+    stepU0,
+    vEdge - stepDepth * 2.9,
+    vEdge + 0.4,
+    0,
+    3.6,
+    { roof: '#e7e2d7', leftWall: '#d5cfc2', rightWall: '#94a3b8', outline: ink },
+    invScale,
+    0.75
+  );
+
+  // 3 descending stone steps (top -> middle -> bottom = back-to-front in -v)
+  const stepSpecs = [
+    { v0: vEdge - stepDepth, v1: vEdge + 0.4, zTop: 3.45 },
+    { v0: vEdge - stepDepth * 2, v1: vEdge - stepDepth, zTop: 2.30 },
+    { v0: vEdge - stepDepth * 3, v1: vEdge - stepDepth * 2, zTop: 1.15 },
+  ];
+  for (const st of stepSpecs) {
+    drawIsoBox(
+      ctx,
+      stepU0,
+      stepU1,
+      st.v0,
+      st.v1,
+      0,
+      st.zTop,
+      { roof: '#ebe6dc', leftWall: '#cbd5e1', rightWall: '#94a3b8', outline: ink },
+      invScale,
+      0.75
+    );
+  }
+
+  // Right stone cheek wall (larger u -> strictly in front of steps)
+  drawIsoBox(
+    ctx,
+    stepU1,
+    stepU1 + cheekW,
+    vEdge - stepDepth * 2.9,
+    vEdge + 0.4,
+    0,
+    3.6,
+    { roof: '#e7e2d7', leftWall: '#d5cfc2', rightWall: '#94a3b8', outline: ink },
+    invScale,
+    0.75
+  );
+
+  // 4. Depth-sorted 8 slender gazebo columns + 7 open balustrade spans (skip entrance edge 5->6)
+  type GazeboPart =
+    | { kind: 'rail'; k: number; depth: number }
+    | { kind: 'column'; k: number; depth: number }
+    | { kind: 'innerBench'; depth: number };
+
+  const colRadius = R * 0.91;
+  const parts: GazeboPart[] = [];
+  for (let k = 0; k < 8; k++) {
+    const uv = octUV(colRadius, k);
+    parts.push({ kind: 'column', k, depth: uv.u - uv.v + 0.05 });
+    if (k !== 5) {
+      const uvNext = octUV(colRadius, (k + 1) & 7);
+      parts.push({
+        kind: 'rail',
+        k,
+        depth: (uv.u + uvNext.u) * 0.5 - (uv.v + uvNext.v) * 0.5,
+      });
+    }
+  }
+  // Cozy built-in wooden bench tucked along the rear interior side (near edge 1->2 / 2->3)
+  const benchCenterUV = octUV(R * 0.62, 2);
+  parts.push({ kind: 'innerBench', depth: benchCenterUV.u - benchCenterUV.v });
+
+  parts.sort((a, b) => a.depth - b.depth);
+
+  for (const part of parts) {
+    if (part.kind === 'innerBench') {
+      // Built-in warm timber bench on back edge inside the gazebo
+      const a0 = octUV(R * 0.70, 1);
+      const a1 = octUV(R * 0.70, 2);
+      const b0 = octUV(R * 0.54, 1);
+      const b1 = octUV(R * 0.54, 2);
+      const seatZ = deckZ + 2.1;
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(a0.u, a0.v, seatZ),
+          isoPtZ(a1.u, a1.v, seatZ),
+          isoPtZ(b1.u, b1.v, seatZ),
+          isoPtZ(b0.u, b0.v, seatZ),
+        ],
+        '#92400e',
+        ink,
+        0.7 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(b0.u, b0.v, deckZ),
+          isoPtZ(b1.u, b1.v, deckZ),
+          isoPtZ(b1.u, b1.v, seatZ),
+          isoPtZ(b0.u, b0.v, seatZ),
+        ],
+        '#78350f',
+        ink,
+        0.65 * invScale
+      );
+    } else if (part.kind === 'rail') {
+      const k0 = part.k;
+      const k1 = (k0 + 1) & 7;
+      const uv0 = octUV(colRadius, k0);
+      const uv1 = octUV(colRadius, k1);
+
+      // Vertical wrought-iron balusters (4 evenly spaced spindles)
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.95 * invScale;
+      ctx.beginPath();
+      for (let s = 1; s <= 4; s++) {
+        const t = s / 5;
+        const su = uv0.u + (uv1.u - uv0.u) * t;
+        const sv = uv0.v + (uv1.v - uv0.v) * t;
+        const pB = isoPtZ(su, sv, railBotZ);
+        const pT = isoPtZ(su, sv, railTopZ);
+        ctx.moveTo(pB.x, pB.y);
+        ctx.lineTo(pT.x, pT.y);
+      }
+      ctx.stroke();
+
+      // Lower dark iron rail
+      const lb0 = isoPtZ(uv0.u, uv0.v, railBotZ);
+      const lb1 = isoPtZ(uv1.u, uv1.v, railBotZ);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.65 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(lb0.x, lb0.y);
+      ctx.lineTo(lb1.x, lb1.y);
+      ctx.stroke();
+
+      // Mid decorative cross-bracing diamond in balustrade panel
+      const midU = (uv0.u + uv1.u) * 0.5;
+      const midV = (uv0.v + uv1.v) * 0.5;
+      const midZ = (railBotZ + railTopZ) * 0.5;
+      const crL = isoPtZ(uv0.u + (uv1.u - uv0.u) * 0.22, uv0.v + (uv1.v - uv0.v) * 0.22, midZ);
+      const crR = isoPtZ(uv0.u + (uv1.u - uv0.u) * 0.78, uv0.v + (uv1.v - uv0.v) * 0.78, midZ);
+      const crT = isoPtZ(midU, midV, railTopZ - 0.35);
+      const crB = isoPtZ(midU, midV, railBotZ + 0.35);
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.72)';
+      ctx.lineWidth = 0.8 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(crL.x, crL.y);
+      ctx.lineTo(crT.x, crT.y);
+      ctx.lineTo(crR.x, crR.y);
+      ctx.lineTo(crB.x, crB.y);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Upper handrail (dark outline + warm varnished wood top cap)
+      const lt0 = isoPtZ(uv0.u, uv0.v, railTopZ);
+      const lt1 = isoPtZ(uv1.u, uv1.v, railTopZ);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.4 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(lt0.x, lt0.y);
+      ctx.lineTo(lt1.x, lt1.y);
+      ctx.stroke();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.25 * invScale;
+      ctx.stroke();
+    } else {
+      // Slender cream-white painted timber/cast-iron pavilion column with pedestal base & capital
+      const uv = octUV(colRadius, part.k);
+      const bot = isoPtZ(uv.u, uv.v, deckZ);
+      const top = isoPtZ(uv.u, uv.v, eaveZ);
+
+      // Pedestal base block
+      const colHalf = 0.9;
+      drawIsoBox(
+        ctx,
+        uv.u - colHalf,
+        uv.u + colHalf,
+        uv.v - colHalf,
+        uv.v + colHalf,
+        deckZ,
+        deckZ + 2.2,
+        { roof: '#f8fafc', leftWall: '#f1f5f9', rightWall: '#cbd5e1', outline: ink },
+        invScale,
+        0.65
+      );
+
+      // Column shaft (crisp ink outline + sunlit cream shaft + subtle shadow highlight)
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3.2 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bot.x, bot.y - 2.0);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.75 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bot.x - 0.25, bot.y - 2.0);
+      ctx.lineTo(top.x - 0.25, top.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 0.75 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(bot.x + 0.55, bot.y - 2.0);
+      ctx.lineTo(top.x + 0.55, top.y);
+      ctx.stroke();
+
+      // Column capital collar right under eave frieze
+      const capPt = isoPtZ(uv.u, uv.v, eaveZ - 1.5);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.75 * invScale;
+      ctx.beginPath();
+      ctx.ellipse(capPt.x, capPt.y, 2.2, 1.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Sloped wrought-iron entry handrails flanking the front steps (joining columns 5 & 6 to cheek walls)
+  const col5UV = octUV(colRadius, 5);
+  const col6UV = octUV(colRadius, 6);
+  const stepRailPairs: Array<[{ x: number; y: number }, { x: number; y: number }]> = [
+    [
+      isoPtZ(col5UV.u, col5UV.v, railTopZ),
+      isoPtZ(stepU0 - cheekW * 0.5, vEdge - stepDepth * 2.6, 3.6 + 1.5),
+    ],
+    [
+      isoPtZ(col6UV.u, col6UV.v, railTopZ),
+      isoPtZ(stepU1 + cheekW * 0.5, vEdge - stepDepth * 2.6, 3.6 + 1.5),
+    ],
+  ];
+  for (const [rStart, rEnd] of stepRailPairs) {
+    // Small front handrail post on top of cheek wall
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.5 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(rEnd.x, rEnd.y + 1.6);
+    ctx.lineTo(rEnd.x, rEnd.y);
+    ctx.stroke();
+
+    // Sloped handrail bar
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.0 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(rStart.x, rStart.y);
+    ctx.lineTo(rEnd.x, rEnd.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 1.0 * invScale;
+    ctx.stroke();
+  }
+
+  // 5. Decorative cream eave frieze & shaded soffit ring below the conical roof (`z = eaveZ - 1.7 .. eaveZ`)
+  const friezeFaces: Array<{ k: number; fill: string }> = [
+    { k: 5, fill: '#f8fafc' },
+    { k: 6, fill: '#e2e8f0' },
+    { k: 7, fill: '#cbd5e1' },
+  ];
+  for (const ff of friezeFaces) {
+    const kNext = (ff.k + 1) & 7;
+    const b0 = octPt(friezeR, ff.k, eaveZ - 1.7);
+    const b1 = octPt(friezeR, kNext, eaveZ - 1.7);
+    const t1 = octPt(friezeR, kNext, eaveZ + 0.2);
+    const t0 = octPt(friezeR, ff.k, eaveZ + 0.2);
+    drawIsoQuad(ctx, [b0, b1, t1, t0], ff.fill, ink, 0.85 * invScale);
+  }
+
+  // 6. Octagonal conical tiled roof (`z = eaveZ .. apexZ`) with overhang, shingle rows & SW/SE shading
+  const apexPt = isoPtZ(cu, cv, apexZ);
+  // Warm terracotta / burgundy shingle palette for strong contrast against lush green park trees
+  const roofFacePalette: Record<number, string> = {
+    0: '#8a2d22', // right-back shaded
+    1: '#7c261d', // back-right dark shade
+    2: '#8a2f24', // back shade
+    3: '#b94433', // back-left lit
+    4: '#d95843', // sunlit left
+    5: '#cf4c38', // sunlit front-left SW
+    6: '#b03b2c', // front-bottom mid-tone
+    7: '#8f2e23', // shaded front-right SE
+  };
+
+  // Sort the 8 triangular roof facets back-to-front by edge midpoint isometric depth
+  const roofFacets = Array.from({ length: 8 }, (_, k) => {
+    const uv0 = octUV(roofR, k);
+    const uv1 = octUV(roofR, (k + 1) & 7);
+    return {
+      k,
+      depth: (uv0.u + uv1.u) * 0.5 - (uv0.v + uv1.v) * 0.5,
+    };
+  }).sort((a, b) => a.depth - b.depth);
+
+  for (const rf of roofFacets) {
+    const k0 = rf.k;
+    const k1 = (k0 + 1) & 7;
+    const p0 = octPt(roofR, k0, eaveZ);
+    const p1 = octPt(roofR, k1, eaveZ);
+    const fill = roofFacePalette[k0] ?? '#b03b2c';
+
+    // Main triangular roof facet
+    drawIsoQuad(ctx, [p0, p1, apexPt], fill, ink, 1.05 * invScale);
+
+    // Subtle shingle courses on visible front & side facets
+    if (k0 === 3 || k0 === 4 || k0 === 5 || k0 === 6 || k0 === 7 || k0 === 0) {
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.26)';
+      ctx.lineWidth = 0.65 * invScale;
+      ctx.beginPath();
+      for (const t of [0.28, 0.56, 0.80]) {
+        const s0x = p0.x + (apexPt.x - p0.x) * t;
+        const s0y = p0.y + (apexPt.y - p0.y) * t;
+        const s1x = p1.x + (apexPt.x - p1.x) * t;
+        const s1y = p1.y + (apexPt.y - p1.y) * t;
+        ctx.moveTo(s0x, s0y);
+        ctx.lineTo(s1x, s1y);
+      }
+      ctx.stroke();
+    }
+
+    // Subtle sunlit highlight glint on the brightest SW facet (k = 5)
+    if (k0 === 5) {
+      const h0 = { x: p0.x + (p1.x - p0.x) * 0.18, y: p0.y + (p1.y - p0.y) * 0.18 };
+      const h1 = { x: p0.x + (p1.x - p0.x) * 0.44, y: p0.y + (p1.y - p0.y) * 0.44 };
+      drawIsoQuad(
+        ctx,
+        [
+          { x: h0.x + (apexPt.x - h0.x) * 0.14, y: h0.y + (apexPt.y - h0.y) * 0.14 },
+          { x: h1.x + (apexPt.x - h1.x) * 0.14, y: h1.y + (apexPt.y - h1.y) * 0.14 },
+          { x: apexPt.x - 0.6, y: apexPt.y + 1.4 },
+        ],
+        'rgba(255, 237, 213, 0.22)'
+      );
+    }
+  }
+
+  // Crisp outer hip ridges & dark lower eave trim along visible front edges
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.2 * invScale;
+  ctx.beginPath();
+  for (const k of [4, 5, 6, 7]) {
+    const p0 = octPt(roofR, k, eaveZ);
+    const p1 = octPt(roofR, (k + 1) & 7, eaveZ);
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+  }
+  ctx.stroke();
+
+  // 7. Ornamental brass-and-iron roof finial / spire atop the conical peak
+  // Small dark metal peak cap
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.85 * invScale;
+  ctx.beginPath();
+  ctx.ellipse(apexPt.x, apexPt.y + 0.4, 2.8, 1.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Slender spire needle
+  const spireTopY = apexPt.y - 6.2;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.5 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(apexPt.x, apexPt.y - 0.2);
+  ctx.lineTo(apexPt.x, spireTopY);
+  ctx.stroke();
+
+  // Warm golden-brass finial orb
+  ctx.fillStyle = '#fbbf24';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.8 * invScale;
+  ctx.beginPath();
+  ctx.arc(apexPt.x, apexPt.y - 3.6, 1.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
  * Renders pre-sorted 3D urban props (park fountain, black wrought-iron park fence,
- * trees, benches, and park street lamps) in exact isometric Painter's Algorithm order.
+ * trees, benches, park gazebo, and park street lamps) in exact isometric Painter's Algorithm order.
  */
 function drawUrbanProp3D(
   ctx: CanvasRenderingContext2D,
   prop: UrbanProp3D,
   invScale: number
 ) {
+  if (prop.propKind === 'parkGazebo') {
+    drawParkGazebo3D(ctx, prop, invScale);
+    return;
+  }
+
   if (prop.propKind === 'fountain') {
     const c = isoToCanvas(prop.u, prop.v);
     const rx = prop.radius * 1.42;
@@ -10258,136 +10804,6 @@ function drawUrbanProp3D(
     return;
   }
 
-  if (prop.propKind === 'busShelter') {
-    const u0 = prop.uMin;
-    const u1 = prop.uMax;
-    const v0 = prop.vMin;
-    const v1 = prop.vMax;
-    const h = prop.height;
-    const alongU = prop.axis === 'u';
-
-    ctx.save();
-    // 1. Ground shadow
-    const sB = isoToCanvas(u0, v1);
-    const sR = isoToCanvas(u1, v1);
-    const sF = isoToCanvas(u1, v0);
-    const sL = isoToCanvas(u0, v0);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-    ctx.beginPath();
-    ctx.moveTo(sB.x + 3.2, sB.y - 1.2);
-    ctx.lineTo(sR.x + 3.2, sR.y - 1.2);
-    ctx.lineTo(sF.x + 3.2, sF.y - 1.2);
-    ctx.lineTo(sL.x + 3.2, sL.y - 1.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // 2. Back & side glass wind-screens with dark steel framing
-    const gFill = 'rgba(186, 230, 253, 0.56)';
-    const frameCol = '#1e293b';
-    if (alongU) {
-      // Shelter elongated along u, open toward v0 (facingSign === -1) or v1 (facingSign === 1)
-      const backV = prop.facingSign === -1 ? v1 : v0;
-      const frontV = prop.facingSign === -1 ? v0 : v1;
-      const bk0 = isoPtZ(u0, backV, 0.6);
-      const bk1 = isoPtZ(u1, backV, 0.6);
-      const bk2 = isoPtZ(u1, backV, h);
-      const bk3 = isoPtZ(u0, backV, h);
-      drawIsoQuad(ctx, [bk0, bk1, bk2, bk3], gFill, frameCol, 1.1 * invScale);
-
-      // Transit timetable ad-panel on back wall
-      const p0 = isoPtZ(u0 + 2.2, backV, 2.2);
-      const p1 = isoPtZ(u0 + 5.8, backV, 2.2);
-      const p2 = isoPtZ(u0 + 5.8, backV, h - 2.4);
-      const p3 = isoPtZ(u0 + 2.2, backV, h - 2.4);
-      drawIsoQuad(ctx, [p0, p1, p2, p3], '#f8fafc', '#334155', 0.8 * invScale);
-
-      // Waiting bench inside shelter
-      const bn0 = isoPtZ(u0 + 6.4, (backV + frontV) * 0.5, 3.0);
-      const bn1 = isoPtZ(u1 - 1.8, (backV + frontV) * 0.5, 3.0);
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 2.4 * invScale;
-      ctx.beginPath();
-      ctx.moveTo(bn0.x, bn0.y);
-      ctx.lineTo(bn1.x, bn1.y);
-      ctx.stroke();
-
-      // Two side glass panels
-      for (const su of [u0, u1]) {
-        const sd0 = isoPtZ(su, backV, 0.6);
-        const sd1 = isoPtZ(su, frontV, 0.6);
-        const sd2 = isoPtZ(su, frontV, h);
-        const sd3 = isoPtZ(su, backV, h);
-        drawIsoQuad(ctx, [sd0, sd1, sd2, sd3], gFill, frameCol, 1.0 * invScale);
-      }
-    } else {
-      // Shelter elongated along v, open toward u0 (facingSign === -1) or u1 (facingSign === 1)
-      const backU = prop.facingSign === -1 ? u1 : u0;
-      const frontU = prop.facingSign === -1 ? u0 : u1;
-      const bk0 = isoPtZ(backU, v0, 0.6);
-      const bk1 = isoPtZ(backU, v1, 0.6);
-      const bk2 = isoPtZ(backU, v1, h);
-      const bk3 = isoPtZ(backU, v0, h);
-      drawIsoQuad(ctx, [bk0, bk1, bk2, bk3], gFill, frameCol, 1.1 * invScale);
-
-      const p0 = isoPtZ(backU, v0 + 2.2, 2.2);
-      const p1 = isoPtZ(backU, v0 + 5.8, 2.2);
-      const p2 = isoPtZ(backU, v0 + 5.8, h - 2.4);
-      const p3 = isoPtZ(backU, v0 + 2.2, h - 2.4);
-      drawIsoQuad(ctx, [p0, p1, p2, p3], '#f8fafc', '#334155', 0.8 * invScale);
-
-      const bn0 = isoPtZ((backU + frontU) * 0.5, v0 + 6.4, 3.0);
-      const bn1 = isoPtZ((backU + frontU) * 0.5, v1 - 1.8, 3.0);
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 2.4 * invScale;
-      ctx.beginPath();
-      ctx.moveTo(bn0.x, bn0.y);
-      ctx.lineTo(bn1.x, bn1.y);
-      ctx.stroke();
-
-      for (const sv of [v0, v1]) {
-        const sd0 = isoPtZ(backU, sv, 0.6);
-        const sd1 = isoPtZ(frontU, sv, 0.6);
-        const sd2 = isoPtZ(frontU, sv, h);
-        const sd3 = isoPtZ(backU, sv, h);
-        drawIsoQuad(ctx, [sd0, sd1, sd2, sd3], gFill, frameCol, 1.0 * invScale);
-      }
-    }
-
-    // 3. Slim cantilevered dark graphite roof canopy with transit-blue trim
-    const ov = 1.0;
-    const rB = isoPtZ(u0 - ov, v1 + ov, h + 1.4);
-    const rR = isoPtZ(u1 + ov, v1 + ov, h + 1.4);
-    const rF = isoPtZ(u1 + ov, v0 - ov, h + 1.4);
-    const rL = isoPtZ(u0 - ov, v0 - ov, h + 1.4);
-    const cL = isoPtZ(u0 - ov, v0 - ov, h);
-    const cF = isoPtZ(u1 + ov, v0 - ov, h);
-    const cR = isoPtZ(u1 + ov, v1 + ov, h);
-    drawIsoQuad(ctx, [cL, cF, rF, rL], '#0284c7', '#1e293b', 0.85 * invScale);
-    drawIsoQuad(ctx, [cF, cR, rR, rF], '#0369a1', '#1e293b', 0.85 * invScale);
-    drawIsoQuad(ctx, [rB, rR, rF, rL], '#334155', '#1e293b', 1.05 * invScale);
-
-    // 4. Yellow bus-stop totem pole standing beside the shelter
-    const signBase = isoPtZ(u1 + 2.2, v0 - 0.5, 0);
-    const signTop = isoPtZ(u1 + 2.2, v0 - 0.5, h + 3.5);
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1.5 * invScale;
-    ctx.beginPath();
-    ctx.moveTo(signBase.x, signBase.y);
-    ctx.lineTo(signTop.x, signTop.y);
-    ctx.stroke();
-
-    ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 0.85 * invScale;
-    ctx.beginPath();
-    ctx.arc(signTop.x, signTop.y - 1.2, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.restore();
-    return;
-  }
-
   // Park street lamp
   const c = isoToCanvas(prop.u, prop.v);
   const h = prop.height;
@@ -10569,8 +10985,8 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `bikerack:${prop.axis}`;
     case 'woodenPergola':
       return `pergola:${Math.round(prop.width)}:${Math.round(prop.depth)}`;
-    case 'busShelter':
-      return `shelter:${prop.axis}:${prop.facingSign}`;
+    case 'parkGazebo':
+      return `parkGazebo|${Math.round(prop.radius)}|${Math.round(prop.height)}`;
   }
 }
 
@@ -10640,11 +11056,13 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + 28);
     minY = Math.min(minY, anchor.y - prop.height - 16);
     maxY = Math.max(maxY, anchor.y + 16);
-  } else if (prop.propKind === 'busShelter') {
-    minX = Math.min(minX, anchor.x - 22);
-    maxX = Math.max(maxX, anchor.x + 24);
-    minY = Math.min(minY, anchor.y - prop.height - 14);
-    maxY = Math.max(maxY, anchor.y + 14);
+  } else if (prop.propKind === 'parkGazebo') {
+    const rx = prop.radius * 1.42 + 12;
+    const ry = prop.radius * 0.71 + 10;
+    minX = Math.min(minX, anchor.x - rx);
+    maxX = Math.max(maxX, anchor.x + rx + 6);
+    minY = Math.min(minY, anchor.y - prop.height - 18);
+    maxY = Math.max(maxY, anchor.y + ry + 6);
   }
 
   minX = Math.floor(minX);

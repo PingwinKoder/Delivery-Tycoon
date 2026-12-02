@@ -1518,6 +1518,216 @@ export function drawUrbanPlazaGround(
     return;
   }
 
+  if (plaza.isFencedPark) {
+    // City-Park-grade fenced park (`q_2_4` beside Bus Station):
+    // lush mowed grass, subtle organic lawn patches, perimeter walking loop, crossing paths,
+    // central circular gazebo plaza, and crisp upright deterministic grass tufts.
+    const minDim = Math.min(w, h);
+    const loopInset = Math.min(20, Math.max(10, minDim * 0.14));
+    const loopPathWidth = minDim >= 110 ? 8.5 : 7.0;
+    const crossPathWidth = 10;
+    const plazaRadius = Math.max(22, Math.min(34, minDim * 0.22));
+    const loopU0 = uMin + loopInset;
+    const loopU1 = uMax - loopInset;
+    const loopV0 = vMin + loopInset;
+    const loopV1 = vMax - loopInset;
+
+    // 1. Outer dark ink curb + rich lively park grass base
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    ctx.fillRect(uMin - 1.4, vMin - 1.4, w + 2.8, h + 2.8);
+    ctx.fillStyle = '#5eb054';
+    ctx.fillRect(uMin, vMin, w, h);
+
+    // 2. Clipped lawn texture: subtle mowing bands + organic darker/lighter meadow patches
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(uMin, vMin, w, h);
+    ctx.clip();
+
+    const stripeW = 14;
+    ctx.fillStyle = 'rgba(74, 155, 68, 0.22)';
+    for (let su = uMin; su < uMax; su += stripeW * 2) {
+      ctx.fillRect(su, vMin, stripeW, h);
+    }
+
+    const seed =
+      Math.abs(Math.round(uMin * 17 + vMin * 31 + w * 13 + h * 7)) ^ 0x51a7b3;
+    const rand = mulberry32(seed);
+    for (let pi = 0; pi < 14; pi++) {
+      const pu = uMin + rand() * w;
+      const pv = vMin + rand() * h;
+      const rx = 10 + rand() * 18;
+      const ry = 8 + rand() * 15;
+      ctx.fillStyle =
+        pi % 2 === 0 ? 'rgba(61, 132, 54, 0.20)' : 'rgba(124, 179, 71, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(pu, pv, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft inner perimeter shade right inside the iron fence
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.10)';
+    ctx.lineWidth = 3.2;
+    ctx.strokeRect(uMin + 1.6, vMin + 1.6, Math.max(2, w - 3.2), Math.max(2, h - 3.2));
+    ctx.restore();
+
+    // 3. Stone walkways: crossing avenues + perimeter walking loop + central circular gazebo plaza
+    const traceFencedParkPaths = (extra: number) => {
+      const hwCross = crossPathWidth * 0.5 + extra;
+      const hwLoop = loopPathWidth * 0.5 + extra;
+
+      // Main crossing avenues connecting all 4 gated park entrances
+      ctx.fillRect(uMin - 1.2, midV - hwCross, w + 2.4, hwCross * 2);
+      ctx.fillRect(midU - hwCross, vMin - 1.2, hwCross * 2, h + 2.4);
+
+      // Perimeter walking loop framing all 4 lawn quadrants
+      ctx.fillRect(
+        loopU0 - hwLoop,
+        loopV0 - hwLoop,
+        loopU1 - loopU0 + hwLoop * 2,
+        hwLoop * 2
+      );
+      ctx.fillRect(
+        loopU0 - hwLoop,
+        loopV1 - hwLoop,
+        loopU1 - loopU0 + hwLoop * 2,
+        hwLoop * 2
+      );
+      ctx.fillRect(
+        loopU0 - hwLoop,
+        loopV0 - hwLoop,
+        hwLoop * 2,
+        loopV1 - loopV0 + hwLoop * 2
+      );
+      ctx.fillRect(
+        loopU1 - hwLoop,
+        loopV0 - hwLoop,
+        hwLoop * 2,
+        loopV1 - loopV0 + hwLoop * 2
+      );
+
+      // Central circular stone plaza
+      ctx.beginPath();
+      ctx.arc(midU, midV, plazaRadius + extra, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    traceFencedParkPaths(1.35);
+    ctx.fillStyle = '#e2dacb';
+    traceFencedParkPaths(0);
+
+    // Decorative inner stone paver ring & subtle gazebo pad footprint inside central plaza
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.arc(midU, midV, plazaRadius - 4.0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (plaza.hasGazebo) {
+      ctx.fillStyle = '#d4cab6';
+      ctx.beginPath();
+      ctx.arc(midU, midV, 14.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.36)';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+    }
+
+    // 4. Deterministic upright grass tufts across all 4 lawn quadrants (strictly clear of stone paths)
+    const isOnStonePath = (u: number, v: number, pad: number): boolean => {
+      if (Math.hypot(u - midU, v - midV) < plazaRadius + pad) return true;
+      if (Math.abs(u - midU) < crossPathWidth * 0.5 + pad) return true;
+      if (Math.abs(v - midV) < crossPathWidth * 0.5 + pad) return true;
+      const hwL = loopPathWidth * 0.5 + pad;
+      const inU = u >= loopU0 - hwL && u <= loopU1 + hwL;
+      const inV = v >= loopV0 - hwL && v <= loopV1 + hwL;
+      if (inU && (Math.abs(v - loopV0) < hwL || Math.abs(v - loopV1) < hwL)) return true;
+      if (inV && (Math.abs(u - loopU0) < hwL || Math.abs(u - loopU1) < hwL)) return true;
+      return false;
+    };
+
+    // Convert screen-pixel offset (ox, oy) back to iso (u, v) so grass blades stand crisp & upright
+    const drawUprightIsoTuft = (
+      tu: number,
+      tv: number,
+      scale: number,
+      blades: 2 | 3,
+      lean: number
+    ) => {
+      const pt = (ox: number, oy: number) => ({
+        u: tu + 0.5 * ox + oy,
+        v: tv + 0.5 * ox - oy,
+      });
+      const th = 4.4 * scale;
+      const spread = 3.0 * scale;
+
+      // Soft dark-green base accent under tuft
+      const sL = pt(-2.2 * scale, 0.5 * scale);
+      const sR = pt(2.2 * scale, 0.5 * scale);
+      ctx.strokeStyle = 'rgba(42, 68, 20, 0.28)';
+      ctx.lineWidth = 1.45 * scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sL.u, sL.v);
+      ctx.lineTo(sR.u, sR.v);
+      ctx.stroke();
+
+      ctx.strokeStyle = GROUND_PALETTE.grassTuft;
+      ctx.lineWidth = 1.15 * scale;
+      ctx.beginPath();
+
+      // Left blade
+      const l0 = pt(-0.45 * scale, 0);
+      const lC = pt(-spread * 0.72 + lean * 0.4, -th * 0.56);
+      const l1 = pt(-spread + lean * 0.6, -th * 0.86);
+      ctx.moveTo(l0.u, l0.v);
+      ctx.quadraticCurveTo(lC.u, lC.v, l1.u, l1.v);
+
+      // Right blade
+      const r0 = pt(0.45 * scale, 0);
+      const rC = pt(spread * 0.70 + lean * 0.4, -th * 0.54);
+      const r1 = pt(spread * 0.94 + lean * 0.6, -th * 0.82);
+      ctx.moveTo(r0.u, r0.v);
+      ctx.quadraticCurveTo(rC.u, rC.v, r1.u, r1.v);
+
+      if (blades === 3) {
+        const m0 = pt(0, 0);
+        const mC = pt(lean * 0.35, -th * 0.64);
+        const m1 = pt(lean * 0.85, -th * 1.10);
+        ctx.moveTo(m0.u, m0.v);
+        ctx.quadraticCurveTo(mC.u, mC.v, m1.u, m1.v);
+      }
+      ctx.stroke();
+    };
+
+    const tuftStep = minDim >= 150 ? 15 : 12;
+    const tuftMargin = 4.5;
+    for (let tu = uMin + tuftMargin; tu <= uMax - tuftMargin; tu += tuftStep) {
+      for (let tv = vMin + tuftMargin; tv <= vMax - tuftMargin; tv += tuftStep) {
+        if (rand() < 0.26) continue;
+        const ju = tu + (rand() - 0.5) * (tuftStep * 0.55);
+        const jv = tv + (rand() - 0.5) * (tuftStep * 0.55);
+        if (
+          ju < uMin + tuftMargin ||
+          ju > uMax - tuftMargin ||
+          jv < vMin + tuftMargin ||
+          jv > vMax - tuftMargin
+        ) {
+          continue;
+        }
+        if (isOnStonePath(ju, jv, 2.8)) continue;
+        const tScale = 0.78 + rand() * 0.36;
+        const blades: 2 | 3 = rand() < 0.55 ? 3 : 2;
+        const lean = (rand() - 0.5) * 1.4;
+        drawUprightIsoTuft(ju, jv, tScale, blades, lean);
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
   // Outer dark curb + lush manicured lawn base
   ctx.fillStyle = GROUND_PALETTE.inkOutline;
   ctx.fillRect(uMin - 1.3, vMin - 1.3, w + 2.6, h + 2.6);
