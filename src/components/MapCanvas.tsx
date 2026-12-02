@@ -35,6 +35,7 @@ import {
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
+import { PixiCityStage } from '../utils/pixiRenderer';
 import {
   GAS_STATION_PRICE_PYLONS,
   type ParkedScooterRenderEntry,
@@ -368,7 +369,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   controllerRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pixiHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pixiStageRef = useRef<PixiCityStage | null>(null);
   const texturesRef = useRef<ProceduralTextures | null>(null);
   const groundBufferRef = useRef<StaticGroundBuffer | null>(null);
   const viewportGroundCacheRef = useRef<ViewportGroundCache | null>(null);
@@ -895,6 +898,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       texturesRef.current = createProceduralTextures(ctx);
     }
 
+    const pixiStage = new PixiCityStage();
+    pixiStageRef.current = pixiStage;
+
     const updateCanvasSize = () => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
@@ -909,6 +915,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       viewportRef.current = { width, height };
+      pixiStage.resize(width, height, dpr);
 
       if (!initializedCameraRef.current) {
         const curBaseNode = propsRef.current.baseNode;
@@ -935,6 +942,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           MAP_SIZE
         );
       }
+
+      return { width, height, dpr };
     };
 
     let cachedQuickBoxesRef: OrderEconomyState['quickBoxes'] | undefined = undefined;
@@ -1016,6 +1025,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           groundKey,
           groundBufferRef.current
         );
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
+      } else if (groundBufferRef.current) {
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
       }
 
       const atlasKey = `w${curBaseDepot.warehouseTier}:f${isFootprintOnly ? 1 : 0}`;
@@ -2467,9 +2479,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
 
-      // 1. Update Viewport Ground Cache ONLY on camera/viewport/static-ground change,
-      //    then blit the entire static ground in a single drawImage call (1:1 physical pixels, no double-scaling)
-      if (groundBufferRef.current) {
+      // 1. Render static ground & roads on GPU via PixiJS when ready (clear transparent 2D overlay only),
+      //    or fall back seamlessly to Viewport Ground Cache on 2D canvas during async init / non-WebGL devices
+      if (groundBufferRef.current && pixiStage.isReady()) {
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
+        pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
+        ctx.clearRect(0, 0, vw, vh);
+        if (viewportGroundCacheRef.current) {
+          disposeViewportGroundCache(viewportGroundCacheRef.current);
+          viewportGroundCacheRef.current = null;
+        }
+      } else if (groundBufferRef.current) {
         if (!viewportGroundCacheRef.current) {
           viewportGroundCacheRef.current = createViewportGroundCache();
         }
@@ -2870,7 +2890,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let hasNotifiedMapReady = false;
     let mapReadyRafId: number | null = null;
 
-    updateCanvasSize();
+    const initialMetrics = updateCanvasSize();
+    const pixiHost = pixiHostRef.current;
+    if (pixiHost) {
+      void pixiStage.init(
+        pixiHost,
+        initialMetrics.width,
+        initialMetrics.height,
+        initialMetrics.dpr
+      );
+    }
     ensureStaticCaches();
     const resizeObserver = new ResizeObserver(updateCanvasSize);
     resizeObserver.observe(container);
@@ -2900,6 +2929,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
       pressedArrowKeysRef.current.clear();
+      pixiStage.destroy();
+      if (pixiStageRef.current === pixiStage) {
+        pixiStageRef.current = null;
+      }
       disposeViewportGroundCache(viewportGroundCacheRef.current);
       viewportGroundCacheRef.current = null;
       disposeStaticGroundBuffer(groundBufferRef.current);
@@ -2914,13 +2947,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-full h-full overflow-hidden bg-[#161b22]"
+      className="fixed inset-0 isolate w-full h-full overflow-hidden bg-[#161b22]"
     >
+      <div
+        ref={pixiHostRef}
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      />
       <canvas
         ref={canvasRef}
         data-testid="map-canvas"
         aria-label="Interaktywna mapa miasta Delivery Tycoon"
-        className="block w-full h-full touch-none cursor-default"
+        className="relative z-10 block w-full h-full touch-none cursor-default"
       />
     </div>
   );
