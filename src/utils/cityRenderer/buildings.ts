@@ -1027,6 +1027,10 @@ function drawBuilding3DVector(
     drawClinic3DVector(ctx, b, p, invScale);
     return;
   }
+  if (b.typ === 'blok_maly' || b.typ === 'blok_sredni' || b.typ === 'blok_wysoki') {
+    drawApartmentBlock3DVector(ctx, b, p, invScale);
+    return;
+  }
   if (b.typ === 'sklep') {
     drawMarket3DVector(ctx, b, p, invScale);
     return;
@@ -5733,6 +5737,1268 @@ function drawSmallKiosk3DVector(
   }
 }
 
+interface ApartmentBlockTheme {
+  style: 'renovated' | 'panel' | 'modern';
+  wallL: string;
+  wallR: string;
+  plinthL: string;
+  plinthR: string;
+  accentL: string;
+  accentR: string;
+  stairBandL: string;
+  stairBandR: string;
+  balconyPanelL: string;
+  balconyPanelR: string;
+  windowFrame: string;
+  glassL: string;
+  glassR: string;
+  soffitWood?: string;
+  creamBayL?: string;
+  creamBayR?: string;
+  roofDeck: string;
+  parapetL: string;
+  parapetR: string;
+  chimneyL: string;
+  chimneyR: string;
+  shopAwningMain: string;
+  shopAwningStripe: string;
+}
+
+const APARTMENT_BLOCK_THEMES: readonly ApartmentBlockTheme[] = [
+  // 0: Style A — Renovated warm cream-sand with terracotta/amber bands
+  {
+    style: 'renovated',
+    wallL: '#f4e8d4',
+    wallR: '#d9c7ad',
+    plinthL: '#78716c',
+    plinthR: '#57534e',
+    accentL: '#d97706',
+    accentR: '#b45309',
+    stairBandL: '#ebd5b3',
+    stairBandR: '#cfb58f',
+    balconyPanelL: '#e6cfa8',
+    balconyPanelR: '#c8b087',
+    windowFrame: '#f8fafc',
+    glassL: '#bae6fd',
+    glassR: '#7dd3fc',
+    roofDeck: '#525b68',
+    parapetL: '#64748b',
+    parapetR: '#475569',
+    chimneyL: '#b45309',
+    chimneyR: '#92400e',
+    shopAwningMain: '#dc2626',
+    shopAwningStripe: '#fefce8',
+  },
+  // 1: Style A — Renovated pale sage/sky-blue with graphite & sky accents
+  {
+    style: 'renovated',
+    wallL: '#dcece6',
+    wallR: '#bdd2ca',
+    plinthL: '#64748b',
+    plinthR: '#475569',
+    accentL: '#475569',
+    accentR: '#334155',
+    stairBandL: '#c7dfd8',
+    stairBandR: '#a8c4bc',
+    balconyPanelL: '#cfe3dd',
+    balconyPanelR: '#afc8c0',
+    windowFrame: '#f8fafc',
+    glassL: '#bae6fd',
+    glassR: '#7dd3fc',
+    roofDeck: '#475569',
+    parapetL: '#475569',
+    parapetR: '#334155',
+    chimneyL: '#94a3b8',
+    chimneyR: '#64748b',
+    shopAwningMain: '#0284c7',
+    shopAwningStripe: '#f0f9ff',
+  },
+  // 2: Style B — Older atmospheric "wielka płyta" warm concrete beige-grey
+  {
+    style: 'panel',
+    wallL: '#d6d0c6',
+    wallR: '#b4ada2',
+    plinthL: '#64748b',
+    plinthR: '#475569',
+    accentL: '#9a6b54',
+    accentR: '#7c5442',
+    stairBandL: '#c9c2b7',
+    stairBandR: '#a8a095',
+    balconyPanelL: '#a6a095',
+    balconyPanelR: '#878177',
+    windowFrame: '#e2e8f0',
+    glassL: '#93c5fd',
+    glassR: '#60a5fa',
+    roofDeck: '#505660',
+    parapetL: '#64748b',
+    parapetR: '#475569',
+    chimneyL: '#9a3412',
+    chimneyR: '#7c2d12',
+    shopAwningMain: '#b45309',
+    shopAwningStripe: '#fef3c7',
+  },
+  // 3: Style B — Older atmospheric "wielka płyta" faded ochre-olive
+  {
+    style: 'panel',
+    wallL: '#d8d2ba',
+    wallR: '#b7b096',
+    plinthL: '#57534e',
+    plinthR: '#44403c',
+    accentL: '#6b7280',
+    accentR: '#4b5563',
+    stairBandL: '#cbc5ab',
+    stairBandR: '#aba489',
+    balconyPanelL: '#aba68e',
+    balconyPanelR: '#8c8770',
+    windowFrame: '#e5e7eb',
+    glassL: '#93c5fd',
+    glassR: '#60a5fa',
+    roofDeck: '#4b525c',
+    parapetL: '#57534e',
+    parapetR: '#44403c',
+    chimneyL: '#a16207',
+    chimneyR: '#854d0e',
+    shopAwningMain: '#15803d',
+    shopAwningStripe: '#f0fdf4',
+  },
+  // 4: Style C — Modern pure white + graphite vertical fins + warm oak wood loggia soffits
+  {
+    style: 'modern',
+    wallL: '#f8fafc',
+    wallR: '#dde4ed',
+    plinthL: '#334155',
+    plinthR: '#1e293b',
+    accentL: '#334155',
+    accentR: '#1e293b',
+    stairBandL: '#334155',
+    stairBandR: '#1e293b',
+    balconyPanelL: '#cbd5e1',
+    balconyPanelR: '#94a3b8',
+    windowFrame: '#1e293b',
+    glassL: '#38bdf8',
+    glassR: '#0284c7',
+    soffitWood: '#b45309',
+    roofDeck: '#3b4656',
+    parapetL: '#334155',
+    parapetR: '#1e293b',
+    chimneyL: '#64748b',
+    chimneyR: '#475569',
+    shopAwningMain: '#059669',
+    shopAwningStripe: '#ecfdf5',
+  },
+  // 5: Style C — Modern light graphite + cream facade bays + amber detail
+  {
+    style: 'modern',
+    wallL: '#d7dfe8',
+    wallR: '#b7c2cf',
+    plinthL: '#1e293b',
+    plinthR: '#0f172a',
+    accentL: '#f59e0b',
+    accentR: '#d97706',
+    stairBandL: '#334155',
+    stairBandR: '#1e293b',
+    balconyPanelL: '#475569',
+    balconyPanelR: '#334155',
+    windowFrame: '#1e293b',
+    glassL: '#38bdf8',
+    glassR: '#0284c7',
+    creamBayL: '#f5efe4',
+    creamBayR: '#dfd6c5',
+    soffitWood: '#d97706',
+    roofDeck: '#334155',
+    parapetL: '#1e293b',
+    parapetR: '#0f172a',
+    chimneyL: '#475569',
+    chimneyR: '#334155',
+    shopAwningMain: '#d97706',
+    shopAwningStripe: '#fffbeb',
+  },
+];
+
+/**
+ * Detailed cartoon-style 3D vector renderer for multi-story residential apartment blocks
+ * (`blok_maly` 3p, `blok_sredni` 5p, `blok_wysoki` 7p).
+ * Supports 3 architectural styles (6 deterministic variants `b.colorVariant % 6`):
+ *  - Style A (0, 1): Renovated post-thermal-modernization warm pastel blocks
+ *  - Style B (2, 3): Older atmospheric "wielka płyta" precast concrete panel blocks
+ *  - Style C (4, 5): Modern contemporary apartment towers with tall glazing & glass balustrades
+ * Engineered strictly for wall-to-wall 0 px gap L/U strips:
+ *  - Gable side walls stay 100% flush (`out = 0`) so nothing ever clips into neighboring blocks.
+ *  - Front facades use recessed loggias & ultra-shallow balconies, half-floor-offset stairwell shafts,
+ *    colorful flower boxes, occasional awnings, optional ground-floor shops on tall blocks,
+ *    and rich flat roofs (elevator penthouses, chimneys, hatches, antennas, solar & green strips).
+ */
+function drawApartmentBlock3DVector(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  p: BuildingPrismPoints,
+  invScale: number
+) {
+  const variant = Math.abs(b.colorVariant) % APARTMENT_BLOCK_THEMES.length;
+  const theme = APARTMENT_BLOCK_THEMES[variant];
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const floors = Math.max(3, b.pietra || (b.typ === 'blok_wysoki' ? 7 : b.typ === 'blok_sredni' ? 5 : 3));
+  const ink = '#1e293b';
+
+  // Open long frontage (never a shared wall-to-wall gable):
+  // Strips along v ('uMin'/'uMax') expose their open frontage on right wall uMax;
+  // strips along u ('vMin'/'vMax') expose their open frontage on left wall vMin.
+  const frontOnRight =
+    b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? true
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? false
+        : lenV > lenU;
+  const sideOnRight = !frontOnRight;
+  const frontLen = frontOnRight ? lenV : lenU;
+  const sideLen = sideOnRight ? lenV : lenU;
+
+  const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
+    x: a.x + (c.x - a.x) * t,
+    y: a.y + (c.y - a.y) * t,
+  });
+
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const wallBox = (onRight: boolean, f0: number, f1: number, out0: number, out1: number) => {
+    const a = Math.min(f0, f1);
+    const c = Math.max(f0, f1);
+    return onRight
+      ? { uMin: u1 + out0, uMax: u1 + out1, vMin: v0 + lenV * a, vMax: v0 + lenV * c }
+      : { uMin: u0 + lenU * a, uMax: u0 + lenU * c, vMin: v0 - out1, vMax: v0 - out0 };
+  };
+
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.75,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
+
+  const drawWallLine = (
+    onRight: boolean,
+    f0: number,
+    z0: number,
+    f1: number,
+    z1: number,
+    stroke: string,
+    lw = 0.75,
+    out = 0
+  ) => {
+    const a = wallPt(onRight, f0, z0, out);
+    const c = wallPt(onRight, f1, z1, out);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw * invScale;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.stroke();
+  };
+
+  // Deterministic archetype-safe hash (depends ONLY on variant, floors, bay, floor — never world position)
+  const hashSlot = (bay: number, fl: number, salt: number): number =>
+    Math.abs((variant * 37 + floors * 19 + bay * 13 + fl * 29 + salt * 7) % 97);
+
+  const flowerPalette = ['#ef4444', '#facc15', '#ec4899', '#f97316', '#f8fafc', '#fb7185'];
+
+  // Isometric window-sill / balustrade flower box with lush green foliage & colorful blooms
+  const drawFlowerBox = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    zBase: number,
+    seed: number,
+    out = 0
+  ) => {
+    const potColor = theme.style === 'modern' ? '#334155' : '#9a3412';
+    drawWallQuad(onRight, f0, f1, zBase, zBase + 1.5, potColor, ink, 0.5, out);
+    const tufts = 3;
+    const span = f1 - f0;
+    for (let ti = 0; ti < tufts; ti++) {
+      const tf = f0 + span * ((ti + 0.5) / tufts);
+      const pt = wallPt(onRight, tf, zBase + 2.0, out);
+      ctx.fillStyle = ti % 2 === 0 ? '#16a34a' : '#22c55e';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+      // Tiny colorful flower blossom dot
+      const blossom = flowerPalette[(seed + ti * 2) % flowerPalette.length];
+      ctx.fillStyle = blossom;
+      ctx.beginPath();
+      ctx.arc(pt.x + (ti - 1) * 0.35, pt.y - 0.45, 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  // Standard isometric framed apartment window with diagonal glare + optional warm interior tint
+  const drawApartmentWindow = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    panes: number,
+    warmInterior: boolean,
+    wideSill: boolean
+  ) => {
+    const glassFill = warmInterior
+      ? onRight
+        ? '#fde68a'
+        : '#fef3c7'
+      : onRight
+        ? theme.glassR
+        : theme.glassL;
+    const framePad = (f1 - f0) * 0.06;
+    // Outer frame (white on renovated/panel, dark anthracite on modern)
+    drawWallQuad(onRight, f0, f1, z0, z1, theme.windowFrame, ink, 0.65);
+    drawWallQuad(
+      onRight,
+      f0 + framePad,
+      f1 - framePad,
+      z0 + 0.55,
+      z1 - 0.55,
+      glassFill,
+      ink,
+      0.55
+    );
+    // Subtle dark lower interior shadow inside room
+    drawWallQuad(
+      onRight,
+      f0 + framePad,
+      f1 - framePad,
+      z0 + 0.6,
+      z0 + Math.min(2.2, (z1 - z0) * 0.25),
+      'rgba(15, 23, 42, 0.2)'
+    );
+    // Diagonal white reflection streak strictly on wall plane
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0 + (f1 - f0) * 0.16, z1 - 0.7),
+        wallPt(onRight, f0 + (f1 - f0) * 0.44, z1 - 0.7),
+        wallPt(onRight, f0 + (f1 - f0) * 0.22, z0 + 0.8),
+        wallPt(onRight, f0 + (f1 - f0) * 0.08, z0 + 0.8),
+      ],
+      'rgba(255, 255, 255, 0.42)'
+    );
+    // Mullions between panes
+    for (let pi = 1; pi < panes; pi++) {
+      const mf = f0 + ((f1 - f0) * pi) / panes;
+      drawWallLine(onRight, mf, z0 + 0.5, mf, z1 - 0.5, theme.windowFrame, 0.75);
+      drawWallLine(onRight, mf, z0 + 0.5, mf, z1 - 0.5, 'rgba(30, 41, 59, 0.5)', 0.45);
+    }
+    // Sill line below window
+    const sillExt = wideSill ? (f1 - f0) * 0.08 : (f1 - f0) * 0.03;
+    drawWallQuad(
+      onRight,
+      f0 - sillExt,
+      f1 + sillExt,
+      z0 - (wideSill ? 1.0 : 0.65),
+      z0 + 0.1,
+      wideSill ? '#cbd5e1' : '#e2e8f0',
+      ink,
+      0.55
+    );
+  };
+
+  // Floor vertical geometry
+  const plinthH = 5.4;
+  const topCorniceH = 3.8;
+  const usableH = h - topCorniceH;
+  const floorH = usableH / floors;
+
+  // ===========================================================================
+  // 1. MAIN BUILDING SHELL, PLINTH, PANEL SEAMS & STYLE ACCENT BANDS
+  // ===========================================================================
+  drawIsoQuad(ctx, [p.bLeft, p.bFront, p.tFront, p.tLeft], theme.wallL, ink, 1.15 * invScale);
+  drawIsoQuad(ctx, [p.bFront, p.bRight, p.tRight, p.tFront], theme.wallR, ink, 1.15 * invScale);
+
+  // Base plinth wrapping both visible walls
+  drawWallQuad(false, 0, 1, 0, plinthH, theme.plinthL, ink, 0.8);
+  drawWallQuad(true, 0, 1, 0, plinthH, theme.plinthR, ink, 0.8);
+
+  if (theme.style === 'renovated') {
+    // Ground floor slightly warmer/deeper plaster band + crisp colored upper frieze below roofline
+    drawWallQuad(false, 0, 1, h - topCorniceH, h - 0.4, theme.accentL, ink, 0.8);
+    drawWallQuad(true, 0, 1, h - topCorniceH, h - 0.4, theme.accentR, ink, 0.8);
+    // Thin decorative mid-level horizontal accent belt above ground floor
+    drawWallQuad(false, 0, 1, floorH - 1.0, floorH + 0.3, theme.accentL, ink, 0.55);
+    drawWallQuad(true, 0, 1, floorH - 1.0, floorH + 0.3, theme.accentR, ink, 0.55);
+  } else if (theme.style === 'panel') {
+    // Classic "wielka płyta" horizontal floor slab joints & vertical precast concrete panel seams
+    for (let fl = 1; fl < floors; fl++) {
+      const fz = fl * floorH;
+      drawWallLine(false, 0, fz, 1, fz, 'rgba(30, 41, 59, 0.2)', 0.65);
+      drawWallLine(true, 0, fz, 1, fz, 'rgba(30, 41, 59, 0.22)', 0.65);
+    }
+    const drawPanelJoints = (onRight: boolean) => {
+      const wLen = onRight ? lenV : lenU;
+      const cols = Math.max(3, Math.round(wLen / 12));
+      for (let c = 1; c < cols; c++) {
+        const cf = c / cols;
+        drawWallLine(onRight, cf, plinthH, cf, h - topCorniceH, 'rgba(30, 41, 59, 0.16)', 0.6);
+      }
+    };
+    drawPanelJoints(false);
+    drawPanelJoints(true);
+    // Subtle concrete top coping frieze
+    drawWallQuad(false, 0, 1, h - topCorniceH, h - 0.4, '#94a3b8', ink, 0.75);
+    drawWallQuad(true, 0, 1, h - topCorniceH, h - 0.4, '#788596', ink, 0.75);
+  } else {
+    // Modern Style C: crisp dark graphite parapet frieze + vertical architectural corner fins
+    drawWallQuad(false, 0, 1, h - topCorniceH, h - 0.4, theme.parapetL, ink, 0.85);
+    drawWallQuad(true, 0, 1, h - topCorniceH, h - 0.4, theme.parapetR, ink, 0.85);
+    if (variant === 5) {
+      // Crisp amber architectural highlight stripe under top cornice
+      drawWallQuad(false, 0, 1, h - topCorniceH - 1.1, h - topCorniceH, theme.accentL, ink, 0.5);
+      drawWallQuad(true, 0, 1, h - topCorniceH - 1.1, h - topCorniceH, theme.accentR, ink, 0.5);
+    }
+    // Vertical dark corner pilaster accent on modern white variant 4
+    if (variant === 4) {
+      drawWallQuad(false, 0.0, 0.045, plinthH, h - topCorniceH, '#334155', ink, 0.55);
+      drawWallQuad(true, 0.955, 1.0, plinthH, h - topCorniceH, '#1e293b', ink, 0.55);
+    }
+  }
+
+  // ===========================================================================
+  // 2. OPEN FRONT FACADE (frontOnRight): STAIRWELL(S), LOGGIAS, BALCONIES & LIFE
+  // ===========================================================================
+  const bayCount = frontLen >= 61 ? 5 : frontLen >= 50 ? 4 : 3;
+  const stairBays: readonly number[] = bayCount === 5 ? [1, 3] : [1];
+  const isStairBay = (bay: number) => stairBays.includes(bay);
+  const hasGroundShops = b.typ === 'blok_wysoki' && (variant === 0 || variant === 4 || variant === 5);
+
+  const marginF = 0.04;
+  const baySpan = (1 - marginF * 2) / bayCount;
+
+  // Vertical bay background accent stripes (stairwell shafts + modern cream bays)
+  for (let bay = 0; bay < bayCount; bay++) {
+    const bf0 = marginF + bay * baySpan;
+    const bf1 = bf0 + baySpan;
+    if (isStairBay(bay)) {
+      drawWallQuad(
+        frontOnRight,
+        bf0 + baySpan * 0.08,
+        bf1 - baySpan * 0.08,
+        plinthH,
+        h - topCorniceH,
+        frontOnRight ? theme.stairBandR : theme.stairBandL,
+        'rgba(30, 41, 59, 0.25)',
+        0.55
+      );
+    } else if (theme.style === 'modern' && variant === 5 && bay % 2 === 0 && theme.creamBayL && theme.creamBayR) {
+      drawWallQuad(
+        frontOnRight,
+        bf0 + baySpan * 0.04,
+        bf1 - baySpan * 0.04,
+        floorH,
+        h - topCorniceH - 1.2,
+        frontOnRight ? theme.creamBayR : theme.creamBayL,
+        'rgba(30, 41, 59, 0.24)',
+        0.55
+      );
+    }
+  }
+
+  // Render every bay from ground floor up to top floor
+  // Draw bay-by-bay in back-to-front order along the front wall so compact entrance canopies/awnings overlap cleanly
+  const bayOrder: number[] = [];
+  for (let bay = 0; bay < bayCount; bay++) bayOrder.push(bay);
+  if (frontOnRight) bayOrder.reverse();
+
+  for (let bi = 0; bi < bayOrder.length; bi++) {
+    const bay = bayOrder[bi];
+    const bf0 = marginF + bay * baySpan;
+    const bf1 = bf0 + baySpan;
+    const bMid = (bf0 + bf1) * 0.5;
+
+    if (isStairBay(bay)) {
+      // --- STAIRWELL SHAFT: ground entrance + half-floor-offset stairwell windows ---
+      const doorF0 = bf0 + baySpan * 0.22;
+      const doorF1 = bf1 - baySpan * 0.22;
+      const doorTop = Math.min(13.2, floorH - 4.0);
+
+      // Compact concrete entry threshold steps (out <= 1.6)
+      drawIsoQuad(
+        ctx,
+        [
+          wallPt(frontOnRight, doorF0 - 0.01, 0.05, 0),
+          wallPt(frontOnRight, doorF1 + 0.01, 0.05, 0),
+          wallPt(frontOnRight, doorF1 + 0.01, 0.05, 1.8),
+          wallPt(frontOnRight, doorF0 - 0.01, 0.05, 1.8),
+        ],
+        '#cbd5e1',
+        ink,
+        0.6 * invScale
+      );
+      // Glazed stairwell entrance door with dark frame & warm lobby light
+      drawWallQuad(frontOnRight, doorF0, doorF1, 0.3, doorTop, '#1e293b', ink, 0.8);
+      drawWallQuad(
+        frontOnRight,
+        doorF0 + baySpan * 0.08,
+        doorF1 - baySpan * 0.08,
+        2.2,
+        doorTop - 1.0,
+        '#7dd3fc',
+        ink,
+        0.55
+      );
+      drawWallQuad(
+        frontOnRight,
+        doorF0 + baySpan * 0.1,
+        doorF1 - baySpan * 0.1,
+        doorTop - 3.6,
+        doorTop - 1.2,
+        'rgba(254, 243, 199, 0.55)'
+      );
+      // Tiny intercom + house number plaque beside entrance door
+      drawWallQuad(
+        frontOnRight,
+        doorF1 + baySpan * 0.03,
+        doorF1 + baySpan * 0.14,
+        6.2,
+        8.6,
+        '#f8fafc',
+        ink,
+        0.45
+      );
+      drawWallQuad(
+        frontOnRight,
+        doorF1 + baySpan * 0.04,
+        doorF1 + baySpan * 0.13,
+        9.4,
+        11.2,
+        '#1d4ed8',
+        ink,
+        0.45
+      );
+
+      // Compact protruding entrance rain canopy (out = 2.4, safely centered inside stairwell bay)
+      const canBox = wallBox(frontOnRight, doorF0 - baySpan * 0.08, doorF1 + baySpan * 0.08, 0, 2.4);
+      drawIsoBox(
+        ctx,
+        canBox.uMin,
+        canBox.uMax,
+        canBox.vMin,
+        canBox.vMax,
+        doorTop + 0.1,
+        doorTop + 1.5,
+        {
+          roof: '#64748b',
+          leftWall: theme.accentL,
+          rightWall: theme.accentR,
+          outline: ink,
+          ridge: 'none',
+        },
+        invScale,
+        0.7
+      );
+
+      // Half-floor-offset vertical stairwell windows (characteristic Polish apartment block detail!)
+      const stW0 = bf0 + baySpan * 0.28;
+      const stW1 = bf1 - baySpan * 0.28;
+      for (let fl = 0; fl < floors - 1; fl++) {
+        const wz0 = (fl + 0.54) * floorH + 2.2;
+        const wz1 = Math.min(h - topCorniceH - 2.2, wz0 + floorH * 0.54);
+        if (wz1 <= wz0 + 3.5) continue;
+
+        drawWallQuad(frontOnRight, stW0, stW1, wz0, wz1, theme.windowFrame, ink, 0.65);
+        const inset = (stW1 - stW0) * 0.1;
+        drawWallQuad(
+          frontOnRight,
+          stW0 + inset,
+          stW1 - inset,
+          wz0 + 0.5,
+          wz1 - 0.5,
+          theme.style === 'panel' ? '#a5f3fc' : frontOnRight ? '#7dd3fc' : '#bae6fd',
+          ink,
+          0.5
+        );
+        // Classic "luksfery" glass-block grid for wielka płyta, or crisp transom bar for renovated/modern
+        if (theme.style === 'panel') {
+          const midF = (stW0 + stW1) * 0.5;
+          drawWallLine(frontOnRight, midF, wz0 + 0.5, midF, wz1 - 0.5, 'rgba(30, 41, 59, 0.42)', 0.5);
+          for (let rz = wz0 + 2.6; rz < wz1 - 1.2; rz += 2.6) {
+            drawWallLine(frontOnRight, stW0 + inset, rz, stW1 - inset, rz, 'rgba(30, 41, 59, 0.38)', 0.5);
+          }
+        } else {
+          const midZ = (wz0 + wz1) * 0.52;
+          drawWallLine(frontOnRight, stW0 + inset, midZ, stW1 - inset, midZ, theme.windowFrame, 0.65);
+          drawIsoQuad(
+            ctx,
+            [
+              wallPt(frontOnRight, stW0 + inset + 0.004, wz1 - 0.8),
+              wallPt(frontOnRight, stW0 + (stW1 - stW0) * 0.52, wz1 - 0.8),
+              wallPt(frontOnRight, stW0 + (stW1 - stW0) * 0.25, wz0 + 0.9),
+              wallPt(frontOnRight, stW0 + inset, wz0 + 0.9),
+            ],
+            'rgba(255, 255, 255, 0.45)'
+          );
+        }
+      }
+      continue;
+    }
+
+    // --- APARTMENT BAYS (ground floor + upper residential floors) ---
+    const isBalconyBay =
+      bayCount === 3
+        ? true
+        : (bay + variant) % 2 === 0 || (theme.style === 'modern' && bay !== 2);
+
+    for (let fl = 0; fl < floors; fl++) {
+      const flBase = fl * floorH;
+      const cellHash = hashSlot(bay, fl, 1);
+
+      // Ground floor: neighborhood corner shopfront on selected tall blocks, or elevated apartment window
+      if (fl === 0) {
+        if (hasGroundShops && (bay === 0 || bay === bayCount - 1)) {
+          const shF0 = bf0 + baySpan * 0.08;
+          const shF1 = bf1 - baySpan * 0.08;
+          const shZ0 = 2.0;
+          const shZ1 = floorH - 3.6;
+          drawWallQuad(frontOnRight, shF0, shF1, shZ0, shZ1, '#fef3c7', ink, 0.8);
+          drawWallQuad(frontOnRight, shF0 + 0.008, shF1 - 0.008, shZ0 + 0.4, shZ1 - 0.4, '#bae6fd', ink, 0.55);
+          // Colorful small shop poster inside vitrine
+          drawWallQuad(
+            frontOnRight,
+            shF0 + (shF1 - shF0) * 0.16,
+            shF0 + (shF1 - shF0) * 0.44,
+            shZ0 + 2.4,
+            shZ1 - 3.2,
+            '#fde047',
+            ink,
+            0.45
+          );
+          // Striped mini shopfront awning (out = 2.2)
+          const awT0 = wallPt(frontOnRight, shF0, shZ1 + 0.6, 0);
+          const awT1 = wallPt(frontOnRight, shF1, shZ1 + 0.6, 0);
+          const awB0 = wallPt(frontOnRight, shF0, shZ1 - 2.0, 2.3);
+          const awB1 = wallPt(frontOnRight, shF1, shZ1 - 2.0, 2.3);
+          drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], theme.shopAwningMain);
+          for (let s = 1; s < 6; s += 2) {
+            drawIsoQuad(
+              ctx,
+              [
+                lerp2(awT0, awT1, s / 6),
+                lerp2(awT0, awT1, (s + 1) / 6),
+                lerp2(awB0, awB1, (s + 1) / 6),
+                lerp2(awB0, awB1, s / 6),
+              ],
+              theme.shopAwningStripe
+            );
+          }
+          drawIsoQuad(ctx, [awT0, awT1, awB1, awB0], undefined, ink, 0.7 * invScale);
+        } else {
+          // Elevated ground-floor apartment window above plinth
+          const wF0 = bf0 + baySpan * 0.16;
+          const wF1 = bf1 - baySpan * 0.16;
+          const wZ0 = plinthH + 2.4;
+          const wZ1 = floorH - 3.4;
+          drawApartmentWindow(frontOnRight, wF0, wF1, wZ0, wZ1, 2, cellHash % 6 === 0, theme.style === 'panel');
+          if (cellHash % 5 === 1) {
+            drawFlowerBox(frontOnRight, wF0 + baySpan * 0.08, wF1 - baySpan * 0.08, wZ0 - 0.4, cellHash);
+          }
+        }
+        continue;
+      }
+
+      // Upper floors (fl >= 1): recessed loggia/balcony bay OR framed apartment window bay
+      const hasLoggiaHere =
+        isBalconyBay && !(theme.style === 'panel' && fl === floors - 1 && bay % 2 === 1);
+
+      if (hasLoggiaHere) {
+        const lgF0 = bf0 + baySpan * 0.09;
+        const lgF1 = bf1 - baySpan * 0.09;
+        const lgZ0 = flBase + 0.8;
+        const lgZ1 = flBase + floorH - 2.4;
+        const railTop = lgZ0 + 6.8;
+        const lgSpan = lgF1 - lgF0;
+
+        // 1) Shaded recessed loggia cavity (strictly inside wall plane -> 0 px neighbor intrusion!)
+        const recessFill =
+          theme.style === 'modern'
+            ? '#334155'
+            : frontOnRight
+              ? '#64748b'
+              : '#7b8794';
+        drawWallQuad(frontOnRight, lgF0, lgF1, lgZ0, lgZ1, recessFill, ink, 0.65);
+
+        // Warm oak-wood soffit on Modern Style C or deep shadow soffit under slab above
+        drawWallQuad(
+          frontOnRight,
+          lgF0 + lgSpan * 0.02,
+          lgF1 - lgSpan * 0.02,
+          lgZ1 - 2.2,
+          lgZ1,
+          theme.soffitWood ?? 'rgba(15, 23, 42, 0.42)'
+        );
+        // Side reveal strip creating crisp 3D inset loggia depth
+        const revF0 = frontOnRight ? lgF1 - lgSpan * 0.14 : lgF0;
+        const revF1 = frontOnRight ? lgF1 : lgF0 + lgSpan * 0.14;
+        drawWallQuad(frontOnRight, revF0, revF1, lgZ0, lgZ1 - 2.0, 'rgba(15, 23, 42, 0.28)');
+
+        // 2) Tall balcony door & adjoining apartment window inside the loggia recess
+        const glF0 = frontOnRight ? lgF0 + lgSpan * 0.08 : lgF0 + lgSpan * 0.18;
+        const glF1 = frontOnRight ? lgF1 - lgSpan * 0.18 : lgF1 - lgSpan * 0.08;
+        const glZ0 = theme.style === 'modern' ? lgZ0 + 0.6 : lgZ0 + 1.8;
+        const glZ1 = lgZ1 - 2.3;
+        drawApartmentWindow(frontOnRight, glF0, glF1, glZ0, glZ1, 2, cellHash % 7 === 0, false);
+
+        // 3) Style-specific balustrade across front of loggia
+        if (theme.style === 'modern') {
+          // Translucent smoked/sky glass balustrade with diagonal glare & dark anthracite handrail
+          drawWallQuad(
+            frontOnRight,
+            lgF0,
+            lgF1,
+            lgZ0,
+            railTop,
+            variant === 4 ? 'rgba(186, 230, 253, 0.46)' : 'rgba(51, 65, 85, 0.56)',
+            ink,
+            0.7
+          );
+          drawIsoQuad(
+            ctx,
+            [
+              wallPt(frontOnRight, lgF0 + lgSpan * 0.16, railTop - 0.4),
+              wallPt(frontOnRight, lgF0 + lgSpan * 0.42, railTop - 0.4),
+              wallPt(frontOnRight, lgF0 + lgSpan * 0.24, lgZ0 + 0.5),
+              wallPt(frontOnRight, lgF0 + lgSpan * 0.08, lgZ0 + 0.5),
+            ],
+            'rgba(255, 255, 255, 0.36)'
+          );
+          drawWallLine(frontOnRight, lgF0, railTop, lgF1, railTop, '#0f172a', 1.05);
+        } else if (theme.style === 'panel') {
+          // Classic concrete slab parapet or vertical steel picket balcony rail
+          if ((bay + fl) % 2 === 0) {
+            drawWallQuad(
+              frontOnRight,
+              lgF0,
+              lgF1,
+              lgZ0,
+              railTop - 0.6,
+              frontOnRight ? theme.balconyPanelR : theme.balconyPanelL,
+              ink,
+              0.75
+            );
+            drawWallLine(frontOnRight, lgF0, railTop, lgF1, railTop, ink, 0.9);
+          } else {
+            drawWallQuad(frontOnRight, lgF0, lgF1, lgZ0, lgZ0 + 1.6, '#94a3b8', ink, 0.6);
+            for (let pk = 1; pk <= 4; pk++) {
+              const pf = lgF0 + (lgSpan * pk) / 5;
+              drawWallLine(frontOnRight, pf, lgZ0 + 1.4, pf, railTop, '#334155', 0.65);
+            }
+            drawWallLine(frontOnRight, lgF0, railTop, lgF1, railTop, ink, 0.95);
+          }
+        } else {
+          // Renovated Style A: bright painted lower balustrade panel + dark top handrail + side posts
+          drawWallQuad(
+            frontOnRight,
+            lgF0,
+            lgF1,
+            lgZ0,
+            railTop - 1.2,
+            frontOnRight ? theme.balconyPanelR : theme.balconyPanelL,
+            ink,
+            0.7
+          );
+          drawWallLine(frontOnRight, lgF0, railTop, lgF1, railTop, ink, 0.95);
+          drawWallLine(frontOnRight, lgF0 + lgSpan * 0.5, railTop - 1.2, lgF0 + lgSpan * 0.5, railTop, ink, 0.65);
+        }
+
+        // 4) Living details: irregular colorful flower boxes on balustrade rails (not every single balcony!)
+        if (cellHash % 3 === 0) {
+          drawFlowerBox(frontOnRight, lgF0 + lgSpan * 0.14, lgF1 - lgSpan * 0.14, railTop - 0.6, cellHash);
+        } else if (cellHash % 5 === 2) {
+          drawFlowerBox(frontOnRight, lgF0 + lgSpan * 0.12, bMid, railTop - 0.6, cellHash + 3);
+        }
+
+        // Occasional compact colorful sun awning on selected Style A/B balconies (1–2 per block, non-edge safe)
+        if (
+          theme.style !== 'modern' &&
+          fl >= 2 &&
+          cellHash % 13 === 4 &&
+          bay > 0 &&
+          bay < bayCount - 1
+        ) {
+          const awColors = [
+            ['#ea580c', '#fffbeb'],
+            ['#16a34a', '#f0fdf4'],
+            ['#be123c', '#fff1f2'],
+          ];
+          const [awMain, awStripe] = awColors[cellHash % awColors.length];
+          const aT0 = wallPt(frontOnRight, lgF0 + lgSpan * 0.04, lgZ1 - 0.4, 0);
+          const aT1 = wallPt(frontOnRight, lgF1 - lgSpan * 0.04, lgZ1 - 0.4, 0);
+          const aB0 = wallPt(frontOnRight, lgF0 + lgSpan * 0.04, lgZ1 - 2.8, 1.8);
+          const aB1 = wallPt(frontOnRight, lgF1 - lgSpan * 0.04, lgZ1 - 2.8, 1.8);
+          drawIsoQuad(ctx, [aT0, aT1, aB1, aB0], awMain);
+          drawIsoQuad(
+            ctx,
+            [lerp2(aT0, aT1, 0.33), lerp2(aT0, aT1, 0.66), lerp2(aB0, aB1, 0.66), lerp2(aB0, aB1, 0.33)],
+            awStripe
+          );
+          drawIsoQuad(ctx, [aT0, aT1, aB1, aB0], undefined, ink, 0.65 * invScale);
+        }
+      } else {
+        // Non-balcony apartment window bay
+        const wF0 = bf0 + baySpan * 0.14;
+        const wF1 = bf1 - baySpan * 0.14;
+        const wZ0 = theme.style === 'modern' ? flBase + 2.2 : flBase + 5.2;
+        const wZ1 = flBase + floorH - 3.2;
+        drawApartmentWindow(
+          frontOnRight,
+          wF0,
+          wF1,
+          wZ0,
+          wZ1,
+          2,
+          cellHash % 6 === 1,
+          theme.style === 'panel'
+        );
+        // Modern French window sleek Juliet safety rail across lower 30%
+        if (theme.style === 'modern') {
+          drawWallLine(frontOnRight, wF0, wZ0 + 4.4, wF1, wZ0 + 4.4, '#0f172a', 0.85);
+          drawWallLine(frontOnRight, wF0, wZ0 + 2.4, wF1, wZ0 + 2.4, 'rgba(15, 23, 42, 0.55)', 0.55);
+        }
+        // Irregular sill flower boxes
+        if (cellHash % 4 === 2) {
+          drawFlowerBox(frontOnRight, wF0 + baySpan * 0.08, wF1 - baySpan * 0.08, wZ0 - 0.5, cellHash);
+        }
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 3. GABLE / SIDE WALL (!frontOnRight) — 100% FLUSH (out = 0), ZERO PROTRUSION
+  // ===========================================================================
+  const sideCols = sideLen >= 42 ? 2 : 1;
+  const sideIntervals: ReadonlyArray<[number, number]> =
+    sideCols === 2
+      ? [
+          [0.16, 0.36],
+          [0.64, 0.84],
+        ]
+      : [[0.32, 0.68]];
+
+  for (let fl = 0; fl < floors; fl++) {
+    const flBase = fl * floorH;
+    const wZ0 = fl === 0 ? plinthH + 2.6 : theme.style === 'modern' ? flBase + 3.0 : flBase + 5.4;
+    const wZ1 = flBase + floorH - 3.4;
+
+    for (let ci = 0; ci < sideIntervals.length; ci++) {
+      const [sf0, sf1] = sideIntervals[ci];
+      const sh = hashSlot(ci + 11, fl, 5);
+      drawApartmentWindow(sideOnRight, sf0, sf1, wZ0, wZ1, 2, sh % 7 === 2, theme.style === 'panel');
+      if (sh % 5 === 0) {
+        drawFlowerBox(sideOnRight, sf0 + 0.03, sf1 - 0.03, wZ0 - 0.5, sh, 0);
+      }
+    }
+  }
+
+  // Atmospheric climbing green ivy creeping up ground-floor edge of Style B ("wielka płyta")
+  if (theme.style === 'panel') {
+    const ivyBaseF = 0.48;
+    const ivyTopZ = Math.min(floorH * 1.45, h - 14);
+    for (let step = 0; step < 9; step++) {
+      const t = step / 8;
+      const iz = plinthH + (ivyTopZ - plinthH) * t;
+      const ifPos = ivyBaseF + Math.sin(step * 1.4) * 0.045;
+      const pt = wallPt(sideOnRight, ifPos, iz, 0);
+      ctx.fillStyle = step % 2 === 0 ? '#15803d' : '#22c55e';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.3 - t * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      if (step % 3 === 0) {
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(pt.x - 0.5, pt.y - 0.6, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 4. RICH FLAT ROOF (z = h): FLUSH PARAPET, PENTHOUSE, CHIMNEYS, ANTENNA, SOLAR/GREEN
+  // ===========================================================================
+  const parTop = h + 2.1;
+  const parIn = 2.6;
+  const deckZ = h + 0.6;
+
+  // Flush perimeter parapet (zero overhang -> clean 0 px seam between touching wall-to-wall blocks!)
+  drawIsoBox(
+    ctx,
+    u0,
+    u1,
+    v0,
+    v1,
+    h - 0.2,
+    parTop,
+    {
+      roof: '#64748b',
+      leftWall: theme.parapetL,
+      rightWall: theme.parapetR,
+      outline: ink,
+      ridge: 'rgba(255, 255, 255, 0.22)',
+    },
+    invScale,
+    1.05
+  );
+
+  // Recessed dark bitumen/gravel roof surface
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(u0 + parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v0 + parIn, deckZ),
+      isoPtZ(u0 + parIn, v0 + parIn, deckZ),
+    ],
+    theme.roofDeck,
+    ink,
+    0.8 * invScale
+  );
+
+  // Inner parapet recess shadows along back edges
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(u0 + parIn, v0 + parIn, deckZ),
+      isoPtZ(u0 + parIn, v1 - parIn, deckZ),
+      isoPtZ(u0 + parIn, v1 - parIn, parTop),
+      isoPtZ(u0 + parIn, v0 + parIn, parTop),
+    ],
+    '#334155',
+    ink,
+    0.55 * invScale
+  );
+  drawIsoQuad(
+    ctx,
+    [
+      isoPtZ(u0 + parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v1 - parIn, deckZ),
+      isoPtZ(u1 - parIn, v1 - parIn, parTop),
+      isoPtZ(u0 + parIn, v1 - parIn, parTop),
+    ],
+    '#273449',
+    ink,
+    0.55 * invScale
+  );
+
+  // Subtle rolled bitumen seams across roof deck
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = 0.65 * invScale;
+  for (let si = 1; si <= 3; si++) {
+    const frac = si / 4;
+    const a =
+      lenU >= lenV
+        ? isoPtZ(u0 + parIn + 0.4, v0 + parIn + (lenV - parIn * 2) * frac, deckZ)
+        : isoPtZ(u0 + parIn + (lenU - parIn * 2) * frac, v0 + parIn + 0.4, deckZ);
+    const c =
+      lenU >= lenV
+        ? isoPtZ(u1 - parIn - 0.4, v0 + parIn + (lenV - parIn * 2) * frac, deckZ)
+        : isoPtZ(u0 + parIn + (lenU - parIn * 2) * frac, v1 - parIn - 0.4, deckZ);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.stroke();
+  }
+
+  // Modern variant 4 architectural green eco-roof strip beside roof equipment
+  if (theme.style === 'modern' && variant === 4) {
+    const grU0 = u0 + parIn + 3;
+    const grU1 = u1 - parIn - 3;
+    const grV0 = v0 + parIn + 3;
+    const grV1 = v0 + parIn + 11;
+    if (grU1 > grU0 + 10 && grV1 < v1 - parIn - 16) {
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(grU0, grV1, deckZ + 0.2),
+          isoPtZ(grU1, grV1, deckZ + 0.2),
+          isoPtZ(grU1, grV0, deckZ + 0.2),
+          isoPtZ(grU0, grV0, deckZ + 0.2),
+        ],
+        '#4d7c0f',
+        ink,
+        0.65 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(grU0 + 2, grV1 - 1.8, deckZ + 0.3),
+          isoPtZ(grU1 - 2, grV1 - 1.8, deckZ + 0.3),
+          isoPtZ(grU1 - 2, grV0 + 1.8, deckZ + 0.3),
+          isoPtZ(grU0 + 2, grV0 + 1.8, deckZ + 0.3),
+        ],
+        '#65a30d'
+      );
+    }
+  }
+
+  // Assemble rooftop structures (elevator penthouse / hatch, ventilation chimneys, solar panels) & depth-sort back-to-front
+  type BlockRoofProp = {
+    kind: 'penthouse' | 'hatch' | 'chimney' | 'solar';
+    uMin: number;
+    uMax: number;
+    vMin: number;
+    vMax: number;
+    zTop: number;
+    withAntenna?: boolean;
+  };
+  const roofItems: BlockRoofProp[] = [];
+  const midU = (u0 + u1) * 0.5;
+  const midV = (v0 + v1) * 0.5;
+
+  if (b.typ === 'blok_sredni' || b.typ === 'blok_wysoki') {
+    // Characteristic elevator machine room penthouse on 5p & 7p blocks
+    const phH = b.typ === 'blok_wysoki' ? 9.2 : 7.4;
+    const phU = midU - 2;
+    const phV = midV + 3;
+    roofItems.push({
+      kind: 'penthouse',
+      uMin: phU - 6.5,
+      uMax: phU + 6.5,
+      vMin: phV - 5.5,
+      vMax: phV + 5.5,
+      zTop: deckZ + phH,
+      withAntenna: true,
+    });
+  } else {
+    // Roof access hatch on 3p blocks
+    roofItems.push({
+      kind: 'hatch',
+      uMin: midU - 4.0,
+      uMax: midU + 4.0,
+      vMin: midV - 3.5,
+      vMax: midV + 3.5,
+      zTop: deckZ + 3.2,
+      withAntenna: true,
+    });
+  }
+
+  // 2–3 Ventilation chimneys placed neatly along the rear roof edge
+  const chimneyOffsets: ReadonlyArray<[number, number]> =
+    lenU >= lenV
+      ? [
+          [u0 + parIn + 8, v1 - parIn - 7],
+          [u1 - parIn - 9, v1 - parIn - 7],
+        ]
+      : [
+          [u0 + parIn + 7, v0 + parIn + 9],
+          [u0 + parIn + 7, v1 - parIn - 9],
+        ];
+  for (let ci = 0; ci < chimneyOffsets.length; ci++) {
+    const [cu, cv] = chimneyOffsets[ci];
+    roofItems.push({
+      kind: 'chimney',
+      uMin: cu - 2.4,
+      uMax: cu + 2.4,
+      vMin: cv - 2.0,
+      vMax: cv + 2.0,
+      zTop: deckZ + (ci % 2 === 0 ? 5.2 : 4.4),
+    });
+  }
+
+  // Modern variants (4, 5): 2 compact tilted photovoltaic solar panels on open side of roof
+  if (theme.style === 'modern') {
+    const sU = u1 - parIn - 11;
+    const sV1 = v1 - parIn - 10;
+    const sV2 = v0 + parIn + 15;
+    if (sU - 5.5 > midU + 5 || sV1 - 4.5 > midV + 6) {
+      roofItems.push({
+        kind: 'solar',
+        uMin: sU - 5.0,
+        uMax: sU + 5.0,
+        vMin: sV1 - 4.5,
+        vMax: sV1 + 4.5,
+        zTop: deckZ + 2.4,
+      });
+    }
+    if (sV2 + 4.5 < midV - 5) {
+      roofItems.push({
+        kind: 'solar',
+        uMin: midU - 5.0,
+        uMax: midU + 5.0,
+        vMin: sV2 - 4.0,
+        vMax: sV2 + 4.0,
+        zTop: deckZ + 2.4,
+      });
+    }
+  }
+
+  roofItems.sort(
+    (a, c) => a.uMin + a.uMax - (a.vMin + a.vMax) - (c.uMin + c.uMax - (c.vMin + c.vMax))
+  );
+
+  for (let i = 0; i < roofItems.length; i++) {
+    const it = roofItems[i];
+    if (it.kind === 'penthouse') {
+      drawIsoBox(
+        ctx,
+        it.uMin,
+        it.uMax,
+        it.vMin,
+        it.vMax,
+        deckZ,
+        it.zTop,
+        {
+          roof: '#475569',
+          leftWall: theme.wallL,
+          rightWall: theme.wallR,
+          outline: ink,
+        },
+        invScale,
+        0.9
+      );
+      // Small steel maintenance door on penthouse left face + louver vent on right face
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(it.uMin + 3.2, it.vMin, deckZ + 0.3),
+          isoPtZ(it.uMin + 7.2, it.vMin, deckZ + 0.3),
+          isoPtZ(it.uMin + 7.2, it.vMin, deckZ + 5.6),
+          isoPtZ(it.uMin + 3.2, it.vMin, deckZ + 5.6),
+        ],
+        '#475569',
+        ink,
+        0.55 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(it.uMax, it.vMin + 2.5, deckZ + 2.4),
+          isoPtZ(it.uMax, it.vMax - 2.5, deckZ + 2.4),
+          isoPtZ(it.uMax, it.vMax - 2.5, deckZ + 5.2),
+          isoPtZ(it.uMax, it.vMin + 2.5, deckZ + 5.2),
+        ],
+        '#334155',
+        ink,
+        0.5 * invScale
+      );
+    } else if (it.kind === 'hatch') {
+      drawIsoBox(
+        ctx,
+        it.uMin,
+        it.uMax,
+        it.vMin,
+        it.vMax,
+        deckZ,
+        it.zTop,
+        { roof: '#94a3b8', leftWall: '#64748b', rightWall: '#475569', outline: ink },
+        invScale,
+        0.8
+      );
+    } else if (it.kind === 'chimney') {
+      drawIsoBox(
+        ctx,
+        it.uMin,
+        it.uMax,
+        it.vMin,
+        it.vMax,
+        deckZ,
+        it.zTop,
+        {
+          roof: '#334155',
+          leftWall: theme.chimneyL,
+          rightWall: theme.chimneyR,
+          outline: ink,
+        },
+        invScale,
+        0.75
+      );
+    } else if (it.kind === 'solar') {
+      const lowZ = deckZ + 0.6;
+      const highZ = it.zTop;
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(it.uMin, it.vMax, highZ),
+          isoPtZ(it.uMax, it.vMax, highZ),
+          isoPtZ(it.uMax, it.vMin, lowZ),
+          isoPtZ(it.uMin, it.vMin, lowZ),
+        ],
+        '#1e3a8a',
+        '#e2e8f0',
+        0.95 * invScale
+      );
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(it.uMin, it.vMax, highZ),
+          isoPtZ(it.uMax, it.vMax, highZ),
+          isoPtZ(it.uMax, it.vMin, lowZ),
+          isoPtZ(it.uMin, it.vMin, lowZ),
+        ],
+        undefined,
+        ink,
+        0.6 * invScale
+      );
+      // Solar diagonal glare
+      drawIsoQuad(
+        ctx,
+        [
+          isoPtZ(it.uMin + 1.4, it.vMax - 1.0, highZ - 0.1),
+          isoPtZ(it.uMin + 4.4, it.vMax - 1.0, highZ - 0.1),
+          isoPtZ(it.uMin + 2.8, it.vMin + 1.0, lowZ + 0.1),
+          isoPtZ(it.uMin + 0.8, it.vMin + 1.0, lowZ + 0.1),
+        ],
+        'rgba(186, 230, 253, 0.36)'
+      );
+    }
+
+    // Slender TV antenna mast + miniature white parabolic satellite dish atop penthouse/hatch
+    if (it.withAntenna) {
+      const antBase = isoPtZ(it.uMin + 2.4, it.vMax - 2.4, it.zTop);
+      const antTop = { x: antBase.x, y: antBase.y - 7.8 };
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.85 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(antBase.x, antBase.y);
+      ctx.lineTo(antTop.x, antTop.y);
+      ctx.moveTo(antTop.x - 2.6, antTop.y + 1.8);
+      ctx.lineTo(antTop.x + 2.6, antTop.y + 0.6);
+      ctx.moveTo(antTop.x - 1.9, antTop.y + 3.6);
+      ctx.lineTo(antTop.x + 1.9, antTop.y + 2.7);
+      ctx.stroke();
+
+      // Miniature white satellite dish mounted on opposite roof corner of penthouse/hatch
+      const dishPt = isoPtZ(it.uMax - 2.2, it.vMin + 2.2, it.zTop + 2.0);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.75 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(dishPt.x, dishPt.y + 2.0);
+      ctx.lineTo(dishPt.x, dishPt.y);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.ellipse(dishPt.x, dishPt.y, 2.0, 1.4, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+}
+
 const DECIDUOUS_TREE_PALETTES = [
   { dark: '#1e5631', mid: '#2f7d32', light: '#5cb85c' },
   { dark: '#235d3a', mid: '#3a8c4a', light: '#6cc070' },
@@ -8068,11 +9334,15 @@ export function buildSceneSpriteAtlas(
                 ? BUILDING_SPRITE_PAD + 20
                 : bldg.typ === 'kawiarnia' || bldg.typ === 'przychodnia'
                   ? BUILDING_SPRITE_PAD + 16
-                  : bldg.typ === 'kiosk'
-                    ? BUILDING_SPRITE_PAD + 12
-                    : bldg.typ === 'garaz'
-                      ? BUILDING_SPRITE_PAD + 10
-                      : BUILDING_SPRITE_PAD;
+                  : bldg.typ === 'blok_maly' ||
+                      bldg.typ === 'blok_sredni' ||
+                      bldg.typ === 'blok_wysoki'
+                    ? BUILDING_SPRITE_PAD + 14
+                    : bldg.typ === 'kiosk'
+                      ? BUILDING_SPRITE_PAD + 12
+                      : bldg.typ === 'garaz'
+                        ? BUILDING_SPRITE_PAD + 10
+                        : BUILDING_SPRITE_PAD;
         const bounds = computeCenteredBuildingSpriteBounds(
           entry.item.prism,
           entry.item.anchorX,

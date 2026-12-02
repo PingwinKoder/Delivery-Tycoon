@@ -351,92 +351,171 @@ const PALETTES: Record<BuildingType, BuildingPalette[]> = {
     },
   ]),
   blok_wysoki: buildPalettes('blok_wysoki', [
-    { roof: '#cfd6dd', leftWall: '#a6b1bc', rightWall: '#788694' },
+    // 0: Renovated warm cream-sand + terracotta accent
     {
-      roof: '#c1cbd4',
-      leftWall: '#94a2b0',
-      rightWall: '#687786',
+      roof: '#525b68',
+      leftWall: '#f4e8d4',
+      rightWall: '#d9c7ad',
+      footprintFill: 'rgba(79, 70, 229, 0.30)',
+      footprintStroke: '#4338ca',
+      accent: '#d97706',
+    },
+    // 1: Renovated pale sage-sky + graphite accent
+    {
+      roof: '#475569',
+      leftWall: '#dcece6',
+      rightWall: '#bdd2ca',
       footprintFill: 'rgba(99, 102, 241, 0.30)',
       footprintStroke: '#3730a3',
+      accent: '#0284c7',
     },
+    // 2: Older wielka płyta warm concrete beige-grey
     {
-      roof: '#d7d5cf',
-      leftWall: '#b3b0a8',
-      rightWall: '#85827b',
+      roof: '#505660',
+      leftWall: '#d6d0c6',
+      rightWall: '#b4ada2',
       footprintFill: 'rgba(79, 70, 229, 0.26)',
       footprintStroke: '#4f46e5',
+      accent: '#b45309',
     },
+    // 3: Older wielka płyta muted ochre-olive
     {
-      roof: '#c8d1cc',
-      leftWall: '#9da9a3',
-      rightWall: '#727f78',
+      roof: '#4b525c',
+      leftWall: '#d8d2ba',
+      rightWall: '#b7b096',
       footprintFill: 'rgba(67, 56, 202, 0.30)',
+      footprintStroke: '#4338ca',
+      accent: '#65a30d',
     },
+    // 4: Modern white + graphite + warm wood
     {
-      roof: '#d6cdd0',
-      leftWall: '#b0a3a8',
-      rightWall: '#82757a',
+      roof: '#334155',
+      leftWall: '#f8fafc',
+      rightWall: '#dde4ed',
       footprintFill: 'rgba(79, 70, 229, 0.32)',
       footprintStroke: '#312e81',
+      accent: '#334155',
+    },
+    // 5: Modern light graphite + cream + amber
+    {
+      roof: '#2c3543',
+      leftWall: '#d7dfe8',
+      rightWall: '#b7c2cf',
+      footprintFill: 'rgba(99, 102, 241, 0.32)',
+      footprintStroke: '#3730a3',
+      accent: '#f59e0b',
     },
   ]),
   blok_sredni: buildPalettes('blok_sredni', [
-    { roof: '#dbd2c3', leftWall: '#bbb09e', rightWall: '#8f8473' },
+    // 0: Renovated warm cream-sand + terracotta accent
     {
-      roof: '#c8d1c8',
-      leftWall: '#a0aca1',
-      rightWall: '#768278',
+      roof: '#525b68',
+      leftWall: '#f4e8d4',
+      rightWall: '#d9c7ad',
+      footprintFill: 'rgba(13, 148, 136, 0.32)',
+      footprintStroke: '#0f766e',
+      accent: '#d97706',
+    },
+    // 1: Renovated pale sage-sky + graphite accent
+    {
+      roof: '#475569',
+      leftWall: '#dcece6',
+      rightWall: '#bdd2ca',
       footprintFill: 'rgba(20, 184, 166, 0.30)',
       footprintStroke: '#115e59',
+      accent: '#0284c7',
     },
+    // 2: Older wielka płyta warm concrete beige-grey
     {
-      roof: '#d8c8ba',
-      leftWall: '#b6a392',
-      rightWall: '#8a7868',
+      roof: '#505660',
+      leftWall: '#d6d0c6',
+      rightWall: '#b4ada2',
       footprintFill: 'rgba(13, 148, 136, 0.28)',
       footprintStroke: '#0d9488',
+      accent: '#b45309',
     },
+    // 3: Older wielka płyta muted ochre-olive
     {
-      roof: '#ced4d8',
-      leftWall: '#a6afb5',
-      rightWall: '#7b858c',
+      roof: '#4b525c',
+      leftWall: '#d8d2ba',
+      rightWall: '#b7b096',
       footprintFill: 'rgba(15, 118, 110, 0.32)',
       footprintStroke: '#134e4a',
+      accent: '#65a30d',
     },
+    // 4: Modern white + graphite + warm wood
     {
-      roof: '#e0d6be',
-      leftWall: '#c2b598',
-      rightWall: '#96896e',
+      roof: '#334155',
+      leftWall: '#f8fafc',
+      rightWall: '#dde4ed',
       footprintFill: 'rgba(13, 148, 136, 0.34)',
+      footprintStroke: '#0f766e',
+      accent: '#334155',
+    },
+    // 5: Modern light graphite + cream + amber
+    {
+      roof: '#2c3543',
+      leftWall: '#d7dfe8',
+      rightWall: '#b7c2cf',
+      footprintFill: 'rgba(20, 184, 166, 0.34)',
+      footprintStroke: '#115e59',
+      accent: '#f59e0b',
     },
   ]),
   blok_maly: buildPalettes('blok_maly', [
-    { roof: '#e4d5bc', leftWall: '#c8b698', rightWall: '#9d8c70' },
+    // 0: Renovated warm cream-sand + terracotta accent
     {
-      roof: '#dfcab7',
-      leftWall: '#bfa58f',
-      rightWall: '#947c67',
+      roof: '#525b68',
+      leftWall: '#f4e8d4',
+      rightWall: '#d9c7ad',
+      footprintFill: 'rgba(217, 119, 6, 0.32)',
+      footprintStroke: '#b45309',
+      accent: '#d97706',
+    },
+    // 1: Renovated pale sage-sky + graphite accent
+    {
+      roof: '#475569',
+      leftWall: '#dcece6',
+      rightWall: '#bdd2ca',
       footprintFill: 'rgba(245, 158, 11, 0.30)',
       footprintStroke: '#92400e',
+      accent: '#0284c7',
     },
+    // 2: Older wielka płyta warm concrete beige-grey
     {
-      roof: '#d7d6c5',
-      leftWall: '#b5b49f',
-      rightWall: '#8a8976',
+      roof: '#505660',
+      leftWall: '#d6d0c6',
+      rightWall: '#b4ada2',
       footprintFill: 'rgba(217, 119, 6, 0.28)',
+      footprintStroke: '#b45309',
+      accent: '#b45309',
     },
+    // 3: Older wielka płyta muted ochre-olive
     {
-      roof: '#e2cfca',
-      leftWall: '#c3aba4',
-      rightWall: '#978079',
+      roof: '#4b525c',
+      leftWall: '#d8d2ba',
+      rightWall: '#b7b096',
       footprintFill: 'rgba(180, 83, 9, 0.30)',
       footprintStroke: '#78350f',
+      accent: '#65a30d',
     },
+    // 4: Modern white + graphite + warm wood
     {
-      roof: '#d2d7d2',
-      leftWall: '#aeb6ae',
-      rightWall: '#838b83',
+      roof: '#334155',
+      leftWall: '#f8fafc',
+      rightWall: '#dde4ed',
       footprintFill: 'rgba(217, 119, 6, 0.34)',
+      footprintStroke: '#b45309',
+      accent: '#334155',
+    },
+    // 5: Modern light graphite + cream + amber
+    {
+      roof: '#2c3543',
+      leftWall: '#d7dfe8',
+      rightWall: '#b7c2cf',
+      footprintFill: 'rgba(245, 158, 11, 0.34)',
+      footprintStroke: '#92400e',
+      accent: '#f59e0b',
     },
   ]),
   dom: buildPalettes('dom', [
@@ -1066,7 +1145,16 @@ export function getBuildingSpriteArchetypeKey(
   const du = Math.round((b.uMax - b.uMin) * 100);
   const dv = Math.round((b.vMax - b.vMin) * 100);
   const h = Math.round(b.height * 100);
-  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}|${b.streetSide ?? ''}`;
+  const sideKey = isApartmentBlock(b.typ)
+    ? b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? 'R'
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? 'L'
+        : dv > du
+          ? 'R'
+          : 'L'
+    : (b.streetSide ?? '');
+  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}|${sideKey}`;
 }
 
 export const SPRITE_ATLAS_MAX_SIZE = 2048;
@@ -2332,7 +2420,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     uMax: number,
     vMin: number,
     vMax: number,
-    colorVariant: number
+    colorVariant: number,
+    streetSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax'
   ): RawBuildingCandidate | null => {
     const order: Array<'blok_wysoki' | 'blok_sredni' | 'blok_maly'> =
       preferred === 'blok_wysoki'
@@ -2343,7 +2432,17 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
     for (const typ of order) {
       const { pietra, mieszkania } = blockSpecs(typ);
-      const placed = tryPush({ typ, pietra, mieszkania, uMin, uMax, vMin, vMax, colorVariant });
+      const placed = tryPush({
+        typ,
+        pietra,
+        mieszkania,
+        uMin,
+        uMax,
+        vMin,
+        vMax,
+        colorVariant,
+        streetSide,
+      });
       if (placed) return placed;
     }
     return null;
@@ -2600,7 +2699,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const depth = 46;
       const seed = q.ui * 13 + q.vi * 7 + qIdx;
       let stepCounter = 0;
-      let prevVariant = seed % 5;
+      let prevVariant = Math.abs(seed) % 6;
       let prevType: BuildingType | null = null;
 
       const placeContiguousStrip = (
@@ -2608,7 +2707,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         fixedMin: number,
         fixedMax: number,
         spanStart: number,
-        spanEnd: number
+        spanEnd: number,
+        streetSide: 'uMin' | 'uMax' | 'vMin' | 'vMax'
       ) => {
         const segs = splitContiguousSpan(spanStart, spanEnd, 46, 70);
         for (const [s0, s1] of segs) {
@@ -2620,9 +2720,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
           const cu = (u0 + u1) / 2;
           const cv = (v0 + v1) / 2;
           const typ = pickFrontageBlockType(cu, cv, stepCounter, seed, prevType);
-          const variant = (prevVariant + 1 + ((seed + stepCounter) % 3)) % 5;
+          const variant = (prevVariant + 1 + (Math.abs(seed + stepCounter) % 3)) % 6;
 
-          const placed = tryPushBlock(typ, u0, u1, v0, v1, variant);
+          const placed = tryPushBlock(typ, u0, u1, v0, v1, variant, streetSide);
           if (placed) {
             prevVariant = variant;
             prevType = placed.typ;
@@ -2673,68 +2773,68 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       let parkingAxis: 'u' | 'v' = 'u';
 
       if (mode === 'U_open_se') {
-        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1);
-        placeContiguousStrip('u', bv0, bv0 + depth, bu0 + depth, bu1);
-        placeContiguousStrip('u', bv1 - depth, bv1, bu0 + depth, bu1);
+        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1, 'uMin');
+        placeContiguousStrip('u', bv0, bv0 + depth, bu0 + depth, bu1, 'vMin');
+        placeContiguousStrip('u', bv1 - depth, bv1, bu0 + depth, bu1, 'vMax');
         courtU0 = bu0 + depth + 12;
         courtU1 = bu1 - 8;
         courtV0 = bv0 + depth + 12;
         courtV1 = bv1 - depth - 12;
         parkingAxis = 'u';
       } else if (mode === 'U_open_nw') {
-        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1);
-        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1 - depth);
-        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1 - depth);
+        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1, 'uMax');
+        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1 - depth, 'vMin');
+        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1 - depth, 'vMax');
         courtU0 = bu0 + 8;
         courtU1 = bu1 - depth - 12;
         courtV0 = bv0 + depth + 12;
         courtV1 = bv1 - depth - 12;
         parkingAxis = 'u';
       } else if (mode === 'U_open_sw') {
-        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1);
-        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1 - depth);
-        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1 - depth);
+        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1, 'vMax');
+        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1 - depth, 'uMin');
+        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1 - depth, 'uMax');
         courtU0 = bu0 + depth + 12;
         courtU1 = bu1 - depth - 12;
         courtV0 = bv0 + 8;
         courtV1 = bv1 - depth - 12;
         parkingAxis = 'v';
       } else if (mode === 'U_open_ne') {
-        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1);
-        placeContiguousStrip('v', bu0, bu0 + depth, bv0 + depth, bv1);
-        placeContiguousStrip('v', bu1 - depth, bu1, bv0 + depth, bv1);
+        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1, 'vMin');
+        placeContiguousStrip('v', bu0, bu0 + depth, bv0 + depth, bv1, 'uMin');
+        placeContiguousStrip('v', bu1 - depth, bu1, bv0 + depth, bv1, 'uMax');
         courtU0 = bu0 + depth + 12;
         courtU1 = bu1 - depth - 12;
         courtV0 = bv0 + depth + 12;
         courtV1 = bv1 - 8;
         parkingAxis = 'v';
       } else if (mode === 'L_nw_sw') {
-        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1);
-        placeContiguousStrip('u', bv0, bv0 + depth, bu0 + depth, bu1);
+        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1, 'uMin');
+        placeContiguousStrip('u', bv0, bv0 + depth, bu0 + depth, bu1, 'vMin');
         courtU0 = bu0 + depth + 14;
         courtU1 = bu1 - 10;
         courtV0 = bv0 + depth + 14;
         courtV1 = bv1 - 10;
         parkingAxis = 'u';
       } else if (mode === 'L_nw_ne') {
-        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1);
-        placeContiguousStrip('u', bv1 - depth, bv1, bu0 + depth, bu1);
+        placeContiguousStrip('v', bu0, bu0 + depth, bv0, bv1, 'uMin');
+        placeContiguousStrip('u', bv1 - depth, bv1, bu0 + depth, bu1, 'vMax');
         courtU0 = bu0 + depth + 14;
         courtU1 = bu1 - 10;
         courtV0 = bv0 + 10;
         courtV1 = bv1 - depth - 14;
         parkingAxis = 'u';
       } else if (mode === 'L_se_sw') {
-        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1);
-        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1 - depth);
+        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1, 'uMax');
+        placeContiguousStrip('u', bv0, bv0 + depth, bu0, bu1 - depth, 'vMin');
         courtU0 = bu0 + 10;
         courtU1 = bu1 - depth - 14;
         courtV0 = bv0 + depth + 14;
         courtV1 = bv1 - 10;
         parkingAxis = 'v';
       } else {
-        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1);
-        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1 - depth);
+        placeContiguousStrip('v', bu1 - depth, bu1, bv0, bv1, 'uMax');
+        placeContiguousStrip('u', bv1 - depth, bv1, bu0, bu1 - depth, 'vMax');
         courtU0 = bu0 + 10;
         courtU1 = bu1 - depth - 14;
         courtV0 = bv0 + 10;
