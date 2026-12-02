@@ -2745,6 +2745,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
       if (isFootprintOnly) {
         if (pixiActive) {
+          pixiStage.setLightingEnabled(false);
           pixiStage.clearDynamicAndOverlays();
           pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
         }
@@ -2913,6 +2914,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           invScale,
           spriteScale: cachedDynamicSpriteScale,
         });
+        pixiStage.setLightingEnabled(true);
+        const lightingMinutes = isOverview
+          ? 10 * 60 + 30
+          : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
+        pixiStage.updateDayNightLighting(
+          lightingMinutes,
+          activeCouriersForGpu,
+          curBaseDepot,
+          viewBounds,
+          vw,
+          vh,
+          renderCamX,
+          renderCamY,
+          effectiveZoom
+        );
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
 
         // Lightweight 2D overlay canvas: delivery destination pins & Base marker only

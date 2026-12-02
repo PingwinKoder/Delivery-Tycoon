@@ -4,6 +4,7 @@ import {
   Container,
   Graphics,
   Rectangle,
+  RenderTexture,
   Sprite,
   Texture,
   type TextureSource,
@@ -15,9 +16,14 @@ import type { Point } from '../types/roadGraph';
 import type { DepthSortedEntity, ParcelLockerSlot } from './buildings';
 import {
   type BaseBikeRackSpec,
+  type BaseDepotSpec,
   type BaseLoadingZoneSpec,
   ISO_ORIGIN_X,
   ISO_ORIGIN_Y,
+  ROUNDABOUTS,
+  U_STREETS,
+  V_STREETS,
+  isPointInsideMap,
   isoToCanvas,
 } from './cityMap';
 import {
@@ -26,8 +32,8 @@ import {
   isIsoBoxBehind,
   mergeEntitiesIntoBackToFrontOrder,
 } from './cityRenderer/buildings';
-import { STREET_LABEL_PLACEMENTS } from './cityRenderer/terrainAndRoads';
-import type { SceneSpriteAtlas, StaticGroundBuffer } from './cityRenderer/types';
+import { INTERSECTIONS, STREET_LABEL_PLACEMENTS } from './cityRenderer/terrainAndRoads';
+import type { SceneSpriteAtlas, StaticGroundBuffer, WorldViewBounds } from './cityRenderer/types';
 import {
   type ParkedScooterRenderEntry,
   drawBikeRackWithOptionalBike,
@@ -37,6 +43,7 @@ import {
   drawQuickBoxActiveLocker,
   drawQuickBoxConstructionSite,
 } from './courierRenderer';
+import { computeDayNightLighting } from './dayNightCycle';
 import type { SupportedLanguage } from './settingsSystem';
 
 const DEFAULT_BACKGROUND_COLOR = 0x161b22;
@@ -57,6 +64,10 @@ const ACTIVE_COURIER_WORLD_W = 136;
 const ACTIVE_COURIER_WORLD_H = 104;
 const ACTIVE_COURIER_ORIGIN_X = 68;
 const ACTIVE_COURIER_ORIGIN_Y = 74;
+
+// Quarter-resolution offscreen lightmap scale for 60-144 FPS even on mobile GPUs
+const LIGHTMAP_SCALE = 0.25;
+const MAX_DYNAMIC_SHADOW_LEN = 38;
 
 export interface PixiQuickBoxItem {
   id: string;
@@ -147,6 +158,157 @@ interface DynamicSpriteSlot {
   lastScene3DKey: string | null;
 }
 
+type ShadowCaster =
+  | {
+      kind: 'quad';
+      bx0: number;
+      by0: number; // bBack
+      bx1: number;
+      by1: number; // bRight
+      bx2: number;
+      by2: number; // bFront
+      bx3: number;
+      by3: number; // bLeft
+      height: number;
+    }
+  | {
+      kind: 'segment';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      height: number;
+    }
+  | {
+      kind: 'ellipse';
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      height: number;
+    };
+
+interface StaticLightPoint {
+  x: number;
+  y: number;
+  radius: number;
+  tint: number;
+  alpha: number;
+  bulbX: number;
+  bulbY: number;
+  bulbRadius: number;
+  bulbTint: number;
+  kind: 'street' | 'lamp' | 'gazebo' | 'quickbox' | 'window';
+}
+
+function hashStringDeterministic(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function smoothstepUnit(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Generates deterministic roadside streetlight positions along major avenues and local streets,
+ * keeping clear of intersections and roundabouts (with 4 dedicated perimeter lights per roundabout).
+ */
+function buildCityStreetLightSources(): StaticLightPoint[] {
+  const lights: StaticLightPoint[] = [];
+
+  const isNearIntersectionOrRoundabout = (u: number, v: number): boolean => {
+    for (let i = 0; i < ROUNDABOUTS.length; i++) {
+      const rb = ROUNDABOUTS[i];
+      if (Math.hypot(u - rb.u, v - rb.v) < rb.outerSidewalkRadius + 18) {
+        return true;
+      }
+    }
+    for (let i = 0; i < INTERSECTIONS.length; i++) {
+      const ix = INTERSECTIONS[i];
+      if (Math.abs(u - ix.u) < 44 && Math.abs(v - ix.v) < 44) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const allStreets = [...U_STREETS, ...V_STREETS];
+  let idx = 0;
+
+  for (let si = 0; si < allStreets.length; si++) {
+    const street = allStreets[si];
+    const isAvenue = street.kind === 'avenue';
+    const step = isAvenue ? 142 : 158;
+    const sideOffset = street.asphaltWidth * 0.5 + street.sidewalkWidth * 0.45;
+    const radius = isAvenue ? 96 : 78;
+    const tint = isAvenue ? 0xffe2a8 : 0xffd58a;
+    const alpha = isAvenue ? 0.94 : 0.84;
+    const bulbH = isAvenue ? 14 : 11;
+
+    for (let sp = 0; sp < street.spans.length; sp++) {
+      const [sMin, sMax] = street.spans[sp];
+      for (let along = sMin + 48; along <= sMax - 48; along += step) {
+        const sideSign = idx % 2 === 0 ? 1 : -1;
+        idx += 1;
+
+        const u = street.axis === 'u' ? street.coord + sideSign * sideOffset : along;
+        const v = street.axis === 'u' ? along : street.coord + sideSign * sideOffset;
+        const pt = isoToCanvas(u, v);
+        if (!isPointInsideMap(pt, 24)) continue;
+        if (isNearIntersectionOrRoundabout(u, v)) continue;
+
+        lights.push({
+          x: pt.x,
+          y: pt.y,
+          radius,
+          tint,
+          alpha,
+          bulbX: pt.x,
+          bulbY: pt.y - bulbH,
+          bulbRadius: isAvenue ? 15 : 12,
+          bulbTint: 0xffe8b5,
+          kind: 'street',
+        });
+      }
+    }
+  }
+
+  // 4 symmetrical perimeter lamps around each roundabout
+  for (let i = 0; i < ROUNDABOUTS.length; i++) {
+    const rb = ROUNDABOUTS[i];
+    const rDist = rb.outerSidewalkRadius - 4;
+    for (let k = 0; k < 4; k++) {
+      const a = (k + 0.5) * (Math.PI * 0.5);
+      const pt = isoToCanvas(rb.u + Math.cos(a) * rDist, rb.v + Math.sin(a) * rDist);
+      if (!isPointInsideMap(pt, 20)) continue;
+      lights.push({
+        x: pt.x,
+        y: pt.y,
+        radius: 92,
+        tint: 0xffe2a8,
+        alpha: 0.92,
+        bulbX: pt.x,
+        bulbY: pt.y - 14,
+        bulbRadius: 15,
+        bulbTint: 0xffe8b5,
+        kind: 'street',
+      });
+    }
+  }
+
+  return lights;
+}
+
 /**
  * Manages the PixiJS v8 (WebGL 2D) GPU stage mounted underneath the interactive 2D overlay
  * canvas in `MapCanvas.tsx`.
@@ -155,10 +317,11 @@ interface DynamicSpriteSlot {
  *  1. `groundLayer`        — tiled static city terrain & road network (`StaticGroundBuffer`)
  *  2. `groundOverlayLayer` — Base loading zone & active orange courier routes
  *  3. `streetLabelsLayer`  — baked GPU street name plaques (naturally occluded by tall buildings)
- *  4. `shadowLayer`        — single-draw-call batched static 3D cast shadows
+ *  4. `shadowLayer`        — single-draw-call batched dynamic sun/moon cast shadows for all objects
  *  5. `scene3DLayer`       — sortableChildren Z-interleaved buildings, fences, props, QuickBoxes & vehicles
  *  6. `dynamicLayer`       — optional post-3D dynamic layer
- *  7. `lightingLayer`      — reserved for Step 3D (day/night cycle & dynamic lighting)
+ *  + screen-space `lightmapSprite` (`blendMode = 'multiply'`) on `app.stage` above `worldContainer`
+ *  + `lightingLayer` (world-synced additive bloom highlights above `lightmapSprite`: lamp bulbs, headlights, taillights, warm windows)
  */
 export class PixiCityStage {
   readonly worldContainer: Container;
@@ -193,6 +356,30 @@ export class PixiCityStage {
   private currentStreetLabelsScale = 1;
   private lastStreetLabelsInvScaleKey = -1;
 
+  // Dynamic sun/moon shadow system (1 GPU draw call, rebuilt strictly when quantized shadow vector changes)
+  private shadowGfx: Graphics;
+  private shadowCasters: ShadowCaster[] = [];
+  private lastShadowKey: string | null = null;
+  private lightingEnabled = true;
+
+  // Night lighting system (1/4-screen RenderTexture multiply lightmap + pooled additive bloom)
+  private radialGlowCanvas: HTMLCanvasElement | null = null;
+  private radialGlowTexture: Texture | null = null;
+  private headlightConeCanvas: HTMLCanvasElement | null = null;
+  private headlightConeTexture: Texture | null = null;
+  private lightmapRT: RenderTexture | null = null;
+  private lightmapSprite: Sprite | null = null;
+  private lightmapScene: Container;
+  private lightmapGlowPool: Sprite[] = [];
+  private lightmapConePool: Sprite[] = [];
+  private bloomGlowPool: Sprite[] = [];
+  private lightmapRtW = 0;
+  private lightmapRtH = 0;
+
+  private streetLights: StaticLightPoint[] | null = null;
+  private sceneStaticLights: StaticLightPoint[] = [];
+  private buildingWindowLights: StaticLightPoint[] = [];
+
   private currentScene3DKey: string | null = null;
   private pendingScene3D: PendingScene3DSync | null = null;
   private staticSprites: Sprite[] = [];
@@ -215,6 +402,7 @@ export class PixiCityStage {
   private reusableVisibleCourierSlots = new Set<number>();
   private reusableNearbyStatic: StaticDepthMeta[] = [];
   private reusableFrontStatic: StaticDepthMeta[] = [];
+  private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
 
   constructor() {
     this.worldContainer = new Container({ label: 'worldContainer' });
@@ -227,9 +415,15 @@ export class PixiCityStage {
     this.scene3DLayer.sortableChildren = true;
     this.dynamicLayer = new Container({ label: 'dynamicLayer' });
     this.lightingLayer = new Container({ label: 'lightingLayer' });
+    this.lightingLayer.visible = false;
 
     this.groundOverlayGfx = new Graphics();
     this.groundOverlayLayer.addChild(this.groundOverlayGfx);
+
+    this.shadowGfx = new Graphics();
+    this.shadowLayer.addChild(this.shadowGfx);
+
+    this.lightmapScene = new Container({ label: 'lightmapScene' });
 
     this.worldContainer.addChild(
       this.groundLayer,
@@ -237,8 +431,7 @@ export class PixiCityStage {
       this.streetLabelsLayer,
       this.shadowLayer,
       this.scene3DLayer,
-      this.dynamicLayer,
-      this.lightingLayer
+      this.dynamicLayer
     );
   }
 
@@ -316,6 +509,14 @@ export class PixiCityStage {
     hostEl.appendChild(view);
     app.stage.addChild(this.worldContainer);
 
+    // Initialize procedural night lighting textures & quarter-resolution screen lightmap
+    this.initLightingResources(this.lastWidth, this.lastHeight);
+    if (this.lightmapSprite) {
+      app.stage.addChild(this.lightmapSprite);
+    }
+    // Mount additive bloom layer above the multiply lightmap so lamp bulbs & red taillights shine crisply
+    app.stage.addChild(this.lightingLayer);
+
     this.app = app;
     this.ready = true;
     this.initializing = false;
@@ -329,6 +530,7 @@ export class PixiCityStage {
     ) {
       app.renderer.resolution = this.lastResolution;
       app.renderer.resize(this.lastWidth, this.lastHeight);
+      this.ensureLightmapSize(this.lastWidth, this.lastHeight);
     }
 
     // Upload any ground buffer / 3D scene that was queued before WebGL init finished
@@ -352,10 +554,24 @@ export class PixiCityStage {
   }
 
   /**
+   * Enables or disables day/night lighting & dynamic shadows (disabled in 2D footprintOnly mode
+   * so 2D footprints always remain bright and unobstructed).
+   */
+  setLightingEnabled(enabled: boolean): void {
+    this.lightingEnabled = enabled;
+    if (!enabled) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      this.lightingLayer.visible = false;
+      this.shadowGfx.clear();
+      this.lastShadowKey = null;
+    }
+  }
+
+  /**
    * Uploads all static ground tiles from `StaticGroundBuffer` onto GPU textures when `key` changes,
    * releasing previous GPU textures to prevent VRAM leaks.
-   * Each tile already includes `STATIC_GROUND_TILE_OVERLAP_WORLD` (1 world unit) on right/bottom
-   * interior edges, eliminating sub-pixel seams across any zoom level on GPU.
    */
   syncGroundBuffer(groundBuffer: StaticGroundBuffer | null): void {
     this.pendingGroundBuffer = groundBuffer;
@@ -402,8 +618,6 @@ export class PixiCityStage {
   /**
    * Renders baked street name plaques on `streetLabelsLayer` (strictly below `shadowLayer` and
    * `scene3DLayer` so tall buildings naturally occlude street labels).
-   * Bakes plaque textures once per language/scale change and only adjusts sprite uniform scale
-   * when camera zoom changes.
    */
   syncStreetLabels(
     visible: boolean,
@@ -457,7 +671,6 @@ export class PixiCityStage {
         const boxH = fontSize + padY * 2;
         const radius = isAccess ? 2.8 : 3.5;
 
-        // 2px transparent outer border per side prevents clamp-to-edge bleed under rotation
         const worldW = Math.ceil(boxW + 4);
         const worldH = Math.ceil(boxH + 4);
         const pxW = Math.max(1, Math.ceil(worldW * safeScale));
@@ -534,10 +747,9 @@ export class PixiCityStage {
   }
 
   /**
-   * Synchronizes `shadowLayer` (single batched GPU Graphics) and `scene3DLayer` (all back-to-front
-   * sorted static 3D sprites from `SceneSpriteAtlas` interleaved with owned QuickBox lockers).
-   * Assigns monotonic `zIndex = staticIdx * 10` to every static sprite and preserves dynamic pool
-   * sprites already mounted inside `scene3DLayer`.
+   * Synchronizes `scene3DLayer` (all back-to-front sorted static 3D sprites from `SceneSpriteAtlas`
+   * interleaved with owned QuickBox lockers), collects dynamic `shadowCasters` for ALL static
+   * objects, and extracts static night light sources (park lamps, gazebos, QuickBoxes & building windows).
    */
   syncStaticScene3D(
     buildings: Building[],
@@ -560,49 +772,292 @@ export class PixiCityStage {
       return;
     }
 
+    if (!this.streetLights) {
+      this.streetLights = buildCityStreetLightSources();
+    }
+
     const staticItems = getSortedStaticSceneItems(buildings);
 
-    // 1. shadowLayer: all building, fence-segment, and fence-post cast shadows in 1 GPU draw call
-    const shadowGfx = new Graphics();
-    let hasShadows = false;
+    // 1. Collect lightweight shadow caster descriptors & static night lights from all static 3D objects
+    const casters: ShadowCaster[] = [];
+    const sceneLights: StaticLightPoint[] = [];
+    const windowLights: StaticLightPoint[] = [];
+
     for (let i = 0; i < staticItems.length; i++) {
       const entry = staticItems[i];
-      if (entry.kind === 'urbanProp') continue;
+      if (entry.kind === 'building') {
+        const b = entry.item.building;
+        const p = entry.item.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: b.height,
+        });
 
-      const p =
-        entry.kind === 'building'
-          ? entry.item.prism
-          : entry.kind === 'fenceSegment'
-            ? entry.segment.prism
-            : entry.post.prism;
-      const sx =
-        entry.kind === 'building'
-          ? entry.item.sx
-          : entry.kind === 'fenceSegment'
-            ? entry.segment.sx
-            : entry.post.sx;
-      const sy =
-        entry.kind === 'building'
-          ? entry.item.sy
-          : entry.kind === 'fenceSegment'
-            ? entry.segment.sy
-            : entry.post.sy;
+        // Warm illuminated windows on ~35% of residential homes/blocks + civic/commercial landmarks
+        const isCivicLandmark =
+          b.typ === 'dworzec' ||
+          b.typ === 'kawiarnia' ||
+          b.typ === 'przychodnia' ||
+          b.typ === 'sklep' ||
+          b.typ === 'stacja_paliw';
+        const isResidential =
+          b.typ === 'dom' ||
+          b.typ === 'blok_maly' ||
+          b.typ === 'blok_sredni' ||
+          b.typ === 'blok_wysoki';
+        if (isCivicLandmark || isResidential) {
+          const h = hashStringDeterministic(b.id);
+          if (isCivicLandmark || h % 100 < 36) {
+            const zMid = Math.min(b.height * 0.52, Math.max(8, b.height * 0.44));
+            const leftX = (p.bLeft.x + p.bFront.x) * 0.5;
+            const leftY = (p.bLeft.y + p.bFront.y) * 0.5 - zMid;
+            const rightX = (p.bFront.x + p.bRight.x) * 0.5;
+            const rightY = (p.bFront.y + p.bRight.y) * 0.5 - zMid;
+            const glowR = isCivicLandmark ? 44 : b.typ === 'dom' ? 28 : 36;
+            const tint = isCivicLandmark ? 0xffd78a : 0xffc66d;
+            const alpha = isCivicLandmark ? 0.62 : 0.50;
 
-      shadowGfx
-        .moveTo(p.bBack.x, p.bBack.y)
-        .lineTo(p.bBack.x + sx, p.bBack.y - sy)
-        .lineTo(p.bRight.x + sx, p.bRight.y - sy)
-        .lineTo(p.bFront.x + sx * 0.72, p.bFront.y - sy)
-        .lineTo(p.bFront.x, p.bFront.y)
-        .closePath();
-      hasShadows = true;
+            if (isCivicLandmark || (h & 1) === 0) {
+              windowLights.push({
+                x: leftX,
+                y: leftY,
+                radius: glowR,
+                tint,
+                alpha,
+                bulbX: leftX,
+                bulbY: leftY,
+                bulbRadius: isCivicLandmark ? 14 : 10,
+                bulbTint: 0xffd888,
+                kind: 'window',
+              });
+            }
+            if (isCivicLandmark || (h & 2) === 0) {
+              windowLights.push({
+                x: rightX,
+                y: rightY,
+                radius: glowR,
+                tint,
+                alpha: alpha * 0.9,
+                bulbX: rightX,
+                bulbY: rightY,
+                bulbRadius: isCivicLandmark ? 13 : 9,
+                bulbTint: 0xffd888,
+                kind: 'window',
+              });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (entry.kind === 'fenceSegment') {
+        const p = entry.segment.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: entry.segment.height,
+        });
+        continue;
+      }
+
+      if (entry.kind === 'fencePost') {
+        const p = entry.post.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: entry.post.height,
+        });
+        continue;
+      }
+
+      // Urban props: trees, gazebos, pergolas, fountains, stalls, booths, fences, benches, lamps
+      const prop = entry.prop;
+      if (prop.propKind === 'parkFenceSegment' || prop.propKind === 'sportsMeshFenceSegment') {
+        const p1 = isoToCanvas(prop.u1, prop.v1);
+        const p2 = isoToCanvas(prop.u2, prop.v2);
+        casters.push({
+          kind: 'segment',
+          x1: p1.x,
+          y1: p1.y,
+          x2: p2.x,
+          y2: p2.y,
+          height: prop.height,
+        });
+      } else if (prop.propKind === 'parkFencePost') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.isGatePost ? 2.6 : 1.8,
+          ry: prop.isGatePost ? 1.4 : 1.0,
+          height: prop.height,
+        });
+      } else if (prop.propKind === 'tree') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.crownRadius * 1.12,
+          ry: prop.crownRadius * 0.55,
+          height: prop.height * 0.72,
+        });
+      } else if (prop.propKind === 'parkGazebo') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.radius * 1.44,
+          ry: prop.radius * 0.72,
+          height: prop.height * 0.85,
+        });
+        sceneLights.push({
+          x: c.x,
+          y: c.y - 6,
+          radius: 74,
+          tint: 0xffd78a,
+          alpha: 0.86,
+          bulbX: c.x,
+          bulbY: c.y - 14,
+          bulbRadius: 15,
+          bulbTint: 0xffe4a3,
+          kind: 'gazebo',
+        });
+      } else if (prop.propKind === 'fountain') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.radius * 1.38,
+          ry: prop.radius * 0.69,
+          height: 14,
+        });
+      } else if (prop.propKind === 'lamp') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: 2.2,
+          ry: 1.2,
+          height: prop.height * 0.65,
+        });
+        sceneLights.push({
+          x: c.x,
+          y: c.y - prop.height * 0.25,
+          radius: 76,
+          tint: 0xffd996,
+          alpha: 0.92,
+          bulbX: c.x,
+          bulbY: c.y - prop.height - 1.5,
+          bulbRadius: 14,
+          bulbTint: 0xffebba,
+          kind: 'lamp',
+        });
+      } else if (
+        prop.propKind === 'woodenPergola' ||
+        prop.propKind === 'marketStall' ||
+        prop.propKind === 'foodBooth' ||
+        prop.propKind === 'bench'
+      ) {
+        const bBack = isoToCanvas(prop.uMin, prop.vMax);
+        const bRight = isoToCanvas(prop.uMax, prop.vMax);
+        const bFront = isoToCanvas(prop.uMax, prop.vMin);
+        const bLeft = isoToCanvas(prop.uMin, prop.vMin);
+        const propH = prop.propKind === 'bench' ? 4.5 : prop.height;
+        casters.push({
+          kind: 'quad',
+          bx0: bBack.x,
+          by0: bBack.y,
+          bx1: bRight.x,
+          by1: bRight.y,
+          bx2: bFront.x,
+          by2: bFront.y,
+          bx3: bLeft.x,
+          by3: bLeft.y,
+          height: propH,
+        });
+      } else {
+        const c = isoToCanvas(prop.u, prop.v);
+        const rBase = Math.max(3.5, Math.min(10, (prop.uMax - prop.uMin + prop.vMax - prop.vMin) * 0.28));
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: rBase * 1.1,
+          ry: rBase * 0.56,
+          height: prop.height * 0.7,
+        });
+      }
     }
-    if (hasShadows) {
-      shadowGfx.fill({ color: 0x0f172a, alpha: 0.19 });
-      this.shadowLayer.addChild(shadowGfx);
-    } else {
-      shadowGfx.destroy({ context: true });
+
+    // Add shadow casters & subtle screen glow for owned QuickBox lockers
+    for (let i = 0; i < quickBoxItems.length; i++) {
+      const qb = quickBoxItems[i];
+      const r = qb.slot.lockerRect;
+      const bBack = isoToCanvas(r.uMin, r.vMax);
+      const bRight = isoToCanvas(r.uMax, r.vMax);
+      const bFront = isoToCanvas(r.uMax, r.vMin);
+      const bLeft = isoToCanvas(r.uMin, r.vMin);
+      casters.push({
+        kind: 'quad',
+        bx0: bBack.x,
+        by0: bBack.y,
+        bx1: bRight.x,
+        by1: bRight.y,
+        bx2: bFront.x,
+        by2: bFront.y,
+        bx3: bLeft.x,
+        by3: bLeft.y,
+        height: 19,
+      });
+
+      if (qb.status === 'active') {
+        const qc = isoToCanvas((r.uMin + r.uMax) * 0.5, (r.vMin + r.vMax) * 0.5);
+        sceneLights.push({
+          x: qc.x,
+          y: qc.y - 6,
+          radius: 56,
+          tint: 0xa5dcff,
+          alpha: 0.74,
+          bulbX: qc.x,
+          bulbY: qc.y - 10,
+          bulbRadius: 11,
+          bulbTint: 0xfde68a,
+          kind: 'quickbox',
+        });
+      }
     }
+
+    this.shadowCasters = casters;
+    this.sceneStaticLights = sceneLights;
+    this.buildingWindowLights = windowLights;
+    this.lastShadowKey = null; // Force dynamic shadow refresh on next updateDayNightLighting
 
     // 2. Upload each SceneSpriteAtlas sheet once as a shared GPU TextureSource
     const sheetSourceMap = new Map<HTMLCanvasElement, TextureSource>();
@@ -622,8 +1077,6 @@ export class PixiCityStage {
       this.ownedScene3DSources.push(source);
     }
 
-    // Shared sub-texture cache keyed by `sheetIndex|sx|sy|sw|sh` so identical archetypes
-    // (trees, fences, houses, apartment blocks) reuse the exact same Texture & GPU batch
     const subTextureCache = new Map<string, Texture>();
     const getSubTexture = (
       sheet: HTMLCanvasElement,
@@ -668,7 +1121,6 @@ export class PixiCityStage {
       const rawMinY = Math.min(p00.y, p10.y, p11.y, p01.y);
       const rawMaxY = Math.max(p00.y, p10.y, p11.y, p01.y);
 
-      // Generous margins for cast shadow (+6.5 right), overhanging amber roof canopy & scaffolding posts
       const minX = Math.floor(rawMinX - 10);
       const maxX = Math.ceil(rawMaxX + 14);
       const minY = Math.floor(rawMinY - 30);
@@ -926,10 +1378,260 @@ export class PixiCityStage {
   }
 
   /**
+   * Updates dynamic sun/moon shadows for ALL static objects (rebuilt only when quantized shadow
+   * vector changes) and renders the quarter-resolution `multiply` night lightmap + subtle `add`
+   * bloom highlights (skipped at 0 ms cost during full daylight).
+   */
+  updateDayNightLighting(
+    gameMinutes: number,
+    activeCouriers: readonly PixiActiveCourierInput[],
+    baseDepot: BaseDepotSpec,
+    viewBounds: WorldViewBounds,
+    vw: number,
+    vh: number,
+    camX: number,
+    camY: number,
+    effectiveZoom: number
+  ): void {
+    if (!this.isReady() || !this.app) return;
+
+    if (!this.lightingEnabled) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      this.lightingLayer.visible = false;
+      return;
+    }
+
+    const state = computeDayNightLighting(gameMinutes);
+
+    // 1. Dynamic cast shadows (rebuilt strictly when quantized shadow vector/alpha changes)
+    this.rebuildDynamicShadows(state.shadowDx, state.shadowDy, state.shadowAlpha);
+
+    // 2. Zero-cost fast path during full bright daylight
+    if (state.isFullDaylight) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      this.lightingLayer.visible = false;
+      return;
+    }
+
+    if (!this.lightmapRT || !this.lightmapSprite || !this.radialGlowTexture || !this.headlightConeTexture) {
+      return;
+    }
+
+    this.ensureLightmapSize(vw, vh);
+
+    let glowIdx = 0;
+    let coneIdx = 0;
+    let bloomIdx = 0;
+
+    const pushLightmapGlow = (
+      x: number,
+      y: number,
+      radius: number,
+      tint: number,
+      alpha: number
+    ) => {
+      if (alpha <= 0.01) return;
+      if (
+        x + radius < viewBounds.minX ||
+        x - radius > viewBounds.maxX ||
+        y + radius < viewBounds.minY ||
+        y - radius > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(this.lightmapGlowPool, this.lightmapScene, this.radialGlowTexture!, 0.5, 0.5, glowIdx++);
+      const diameter = radius * 2;
+      sp.position.set(x, y);
+      sp.width = diameter;
+      sp.height = diameter;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.visible = true;
+    };
+
+    const pushBloomGlow = (
+      x: number,
+      y: number,
+      radius: number,
+      tint: number,
+      alpha: number
+    ) => {
+      if (alpha <= 0.01) return;
+      if (
+        x + radius < viewBounds.minX ||
+        x - radius > viewBounds.maxX ||
+        y + radius < viewBounds.minY ||
+        y - radius > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(this.bloomGlowPool, this.lightingLayer, this.radialGlowTexture!, 0.5, 0.5, bloomIdx++);
+      const diameter = radius * 2;
+      sp.position.set(x, y);
+      sp.width = diameter;
+      sp.height = diameter;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.visible = true;
+    };
+
+    const pushHeadlightCone = (
+      x: number,
+      y: number,
+      angle: number,
+      length: number,
+      width: number,
+      tint: number,
+      alpha: number
+    ) => {
+      if (alpha <= 0.01) return;
+      const cullR = length + 20;
+      if (
+        x + cullR < viewBounds.minX ||
+        x - cullR > viewBounds.maxX ||
+        y + cullR < viewBounds.minY ||
+        y - cullR > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(this.lightmapConePool, this.lightmapScene, this.headlightConeTexture!, 0.05, 0.5, coneIdx++);
+      sp.position.set(x, y);
+      sp.rotation = angle;
+      sp.width = length;
+      sp.height = width;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.visible = true;
+    };
+
+    const nightInt = state.nightLightsIntensity;
+    const winAlpha = state.warmWindowAlpha;
+
+    if (nightInt > 0.01) {
+      const bloomScale = 0.22 * nightInt;
+
+      // 2a. Roadside street lamps
+      const streets = this.streetLights;
+      if (streets) {
+        for (let i = 0; i < streets.length; i++) {
+          const lt = streets[i];
+          pushLightmapGlow(lt.x, lt.y, lt.radius, lt.tint, lt.alpha * nightInt);
+          pushBloomGlow(lt.bulbX, lt.bulbY, lt.bulbRadius, lt.bulbTint, bloomScale);
+        }
+      }
+
+      // 2b. Park lamps, gazebo lights, and active QuickBox kiosks
+      const sceneLights = this.sceneStaticLights;
+      for (let i = 0; i < sceneLights.length; i++) {
+        const lt = sceneLights[i];
+        pushLightmapGlow(lt.x, lt.y, lt.radius, lt.tint, lt.alpha * nightInt);
+        pushBloomGlow(
+          lt.bulbX,
+          lt.bulbY,
+          lt.bulbRadius,
+          lt.bulbTint,
+          lt.kind === 'quickbox' ? bloomScale * 0.85 : bloomScale
+        );
+      }
+
+      // 2c. Base yard warm working floodlights (loading zone + fleet parking lot)
+      const lzPt = isoToCanvas(baseDepot.loadingZone.stopU, baseDepot.loadingZone.stopV);
+      pushLightmapGlow(lzPt.x, lzPt.y - 6, 118, 0xffe4ad, 0.96 * nightInt);
+      pushBloomGlow(lzPt.x, lzPt.y - 16, 18, 0xffebba, bloomScale * 1.1);
+
+      const parkCenter = isoToCanvas(
+        (baseDepot.parking.uMin + baseDepot.parking.uMax) * 0.5,
+        (baseDepot.parking.vMin + baseDepot.parking.vMax) * 0.5
+      );
+      pushLightmapGlow(parkCenter.x, parkCenter.y - 4, 98, 0xffd996, 0.82 * nightInt);
+      pushBloomGlow(parkCenter.x, parkCenter.y - 12, 14, 0xffe5a8, bloomScale * 0.85);
+
+      // 2d. Active courier directional headlight cones + front/rear vehicle lights
+      for (let i = 0; i < activeCouriers.length; i++) {
+        const c = activeCouriers[i];
+        const cosA = Math.cos(c.angle);
+        const sinA = Math.sin(c.angle);
+        const isVan = c.vehicleType === 'van';
+        const isScooter = c.vehicleType === 'scooter';
+
+        const frontOff = isVan ? 11 : isScooter ? 6.5 : 5;
+        const rearOff = isVan ? 10 : isScooter ? 5.5 : 4.5;
+        const zOff = isVan ? 5.5 : 4.5;
+
+        const hx = c.x + cosA * frontOff;
+        const hy = c.y + sinA * frontOff - zOff;
+        const rx = c.x - cosA * rearOff;
+        const ry = c.y - sinA * rearOff - zOff;
+
+        const coneLen = isVan ? 104 : isScooter ? 72 : 48;
+        const coneW = isVan ? 58 : isScooter ? 40 : 28;
+        const coneAlpha = (isVan ? 0.98 : isScooter ? 0.88 : 0.72) * nightInt;
+
+        pushHeadlightCone(hx, hy, c.angle, coneLen, coneW, 0xfff4d6, coneAlpha);
+        // Subtle ambient pool right under the vehicle so its cartoon bodywork stays crisp at night
+        pushLightmapGlow(c.x, c.y - 4, isVan ? 30 : 20, 0xffe8ba, 0.52 * nightInt);
+
+        // Front bright headlight dot + red taillight bloom
+        pushBloomGlow(hx, hy, isVan ? 9.5 : 6.5, 0xfff8df, bloomScale * 1.45);
+        pushBloomGlow(rx, ry, isVan ? 7.5 : 5.2, 0xff3b30, bloomScale * 1.25);
+      }
+    }
+
+    // 2e. Subtle warm illuminated building windows
+    if (winAlpha > 0.01) {
+      const winBloom = 0.16 * winAlpha;
+      const windows = this.buildingWindowLights;
+      for (let i = 0; i < windows.length; i++) {
+        const w = windows[i];
+        pushLightmapGlow(w.x, w.y, w.radius, w.tint, w.alpha * winAlpha);
+        pushBloomGlow(w.bulbX, w.bulbY, w.bulbRadius, w.bulbTint, winBloom);
+      }
+    }
+
+    // Hide unused pooled sprites from previous frame
+    for (let i = glowIdx; i < this.lightmapGlowPool.length; i++) {
+      this.lightmapGlowPool[i].visible = false;
+    }
+    for (let i = coneIdx; i < this.lightmapConePool.length; i++) {
+      this.lightmapConePool[i].visible = false;
+    }
+    for (let i = bloomIdx; i < this.bloomGlowPool.length; i++) {
+      this.bloomGlowPool[i].visible = false;
+    }
+
+    // Transform offscreen lightmap scene at 1/4 screen scale synchronized with camera
+    this.lightmapScene.scale.set(effectiveZoom * LIGHTMAP_SCALE, effectiveZoom * LIGHTMAP_SCALE);
+    this.lightmapScene.position.set(
+      (vw * 0.5 - camX * effectiveZoom) * LIGHTMAP_SCALE,
+      (vh * 0.5 - camY * effectiveZoom) * LIGHTMAP_SCALE
+    );
+
+    this.reusableClearColor[0] = state.ambientR;
+    this.reusableClearColor[1] = state.ambientG;
+    this.reusableClearColor[2] = state.ambientB;
+    this.reusableClearColor[3] = 1;
+
+    this.app.renderer.render({
+      container: this.lightmapScene,
+      target: this.lightmapRT,
+      clear: true,
+      clearColor: this.reusableClearColor,
+    });
+
+    this.lightmapSprite.position.set(0, 0);
+    this.lightmapSprite.width = this.lightmapRtW / LIGHTMAP_SCALE;
+    this.lightmapSprite.height = this.lightmapRtH / LIGHTMAP_SCALE;
+    this.lightmapSprite.visible = true;
+    this.lightingLayer.visible = bloomIdx > 0;
+  }
+
+  /**
    * Renders the Base loading zone and active orange courier routes on `groundOverlayLayer`
    * (strictly below `streetLabelsLayer`, `shadowLayer`, and `scene3DLayer`).
-   * Cache key incorporates length, start, midpoint, end, and full vertex checksum so any
-   * mid-route turn change reliably refreshes the orange route graphic.
    */
   syncGroundOverlays(
     loadingZone: BaseLoadingZoneSpec | null,
@@ -968,14 +1670,12 @@ export class PixiCityStage {
     const gfx = this.groundOverlayGfx;
     gfx.clear();
 
-    // 1. Base loading zone (matches `drawBaseLoadingZone` visual design)
     if (loadingZone) {
       const p0 = isoToCanvas(loadingZone.uMin, loadingZone.vMin);
       const p1 = isoToCanvas(loadingZone.uMax, loadingZone.vMin);
       const p2 = isoToCanvas(loadingZone.uMax, loadingZone.vMax);
       const p3 = isoToCanvas(loadingZone.uMin, loadingZone.vMax);
 
-      // Subtle translucent amber transfer bay fill
       gfx
         .moveTo(p0.x, p0.y)
         .lineTo(p1.x, p1.y)
@@ -984,7 +1684,6 @@ export class PixiCityStage {
         .closePath()
         .fill({ color: 0xf59e0b, alpha: 0.13 });
 
-      // Dashed amber logistics zone border ([4, 3] dashes around all 4 isometric edges)
       const borderPts = [p0, p1, p2, p3];
       for (let e = 0; e < 4; e++) {
         const a = borderPts[e];
@@ -999,7 +1698,6 @@ export class PixiCityStage {
         join: 'round',
       });
 
-      // Accent loading dock threshold strip flush against Base entrance (uMax edge)
       const dockIn0 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMin + 2.0);
       const dockIn1 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMin + 2.0);
       const dockIn2 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMax - 2.0);
@@ -1012,7 +1710,6 @@ export class PixiCityStage {
         .closePath()
         .fill({ color: 0xf97316, alpha: 0.34 });
 
-      // Small directional chevron at bay center pointing toward Base entrance (+u)
       const tip = isoToCanvas(loadingZone.stopU + 2.4, loadingZone.stopV);
       const wingL = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV - 3.0);
       const wingR = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV + 3.0);
@@ -1029,7 +1726,6 @@ export class PixiCityStage {
         });
     }
 
-    // 2. Active courier routes (dark outer casing + bright orange inner line)
     let hasValidRoute = false;
     for (let i = 0; i < routes.length; i++) {
       if (routes[i].length >= 2) {
@@ -1039,7 +1735,6 @@ export class PixiCityStage {
     }
 
     if (hasValidRoute) {
-      // Pass A: dark outer casing for all active routes in 1 batched stroke
       for (let i = 0; i < routes.length; i++) {
         const route = routes[i];
         if (route.length < 2) continue;
@@ -1056,7 +1751,6 @@ export class PixiCityStage {
         join: 'round',
       });
 
-      // Pass B: orange inner line for all active routes in 1 batched stroke
       for (let i = 0; i < routes.length; i++) {
         const route = routes[i];
         if (route.length < 2) continue;
@@ -1086,7 +1780,7 @@ export class PixiCityStage {
     const { rack, parkedBikeIndices, parkedScooters, parkedVans, activeCouriers, invScale } = input;
     const spriteScale = Math.max(1, input.spriteScale);
 
-    // 1. Base bike & scooter shelter (bounds cached per rack instance; redrawn ONLY on state change)
+    // 1. Base bike & scooter shelter
     if (rack !== this.cachedRackRef || rack.id !== this.cachedRackId) {
       const r0 = isoToCanvas(rack.uMin, rack.vMin);
       const r1 = isoToCanvas(rack.uMax, rack.vMin);
@@ -1153,7 +1847,7 @@ export class PixiCityStage {
     }
     rackSlot.sprite.visible = true;
 
-    // 2. Parked fleet vans on Base stalls P1–P8 (redrawn ONLY when a van's state/position changes)
+    // 2. Parked fleet vans on Base stalls P1–P8
     const activeParkedIndices = this.reusableActiveParkedIndices;
     activeParkedIndices.clear();
 
@@ -1214,7 +1908,7 @@ export class PixiCityStage {
       }
     }
 
-    // 3. Active couriers on route (<= 6 slots, each with its own small reusable GPU sprite)
+    // 3. Active couriers on route (<= 6 slots)
     const visibleCourierSlots = this.reusableVisibleCourierSlots;
     visibleCourierSlots.clear();
     const qInv = Math.round(invScale * 100);
@@ -1240,7 +1934,6 @@ export class PixiCityStage {
         cCtx.setTransform(1, 0, 0, 1, 0, 0);
         cCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
         cCtx.save();
-        // Translate local world coordinates so entity (c.x, c.y) lands at (ORIGIN_X, ORIGIN_Y)
         cCtx.setTransform(
           spriteScale,
           0,
@@ -1317,7 +2010,7 @@ export class PixiCityStage {
   }
 
   /**
-   * Hides GPU ground overlays, street labels, and dynamic 3D entity sprites (used in 2D footprint mode).
+   * Hides GPU ground overlays, street labels, lighting, and dynamic 3D entity sprites (2D footprint mode).
    */
   clearDynamicAndOverlays(): void {
     if (this.lastGroundOverlayKey !== null) {
@@ -1325,6 +2018,7 @@ export class PixiCityStage {
       this.lastGroundOverlayKey = null;
     }
     this.streetLabelsLayer.visible = false;
+    this.setLightingEnabled(false);
     if (this.bikeRackSlot) {
       this.bikeRackSlot.sprite.visible = false;
     }
@@ -1337,7 +2031,7 @@ export class PixiCityStage {
   }
 
   /**
-   * Resizes the WebGL renderer only when logical viewport dimensions or DPR actually changed.
+   * Resizes the WebGL renderer and quarter-resolution lightmap only when viewport or DPR changes.
    */
   resize(width: number, height: number, resolution: number): void {
     const safeW = Math.max(1, Math.round(width));
@@ -1360,6 +2054,7 @@ export class PixiCityStage {
 
     this.app.renderer.resolution = safeRes;
     this.app.renderer.resize(safeW, safeH);
+    this.ensureLightmapSize(safeW, safeH);
   }
 
   /**
@@ -1374,16 +2069,19 @@ export class PixiCityStage {
   ): void {
     if (!this.isReady() || !this.app) return;
 
+    const worldPosX = vw * 0.5 - camX * effectiveZoom;
+    const worldPosY = vh * 0.5 - camY * effectiveZoom;
     this.worldContainer.scale.set(effectiveZoom, effectiveZoom);
-    this.worldContainer.position.set(
-      vw * 0.5 - camX * effectiveZoom,
-      vh * 0.5 - camY * effectiveZoom
-    );
+    this.worldContainer.position.set(worldPosX, worldPosY);
+    if (this.lightingLayer.visible) {
+      this.lightingLayer.scale.set(effectiveZoom, effectiveZoom);
+      this.lightingLayer.position.set(worldPosX, worldPosY);
+    }
     this.app.render();
   }
 
   /**
-   * Releases all GPU textures, street label plaques, dynamic sprite pools, and WebGL renderer.
+   * Releases all GPU textures, RenderTexture lightmaps, street labels, dynamic pools, and WebGL renderer.
    */
   destroy(): void {
     if (this.destroyed) return;
@@ -1395,15 +2093,22 @@ export class PixiCityStage {
     this.pendingScene3D = null;
     this.currentScene3DKey = null;
     this.lastGroundOverlayKey = null;
+    this.lastShadowKey = null;
 
     this.clearGroundLayer();
     this.clearStreetLabelsLayer();
     this.clearScene3DLayers();
     this.clearDynamicPool();
+    this.destroyLightingResources();
 
     const overlayChildren = this.groundOverlayLayer.removeChildren();
     for (let i = 0; i < overlayChildren.length; i++) {
       overlayChildren[i].destroy({ children: true, context: true });
+    }
+
+    const shadowChildren = this.shadowLayer.removeChildren();
+    for (let i = 0; i < shadowChildren.length; i++) {
+      shadowChildren[i].destroy({ children: true, context: true });
     }
 
     if (this.app) {
@@ -1430,11 +2135,281 @@ export class PixiCityStage {
   }
 
   /**
-   * Computes exact transitive zIndex for a dynamic entity relative to nearby static objects:
-   *  1. Collects all static items whose screen AABB overlaps the entity's full sprite envelope.
-   *  2. Identifies direct occluders (`isIsoBoxBehind(box, item)`) and transitive occluders
-   *     (`isIsoBoxBehind(frontA, itemB)`) so vehicles behind dense row blocks always receive
-   *     a strictly smaller zIndex than every occluding facade.
+   * Rebuilds all sun/moon cast shadows in 1 batched GPU Graphics object strictly when the
+   * quantized shadow vector or opacity actually changes (0 ms cost on stationary/most frames).
+   */
+  private rebuildDynamicShadows(shadowDx: number, shadowDy: number, shadowAlpha: number): void {
+    const qDx = Math.round(shadowDx * 25);
+    const qDy = Math.round(shadowDy * 25);
+    const qAlpha = Math.round(shadowAlpha * 100);
+    const key = `${qDx}|${qDy}|${qAlpha}|${this.currentScene3DKey ?? ''}`;
+    if (key === this.lastShadowKey) return;
+    this.lastShadowKey = key;
+
+    const gfx = this.shadowGfx;
+    gfx.clear();
+    if (shadowAlpha <= 0.004 || this.shadowCasters.length === 0) {
+      return;
+    }
+
+    const casters = this.shadowCasters;
+    for (let i = 0; i < casters.length; i++) {
+      const c = casters[i];
+      let ox = shadowDx * c.height;
+      let oy = shadowDy * c.height;
+      const len = Math.hypot(ox, oy);
+      if (len > MAX_DYNAMIC_SHADOW_LEN) {
+        const s = MAX_DYNAMIC_SHADOW_LEN / len;
+        ox *= s;
+        oy *= s;
+      }
+
+      if (c.kind === 'quad') {
+        // Exact convex 6-gon shadow footprint across all 360° light directions (zero self-overlap)
+        const duS = ox * 0.5 + oy;
+        const dvS = ox * 0.5 - oy;
+        if (duS >= 0 && dvS >= 0) {
+          // Shadow leans right / right-down: bLeft -> bBack -> T(bBack) -> T(bRight) -> T(bFront) -> bFront
+          gfx
+            .moveTo(c.bx3, c.by3)
+            .lineTo(c.bx0, c.by0)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx2, c.by2)
+            .closePath();
+        } else if (duS >= 0 && dvS < 0) {
+          // Shadow leans down (midday / early afternoon): bBack -> bRight -> T(bRight) -> T(bFront) -> T(bLeft) -> bLeft
+          gfx
+            .moveTo(c.bx0, c.by0)
+            .lineTo(c.bx1, c.by1)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx3, c.by3)
+            .closePath();
+        } else if (duS < 0 && dvS < 0) {
+          // Shadow leans left / left-down (late afternoon): bRight -> bFront -> T(bFront) -> T(bLeft) -> T(bBack) -> bBack
+          gfx
+            .moveTo(c.bx1, c.by1)
+            .lineTo(c.bx2, c.by2)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx0, c.by0)
+            .closePath();
+        } else {
+          // Shadow leans up: bFront -> bLeft -> T(bLeft) -> T(bBack) -> T(bRight) -> bRight
+          gfx
+            .moveTo(c.bx2, c.by2)
+            .lineTo(c.bx3, c.by3)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx1, c.by1)
+            .closePath();
+        }
+      } else if (c.kind === 'segment') {
+        gfx
+          .moveTo(c.x1, c.y1)
+          .lineTo(c.x2, c.y2)
+          .lineTo(c.x2 + ox, c.y2 + oy)
+          .lineTo(c.x1 + ox, c.y1 + oy)
+          .closePath();
+      } else {
+        gfx.ellipse(
+          c.cx + ox * 0.52,
+          c.cy + oy * 0.52,
+          c.rx + Math.abs(ox) * 0.26,
+          c.ry + Math.abs(oy) * 0.22
+        );
+      }
+    }
+
+    gfx.fill({ color: 0x0f172a, alpha: shadowAlpha });
+  }
+
+  private initLightingResources(vw: number, vh: number): void {
+    // 1. 128x128 smooth radial glow texture (white -> transparent for tintable GPU batching)
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = 128;
+    glowCanvas.height = 128;
+    const gCtx = glowCanvas.getContext('2d');
+    if (gCtx) {
+      const grad = gCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+      grad.addColorStop(0.26, 'rgba(255, 255, 255, 0.72)');
+      grad.addColorStop(0.56, 'rgba(255, 255, 255, 0.26)');
+      grad.addColorStop(0.84, 'rgba(255, 255, 255, 0.05)');
+      grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+      gCtx.fillStyle = grad;
+      gCtx.fillRect(0, 0, 128, 128);
+    }
+    this.radialGlowCanvas = glowCanvas;
+    this.radialGlowTexture = new Texture({
+      source: new CanvasSource({
+        resource: glowCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 2. 128x64 smooth directional headlight cone texture pointing +x (anchor 0.05, 0.5)
+    const coneCanvas = document.createElement('canvas');
+    coneCanvas.width = 128;
+    coneCanvas.height = 64;
+    const cCtx = coneCanvas.getContext('2d');
+    if (cCtx) {
+      const img = cCtx.createImageData(128, 64);
+      const data = img.data;
+      for (let py = 0; py < 64; py++) {
+        const dy = Math.abs((py - 31.5) / 30);
+        for (let px = 0; px < 128; px++) {
+          const dx = (px - 6) / 118;
+          let intensity = 0;
+          if (dx > -0.04 && dx < 1.0) {
+            const halfCone = 0.14 + 0.86 * Math.pow(Math.max(0, dx), 0.72);
+            const angular = 1 - smoothstepUnit(0.18, 1.0, dy / halfCone);
+            const dist = Math.pow(1 - clamp01(dx), 1.45) * smoothstepUnit(-0.04, 0.05, dx);
+            intensity = clamp01(angular * dist);
+          }
+          const idx = (py * 128 + px) * 4;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+          data[idx + 3] = Math.round(intensity * 255);
+        }
+      }
+      cCtx.putImageData(img, 0, 0);
+    }
+    this.headlightConeCanvas = coneCanvas;
+    this.headlightConeTexture = new Texture({
+      source: new CanvasSource({
+        resource: coneCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 3. Quarter-resolution dynamic RenderTexture + screen-space multiply overlay sprite
+    const rtW = Math.max(1, Math.ceil(vw * LIGHTMAP_SCALE));
+    const rtH = Math.max(1, Math.ceil(vh * LIGHTMAP_SCALE));
+    this.lightmapRtW = rtW;
+    this.lightmapRtH = rtH;
+    this.lightmapRT = RenderTexture.create({
+      width: rtW,
+      height: rtH,
+      resolution: 1,
+      dynamic: true,
+      scaleMode: 'linear',
+      addressMode: 'clamp-to-edge',
+    });
+
+    const lmSprite = new Sprite(this.lightmapRT);
+    lmSprite.blendMode = 'multiply';
+    lmSprite.position.set(0, 0);
+    lmSprite.width = rtW / LIGHTMAP_SCALE;
+    lmSprite.height = rtH / LIGHTMAP_SCALE;
+    lmSprite.visible = false;
+    this.lightmapSprite = lmSprite;
+  }
+
+  private ensureLightmapSize(vw: number, vh: number): void {
+    const rtW = Math.max(1, Math.ceil(vw * LIGHTMAP_SCALE));
+    const rtH = Math.max(1, Math.ceil(vh * LIGHTMAP_SCALE));
+    if (this.lightmapRT && (rtW !== this.lightmapRtW || rtH !== this.lightmapRtH)) {
+      this.lightmapRT.resize(rtW, rtH, 1);
+      this.lightmapRtW = rtW;
+      this.lightmapRtH = rtH;
+    }
+    if (this.lightmapSprite) {
+      this.lightmapSprite.width = this.lightmapRtW / LIGHTMAP_SCALE;
+      this.lightmapSprite.height = this.lightmapRtH / LIGHTMAP_SCALE;
+    }
+  }
+
+  private getPooledSprite(
+    pool: Sprite[],
+    parent: Container,
+    texture: Texture,
+    anchorX: number,
+    anchorY: number,
+    index: number
+  ): Sprite {
+    if (index < pool.length) {
+      return pool[index];
+    }
+    const sp = new Sprite(texture);
+    sp.anchor.set(anchorX, anchorY);
+    sp.blendMode = 'add';
+    sp.visible = false;
+    parent.addChild(sp);
+    pool.push(sp);
+    return sp;
+  }
+
+  private destroyLightingResources(): void {
+    for (let i = 0; i < this.lightmapGlowPool.length; i++) {
+      this.lightmapGlowPool[i].destroy({ texture: false, textureSource: false });
+    }
+    this.lightmapGlowPool = [];
+
+    for (let i = 0; i < this.lightmapConePool.length; i++) {
+      this.lightmapConePool[i].destroy({ texture: false, textureSource: false });
+    }
+    this.lightmapConePool = [];
+
+    for (let i = 0; i < this.bloomGlowPool.length; i++) {
+      const sp = this.bloomGlowPool[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.bloomGlowPool = [];
+
+    this.lightmapScene.destroy({ children: true });
+
+    if (this.lightmapSprite) {
+      if (this.lightmapSprite.parent) {
+        this.lightmapSprite.parent.removeChild(this.lightmapSprite);
+      }
+      this.lightmapSprite.destroy({ texture: false, textureSource: false });
+      this.lightmapSprite = null;
+    }
+
+    if (this.lightmapRT) {
+      this.lightmapRT.destroy(true);
+      this.lightmapRT = null;
+    }
+
+    if (this.radialGlowTexture) {
+      this.radialGlowTexture.destroy(true);
+      this.radialGlowTexture = null;
+    }
+    if (this.radialGlowCanvas) {
+      this.radialGlowCanvas.width = 0;
+      this.radialGlowCanvas.height = 0;
+      this.radialGlowCanvas = null;
+    }
+
+    if (this.headlightConeTexture) {
+      this.headlightConeTexture.destroy(true);
+      this.headlightConeTexture = null;
+    }
+    if (this.headlightConeCanvas) {
+      this.headlightConeCanvas.width = 0;
+      this.headlightConeCanvas.height = 0;
+      this.headlightConeCanvas = null;
+    }
+  }
+
+  /**
+   * Computes exact transitive zIndex for a dynamic entity relative to nearby static objects.
    */
   private computeDynamicZIndex(box: {
     uMin: number;
@@ -1455,7 +2430,6 @@ export class PixiCityStage {
     let minFrontZIndex = Infinity;
     const items = this.staticDepthItems;
 
-    // Pass 1: collect nearby static items & direct occluders in one linear scan
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (
@@ -1476,7 +2450,6 @@ export class PixiCityStage {
       }
     }
 
-    // Pass 2: transitive occlusion closure across remaining nearby static items
     if (front.length > 0 && nearby.length > 0) {
       let added = true;
       while (added) {
@@ -1502,7 +2475,6 @@ export class PixiCityStage {
       }
     }
 
-    // Monotonic fractional tie-breaker in [0.05, 0.95] so vehicles sort cleanly against each other
     const isoDepth = box.uMin + box.uMax - (box.vMin + box.vMax);
     const depthTie = 0.5 + Math.max(-0.45, Math.min(0.45, isoDepth / 9000));
 
@@ -1636,11 +2608,12 @@ export class PixiCityStage {
   }
 
   private clearScene3DLayers(): void {
-    // 1. Destroy batched shadow Graphics & free its GPU geometry context
-    const shadowChildren = this.shadowLayer.removeChildren();
-    for (let i = 0; i < shadowChildren.length; i++) {
-      shadowChildren[i].destroy({ children: true, context: true });
-    }
+    // 1. Reset dynamic shadow descriptors & clear shadow graphic (keep reusable shadowGfx mounted)
+    this.shadowGfx.clear();
+    this.shadowCasters = [];
+    this.sceneStaticLights = [];
+    this.buildingWindowLights = [];
+    this.lastShadowKey = null;
 
     // 2. Remove & destroy ONLY static sprites (keep pooled dynamic sprites mounted in scene3DLayer)
     for (let i = 0; i < this.staticSprites.length; i++) {
