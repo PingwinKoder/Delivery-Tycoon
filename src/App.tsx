@@ -1037,12 +1037,18 @@ export function App() {
   useEffect(() => {
     if (isPausedByOverlay || gameSpeed === 0) return;
 
-    let rafId: number | null = null;
-    let lastTime = performance.now();
+    const isDesktop =
+      typeof window !== 'undefined' &&
+      !(window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024);
 
-    const tick = (now: number) => {
-      const realDt = Math.min(Math.max(0, (now - lastTime) / 1000), MAX_CLOCK_REAL_DT);
-      lastTime = now;
+    let rafId: number | null = null;
+    let intervalId: number | null = null;
+    let lastTime = performance.now();
+    let lastRafTime = lastTime;
+    let pausedByModalInLoop = false;
+
+    const advanceClockStep = (stepRealDt: number): boolean => {
+      if (pausedByModalInLoop || stepRealDt <= 0) return pausedByModalInLoop;
 
       const currentExact = exactGameMinutesRef.current;
       const prevWhole = Math.floor(currentExact);
@@ -1050,7 +1056,7 @@ export function App() {
       const effectiveSpeed = isNightNow ? NIGHT_MODE_SPEED : gameSpeed;
       const minutesPerRealSecond = getGameMinutesPerRealSecond(effectiveSpeed);
 
-      let nextExact = currentExact + realDt * minutesPerRealSecond;
+      let nextExact = currentExact + stepRealDt * minutesPerRealSecond;
 
       // When waking up from 15x Night Mode at 08:00, snap cleanly to 08:00 so player speed resumes accurately
       if (isNightNow && !isNightHoursForTime(nextExact)) {
@@ -1082,17 +1088,99 @@ export function App() {
               gameSpeedRef.current > 0 ? gameSpeedRef.current : 1;
             setGameSpeed(0);
             setMonthlyReportRecord(latestSettlement);
+            pausedByModalInLoop = true;
+            return true;
           }
+        }
+
+        // Auto-open pending RandomEventModal immediately once its 3h countdown expires
+        const pendingEvent = economyStateRef.current.activeRandomEvent;
+        if (pendingEvent && nextWhole >= pendingEvent.autoOpenAtMinutes) {
+          speedBeforeRandomEventRef.current =
+            gameSpeedRef.current > 0 ? gameSpeedRef.current : 1;
+          setOrdersOpen(false);
+          setCompanyOpen(false);
+          setSkipTimeOpen(false);
+          setSettingsOpen(false);
+          setGameSpeed(0);
+          setRandomEventResolution(null);
+          setRandomEventOpen(true);
+          pausedByModalInLoop = true;
+          return true;
         }
       }
 
-      rafId = requestAnimationFrame(tick);
+      return false;
+    };
+
+    const runBackgroundCatchUp = (now: number) => {
+      if (pausedByModalInLoop) return;
+      const elapsed = Math.min(Math.max(0, (now - lastTime) / 1000), 300);
+      lastTime = now;
+      if (elapsed <= 0) return;
+
+      const SUB_STEP = 0.05;
+      let remaining = elapsed;
+      while (remaining > 1e-6) {
+        const dtSlice = remaining > SUB_STEP ? SUB_STEP : remaining;
+        remaining -= dtSlice;
+        const shouldPause = advanceClockStep(dtSlice);
+        canvasControllerRef.current?.stepBackgroundSimulation(dtSlice);
+        if (shouldPause) {
+          break;
+        }
+      }
+    };
+
+    const tick = (now: number) => {
+      lastRafTime = now;
+      if (pausedByModalInLoop) return;
+
+      const rawElapsed = Math.max(0, (now - lastTime) / 1000);
+      if (isDesktop && rawElapsed > MAX_CLOCK_REAL_DT) {
+        runBackgroundCatchUp(now);
+      } else {
+        const realDt = Math.min(rawElapsed, MAX_CLOCK_REAL_DT);
+        lastTime = now;
+        advanceClockStep(realDt);
+      }
+
+      if (!pausedByModalInLoop) {
+        rafId = requestAnimationFrame(tick);
+      }
     };
 
     rafId = requestAnimationFrame(tick);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden && !pausedByModalInLoop) {
+        const now = performance.now();
+        if (now - lastTime >= 80) {
+          runBackgroundCatchUp(now);
+        }
+      }
+    };
+
+    if (isDesktop) {
+      intervalId = window.setInterval(() => {
+        if (pausedByModalInLoop) return;
+        const now = performance.now();
+        if (document.hidden || now - lastRafTime >= 260) {
+          runBackgroundCatchUp(now);
+        }
+      }, 250);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
+      }
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+      if (isDesktop) {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
   }, [gameSpeed, isPausedByOverlay, applyEconomyUpdate]);

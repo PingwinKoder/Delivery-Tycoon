@@ -152,6 +152,7 @@ export interface MapCanvasController {
   recallCourierToBase: () => WarehouseLoadedBatch[];
   getInFlightCargo: () => WarehouseLoadedBatch[];
   resetCouriersToBase: (couriers?: readonly CompanyCourier[]) => void;
+  stepBackgroundSimulation: (rawDt: number) => void;
 }
 
 interface MapCanvasProps {
@@ -490,6 +491,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
   const pendingRefuelKeysRef = useRef<Set<string>>(new Set());
   const reportedRefuelKeysSigRef = useRef<string>('');
+  const stepBackgroundSimulationRef = useRef<((rawDt: number) => void) | null>(null);
 
   const syncFleetStatus = () => {
     const fleet = couriersFleetRef.current;
@@ -871,6 +873,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
         couriersFleetRef.current = resetFleet;
         syncFleetStatus();
+      },
+      stepBackgroundSimulation: (rawDt: number) => {
+        stepBackgroundSimulationRef.current?.(rawDt);
       },
     };
     return () => {
@@ -1692,224 +1697,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedIdleParkedScooters: ParkedScooterRenderEntry[] = [];
     let cachedIdleDepthEntities: DepthSortedEntity[] = [];
 
-    const drawScene = (now: number) => {
-      const currentMaxFps = propsRef.current.maxFps;
-      if (currentMaxFps !== 'unlimited') {
-        const frameInterval = 1000 / currentMaxFps;
-        if (hasRenderedFirstFrame && now - lastRenderTime < frameInterval - 1.2) {
-          rafId = requestAnimationFrame(drawScene);
-          return;
-        }
-        if (!hasRenderedFirstFrame || now - lastRenderTime > frameInterval * 2) {
-          lastRenderTime = now;
-        } else {
-          lastRenderTime += frameInterval;
-        }
-      } else {
-        lastRenderTime = now;
-      }
-
-      // Compute true elapsed delta time between rendered frames (clamped to <= 0.05s)
-      const rawDt = hasRenderedFirstFrame
-        ? Math.min(Math.max(0, (now - lastFrameTick) / 1000), MAX_REAL_FRAME_DT)
-        : 0;
-      lastFrameTick = now;
-      hasRenderedFirstFrame = true;
-
+    // Pure fleet/courier simulation step (zero canvas drawing) — invoked both per rAF frame
+    // and from App's desktop background loop when the browser window is hidden or occluded.
+    const stepFleetSimulation = (rawDt: number, now: number = performance.now()) => {
       const isOverviewOrIntro =
         propsRef.current.overviewMode || cameraIntroRef.current !== null;
-
-      // Measure real rendered FPS averaged over ~0.5s intervals, but skip React UI updates
-      // while the Start Screen or camera fly-in is active so zero unnecessary re-renders occur
-      fpsFrames += 1;
-      const fpsElapsed = now - fpsWindowStart;
-      if (fpsElapsed >= FPS_SAMPLE_WINDOW_MS) {
-        if (fpsElapsed > 2000 || isOverviewOrIntro) {
-          fpsFrames = 0;
-          fpsWindowStart = now;
-        } else {
-          const rawMeasuredFps = Math.round((fpsFrames * 1000) / fpsElapsed);
-          const measuredFps =
-            currentMaxFps === 'unlimited'
-              ? rawMeasuredFps
-              : Math.min(rawMeasuredFps, currentMaxFps);
-          fpsFrames = 0;
-          fpsWindowStart = now;
-          if (measuredFps !== lastReportedFps) {
-            lastReportedFps = measuredFps;
-            propsRef.current.onFpsChange?.(measuredFps);
-          }
-        }
-      }
-
-      // Compute arrow-key directional input vector (blocked while modals/overview/intro are active)
-      const activeArrowKeys = pressedArrowKeysRef.current;
-      reusableArrowInput.x = 0;
-      reusableArrowInput.y = 0;
-      if (!propsRef.current.interactionBlocked && !isOverviewOrIntro && activeArrowKeys.size > 0) {
-        if (activeArrowKeys.has('ArrowLeft')) reusableArrowInput.x -= 1;
-        if (activeArrowKeys.has('ArrowRight')) reusableArrowInput.x += 1;
-        if (activeArrowKeys.has('ArrowUp')) reusableArrowInput.y -= 1;
-        if (activeArrowKeys.has('ArrowDown')) reusableArrowInput.y += 1;
-      }
-
-      // Ensure static caches before starting the intro clock so any warehouse/parking rebuild
-      // during load never eats into the 2.5s fly-in duration
-      ensureStaticCaches();
-
-      // Compute rendered camera transform & synchronized fog veil purely via refs (zero React setState during animation):
-      // 1) Armed or running 2.5s easeOutCubic fly-in from panoramic overview to Base (fog 1 -> 0)
-      // 2) Armed or running 1.8s easeInOutCubic fly-out back to panoramic overview (fog 0 -> 1)
-      // 3) Moderate panoramic city overview behind Start Screen (fog 1)
-      // 4) Standard interactive gameplay camera physics (fog 0)
-      let renderCamX = cameraRef.current.x;
-      let renderCamY = cameraRef.current.y;
-      let renderEffectiveZoom = getEffectiveZoom(
-        cameraRef.current.zoom,
-        viewportRef.current,
-        MAP_SIZE
-      );
-      let renderCacheZoomKey = cameraRef.current.zoom;
-      let fogProgress = 0;
-      let notifyIntroComplete = false;
-      let notifyOutroComplete = false;
-
-      const activeIntro = cameraIntroRef.current;
-      if (activeIntro) {
-        if (activeIntro.phase === 'settled_out') {
-          const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
-          renderCamX = panCam.x;
-          renderCamY = panCam.y;
-          renderEffectiveZoom = panCam.effectiveZoom;
-          renderCacheZoomKey = panCam.effectiveZoom;
-          fogProgress = 1;
-          if (propsRef.current.overviewMode) {
-            cameraIntroRef.current = null;
-          }
-        } else if (activeIntro.phase === 'armed') {
-          renderCamX = activeIntro.fromX;
-          renderCamY = activeIntro.fromY;
-          renderEffectiveZoom = activeIntro.fromEffectiveZoom;
-          renderCacheZoomKey = activeIntro.fromEffectiveZoom;
-          fogProgress = activeIntro.direction === 'in' ? 1 : 0;
-        } else {
-          if (!activeIntro.started) {
-            activeIntro.started = true;
-            activeIntro.elapsedSec = 0;
-          } else {
-            const maxDtStep = activeIntro.direction === 'out' ? 0.033 : 0.05;
-            activeIntro.elapsedSec += Math.min(rawDt, maxDtStep);
-          }
-          const rawT = Math.min(1, activeIntro.elapsedSec / activeIntro.durationSec);
-
-          if (activeIntro.direction === 'in') {
-            const eased = easeOutCubic(rawT);
-            const baseFocus = getBaseFocusPoint(propsRef.current.baseNode);
-            const baseCam = createInitialCamera(viewportRef.current, MAP_SIZE, baseFocus);
-            const toEffectiveZoom = getEffectiveZoom(baseCam.zoom, viewportRef.current, MAP_SIZE);
-
-            const safeFromZoom = Math.max(0.05, activeIntro.fromEffectiveZoom);
-            renderEffectiveZoom = safeFromZoom * Math.pow(toEffectiveZoom / safeFromZoom, eased);
-            const interpX = activeIntro.fromX + (baseCam.x - activeIntro.fromX) * eased;
-            const interpY = activeIntro.fromY + (baseCam.y - activeIntro.fromY) * eased;
-            const clampedCenter = clampWorldCenterForEffectiveZoom(
-              interpX,
-              interpY,
-              renderEffectiveZoom,
-              viewportRef.current
-            );
-            renderCamX = clampedCenter.x;
-            renderCamY = clampedCenter.y;
-            renderCacheZoomKey = renderEffectiveZoom;
-            fogProgress = 1 - eased;
-
-            if (rawT >= 1) {
-              cameraRef.current = baseCam;
-              targetCameraRef.current = baseCam;
-              cameraVelocityRef.current = { vx: 0, vy: 0 };
-              cameraIntroRef.current = null;
-              renderCamX = baseCam.x;
-              renderCamY = baseCam.y;
-              renderEffectiveZoom = toEffectiveZoom;
-              renderCacheZoomKey = baseCam.zoom;
-              fogProgress = 0;
-              notifyIntroComplete = true;
-            }
-          } else {
-            const eased = easeInOutCubic(rawT);
-            const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
-            const safeFromZoom = Math.max(0.05, activeIntro.fromEffectiveZoom);
-            renderEffectiveZoom =
-              safeFromZoom * Math.pow(panCam.effectiveZoom / safeFromZoom, eased);
-            const interpX = activeIntro.fromX + (panCam.x - activeIntro.fromX) * eased;
-            const interpY = activeIntro.fromY + (panCam.y - activeIntro.fromY) * eased;
-            const clampedCenter = clampWorldCenterForEffectiveZoom(
-              interpX,
-              interpY,
-              renderEffectiveZoom,
-              viewportRef.current
-            );
-            renderCamX = clampedCenter.x;
-            renderCamY = clampedCenter.y;
-            renderCacheZoomKey = renderEffectiveZoom;
-            fogProgress = eased;
-
-            if (rawT >= 1) {
-              cameraVelocityRef.current = { vx: 0, vy: 0 };
-              activeIntro.phase = 'settled_out';
-              renderCamX = panCam.x;
-              renderCamY = panCam.y;
-              renderEffectiveZoom = panCam.effectiveZoom;
-              renderCacheZoomKey = panCam.effectiveZoom;
-              fogProgress = 1;
-              notifyOutroComplete = true;
-            }
-          }
-        }
-      } else if (propsRef.current.overviewMode) {
-        const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
-        renderCamX = panCam.x;
-        renderCamY = panCam.y;
-        renderEffectiveZoom = panCam.effectiveZoom;
-        renderCacheZoomKey = panCam.effectiveZoom;
-        fogProgress = 1;
-      } else {
-        const camCur = cameraRef.current;
-        const camTgt = targetCameraRef.current;
-        const camVel = cameraVelocityRef.current;
-        const isCameraStationary =
-          reusableArrowInput.x === 0 &&
-          reusableArrowInput.y === 0 &&
-          camVel.vx === 0 &&
-          camVel.vy === 0 &&
-          camCur.x === camTgt.x &&
-          camCur.y === camTgt.y &&
-          camCur.zoom === camTgt.zoom;
-
-        if (!isCameraStationary) {
-          // Frame-rate-independent exponential camera physics + smooth arrow-key velocity + hard snap
-          const camStep = stepCameraPhysics(
-            camCur,
-            camTgt,
-            camVel,
-            reusableArrowInput,
-            rawDt,
-            viewportRef.current,
-            MAP_SIZE
-          );
-          cameraRef.current = camStep.camera;
-          targetCameraRef.current = camStep.target;
-          cameraVelocityRef.current = camStep.velocity;
-          renderCamX = camStep.camera.x;
-          renderCamY = camStep.camera.y;
-          renderEffectiveZoom = getEffectiveZoom(
-            camStep.camera.zoom,
-            viewportRef.current,
-            MAP_SIZE
-          );
-          renderCacheZoomKey = camStep.camera.zoom;
-        }
-      }
 
       // Shared speed-scaled simulation step for couriers and future fleet vehicles (0 = paused)
       const simDt = isOverviewOrIntro ? 0 : computeScaledSimDt(rawDt, propsRef.current.gameSpeed);
@@ -1970,7 +1762,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
-      // Step every active courier (#1–#6) independently at 60 FPS
+      // Step every active courier (#1–#6) independently
       let shouldFlushWearNow = false;
       if (simDt > 0) {
         const ecoBeforeStep = propsRef.current.economyStateRef?.current;
@@ -2418,6 +2210,242 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       if (!isOverviewOrIntro) {
         syncFleetStatus();
       }
+    };
+
+    stepBackgroundSimulationRef.current = (rawDt: number) => {
+      if (
+        propsRef.current.overviewMode ||
+        cameraIntroRef.current !== null ||
+        propsRef.current.gameSpeed <= 0
+      ) {
+        return;
+      }
+      const now = performance.now();
+      stepFleetSimulation(rawDt, now);
+      lastFrameTick = now;
+    };
+
+    const drawScene = (now: number) => {
+      const currentMaxFps = propsRef.current.maxFps;
+      if (currentMaxFps !== 'unlimited') {
+        const frameInterval = 1000 / currentMaxFps;
+        if (hasRenderedFirstFrame && now - lastRenderTime < frameInterval - 1.2) {
+          rafId = requestAnimationFrame(drawScene);
+          return;
+        }
+        if (!hasRenderedFirstFrame || now - lastRenderTime > frameInterval * 2) {
+          lastRenderTime = now;
+        } else {
+          lastRenderTime += frameInterval;
+        }
+      } else {
+        lastRenderTime = now;
+      }
+
+      // Compute true elapsed delta time between rendered frames (clamped to <= 0.05s)
+      const rawDt = hasRenderedFirstFrame
+        ? Math.min(Math.max(0, (now - lastFrameTick) / 1000), MAX_REAL_FRAME_DT)
+        : 0;
+      lastFrameTick = now;
+      hasRenderedFirstFrame = true;
+
+      const isOverviewOrIntro =
+        propsRef.current.overviewMode || cameraIntroRef.current !== null;
+
+      // Measure real rendered FPS averaged over ~0.5s intervals, but skip React UI updates
+      // while the Start Screen or camera fly-in is active so zero unnecessary re-renders occur
+      fpsFrames += 1;
+      const fpsElapsed = now - fpsWindowStart;
+      if (fpsElapsed >= FPS_SAMPLE_WINDOW_MS) {
+        if (fpsElapsed > 2000 || isOverviewOrIntro) {
+          fpsFrames = 0;
+          fpsWindowStart = now;
+        } else {
+          const rawMeasuredFps = Math.round((fpsFrames * 1000) / fpsElapsed);
+          const measuredFps =
+            currentMaxFps === 'unlimited'
+              ? rawMeasuredFps
+              : Math.min(rawMeasuredFps, currentMaxFps);
+          fpsFrames = 0;
+          fpsWindowStart = now;
+          if (measuredFps !== lastReportedFps) {
+            lastReportedFps = measuredFps;
+            propsRef.current.onFpsChange?.(measuredFps);
+          }
+        }
+      }
+
+      // Compute arrow-key directional input vector (blocked while modals/overview/intro are active)
+      const activeArrowKeys = pressedArrowKeysRef.current;
+      reusableArrowInput.x = 0;
+      reusableArrowInput.y = 0;
+      if (!propsRef.current.interactionBlocked && !isOverviewOrIntro && activeArrowKeys.size > 0) {
+        if (activeArrowKeys.has('ArrowLeft')) reusableArrowInput.x -= 1;
+        if (activeArrowKeys.has('ArrowRight')) reusableArrowInput.x += 1;
+        if (activeArrowKeys.has('ArrowUp')) reusableArrowInput.y -= 1;
+        if (activeArrowKeys.has('ArrowDown')) reusableArrowInput.y += 1;
+      }
+
+      // Ensure static caches before starting the intro clock so any warehouse/parking rebuild
+      // during load never eats into the 2.5s fly-in duration
+      ensureStaticCaches();
+
+      // Compute rendered camera transform & synchronized fog veil purely via refs (zero React setState during animation):
+      // 1) Armed or running 2.5s easeOutCubic fly-in from panoramic overview to Base (fog 1 -> 0)
+      // 2) Armed or running 1.8s easeInOutCubic fly-out back to panoramic overview (fog 0 -> 1)
+      // 3) Moderate panoramic city overview behind Start Screen (fog 1)
+      // 4) Standard interactive gameplay camera physics (fog 0)
+      let renderCamX = cameraRef.current.x;
+      let renderCamY = cameraRef.current.y;
+      let renderEffectiveZoom = getEffectiveZoom(
+        cameraRef.current.zoom,
+        viewportRef.current,
+        MAP_SIZE
+      );
+      let renderCacheZoomKey = cameraRef.current.zoom;
+      let fogProgress = 0;
+      let notifyIntroComplete = false;
+      let notifyOutroComplete = false;
+
+      const activeIntro = cameraIntroRef.current;
+      if (activeIntro) {
+        if (activeIntro.phase === 'settled_out') {
+          const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
+          renderCamX = panCam.x;
+          renderCamY = panCam.y;
+          renderEffectiveZoom = panCam.effectiveZoom;
+          renderCacheZoomKey = panCam.effectiveZoom;
+          fogProgress = 1;
+          if (propsRef.current.overviewMode) {
+            cameraIntroRef.current = null;
+          }
+        } else if (activeIntro.phase === 'armed') {
+          renderCamX = activeIntro.fromX;
+          renderCamY = activeIntro.fromY;
+          renderEffectiveZoom = activeIntro.fromEffectiveZoom;
+          renderCacheZoomKey = activeIntro.fromEffectiveZoom;
+          fogProgress = activeIntro.direction === 'in' ? 1 : 0;
+        } else {
+          if (!activeIntro.started) {
+            activeIntro.started = true;
+            activeIntro.elapsedSec = 0;
+          } else {
+            const maxDtStep = activeIntro.direction === 'out' ? 0.033 : 0.05;
+            activeIntro.elapsedSec += Math.min(rawDt, maxDtStep);
+          }
+          const rawT = Math.min(1, activeIntro.elapsedSec / activeIntro.durationSec);
+
+          if (activeIntro.direction === 'in') {
+            const eased = easeOutCubic(rawT);
+            const baseFocus = getBaseFocusPoint(propsRef.current.baseNode);
+            const baseCam = createInitialCamera(viewportRef.current, MAP_SIZE, baseFocus);
+            const toEffectiveZoom = getEffectiveZoom(baseCam.zoom, viewportRef.current, MAP_SIZE);
+
+            const safeFromZoom = Math.max(0.05, activeIntro.fromEffectiveZoom);
+            renderEffectiveZoom = safeFromZoom * Math.pow(toEffectiveZoom / safeFromZoom, eased);
+            const interpX = activeIntro.fromX + (baseCam.x - activeIntro.fromX) * eased;
+            const interpY = activeIntro.fromY + (baseCam.y - activeIntro.fromY) * eased;
+            const clampedCenter = clampWorldCenterForEffectiveZoom(
+              interpX,
+              interpY,
+              renderEffectiveZoom,
+              viewportRef.current
+            );
+            renderCamX = clampedCenter.x;
+            renderCamY = clampedCenter.y;
+            renderCacheZoomKey = renderEffectiveZoom;
+            fogProgress = 1 - eased;
+
+            if (rawT >= 1) {
+              cameraRef.current = baseCam;
+              targetCameraRef.current = baseCam;
+              cameraVelocityRef.current = { vx: 0, vy: 0 };
+              cameraIntroRef.current = null;
+              renderCamX = baseCam.x;
+              renderCamY = baseCam.y;
+              renderEffectiveZoom = toEffectiveZoom;
+              renderCacheZoomKey = baseCam.zoom;
+              fogProgress = 0;
+              notifyIntroComplete = true;
+            }
+          } else {
+            const eased = easeInOutCubic(rawT);
+            const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
+            const safeFromZoom = Math.max(0.05, activeIntro.fromEffectiveZoom);
+            renderEffectiveZoom =
+              safeFromZoom * Math.pow(panCam.effectiveZoom / safeFromZoom, eased);
+            const interpX = activeIntro.fromX + (panCam.x - activeIntro.fromX) * eased;
+            const interpY = activeIntro.fromY + (panCam.y - activeIntro.fromY) * eased;
+            const clampedCenter = clampWorldCenterForEffectiveZoom(
+              interpX,
+              interpY,
+              renderEffectiveZoom,
+              viewportRef.current
+            );
+            renderCamX = clampedCenter.x;
+            renderCamY = clampedCenter.y;
+            renderCacheZoomKey = renderEffectiveZoom;
+            fogProgress = eased;
+
+            if (rawT >= 1) {
+              cameraVelocityRef.current = { vx: 0, vy: 0 };
+              activeIntro.phase = 'settled_out';
+              renderCamX = panCam.x;
+              renderCamY = panCam.y;
+              renderEffectiveZoom = panCam.effectiveZoom;
+              renderCacheZoomKey = panCam.effectiveZoom;
+              fogProgress = 1;
+              notifyOutroComplete = true;
+            }
+          }
+        }
+      } else if (propsRef.current.overviewMode) {
+        const panCam = getPanoramicCamera(viewportRef.current, propsRef.current.baseNode);
+        renderCamX = panCam.x;
+        renderCamY = panCam.y;
+        renderEffectiveZoom = panCam.effectiveZoom;
+        renderCacheZoomKey = panCam.effectiveZoom;
+        fogProgress = 1;
+      } else {
+        const camCur = cameraRef.current;
+        const camTgt = targetCameraRef.current;
+        const camVel = cameraVelocityRef.current;
+        const isCameraStationary =
+          reusableArrowInput.x === 0 &&
+          reusableArrowInput.y === 0 &&
+          camVel.vx === 0 &&
+          camVel.vy === 0 &&
+          camCur.x === camTgt.x &&
+          camCur.y === camTgt.y &&
+          camCur.zoom === camTgt.zoom;
+
+        if (!isCameraStationary) {
+          // Frame-rate-independent exponential camera physics + smooth arrow-key velocity + hard snap
+          const camStep = stepCameraPhysics(
+            camCur,
+            camTgt,
+            camVel,
+            reusableArrowInput,
+            rawDt,
+            viewportRef.current,
+            MAP_SIZE
+          );
+          cameraRef.current = camStep.camera;
+          targetCameraRef.current = camStep.target;
+          cameraVelocityRef.current = camStep.velocity;
+          renderCamX = camStep.camera.x;
+          renderCamY = camStep.camera.y;
+          renderEffectiveZoom = getEffectiveZoom(
+            camStep.camera.zoom,
+            viewportRef.current,
+            MAP_SIZE
+          );
+          renderCacheZoomKey = camStep.camera.zoom;
+        }
+      }
+
+      stepFleetSimulation(rawDt, now);
+      const fleet = couriersFleetRef.current;
 
       // Ensure static ground buffer & individual building sprites are built (rebuilt only on static state changes)
       ensureStaticCaches();
@@ -2850,6 +2878,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     rafId = requestAnimationFrame(drawScene);
 
     return () => {
+      stepBackgroundSimulationRef.current = null;
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
