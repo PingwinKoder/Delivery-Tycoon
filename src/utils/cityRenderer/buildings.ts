@@ -56,6 +56,17 @@ import type {
   WorldViewBounds,
 } from './types';
 
+export type { StaticScene3DItem } from '../buildings';
+export { mergeEntitiesIntoBackToFrontOrder } from '../buildings';
+
+/**
+ * Returns the cached, topologically back-to-front sorted static 3D scene items
+ * (buildings, yard fences, fence posts, and urban/park props) for GPU scene syncing.
+ */
+export function getSortedStaticSceneItems(buildings: Building[]): readonly StaticScene3DItem[] {
+  return getStaticScene3DOrder(buildings);
+}
+
 /**
  * Draws clean, flat 2D isometric building footprints with semi-transparent color-coded fills
  * and crisp outlines (used when "Podstawy budynków" mode is active).
@@ -11970,7 +11981,7 @@ export function buildStaticScene3DBuffer(
  */
 export function renderBuildings3DFromTileBuffer(
   ctx: CanvasRenderingContext2D,
-  sceneBuffer: StaticScene3DBuffer,
+  sceneBuffer: StaticScene3DBuffer | null,
   buildings: Building[],
   selectedId: string | null,
   hoveredId: string | null,
@@ -11979,55 +11990,59 @@ export function renderBuildings3DFromTileBuffer(
   entities: DepthSortedEntity[] = [],
   spriteCache?: BuildingSpriteCache | null,
   fenceSpriteCache?: FenceSpriteCache | null,
-  urbanPropSpriteMap?: Map<string, FenceSprite> | null
+  urbanPropSpriteMap?: Map<string, FenceSprite> | null,
+  skipStaticTileBlit = false
 ) {
-  const clampedMinX = Math.max(0, viewBounds.minX);
-  const clampedMaxX = Math.min(sceneBuffer.worldWidth, viewBounds.maxX);
-  const clampedMinY = Math.max(0, viewBounds.minY);
-  const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
+  // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total).
+  //    Skipped when PixiJS WebGL renders the static 3D scene on the underlying GPU canvas.
+  if (sceneBuffer && !skipStaticTileBlit) {
+    const clampedMinX = Math.max(0, viewBounds.minX);
+    const clampedMaxX = Math.min(sceneBuffer.worldWidth, viewBounds.maxX);
+    const clampedMinY = Math.max(0, viewBounds.minY);
+    const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
 
-  // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total)
-  // Snap shared edges to identical integer screen pixels and sample inside the 2px bleed border
-  // so bilinear GPU filtering never pulls transparent (0,0,0,0) edge texels.
-  if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
-    const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
-    const colEnd = Math.min(
-      sceneBuffer.cols - 1,
-      Math.floor((clampedMaxX - 1e-6) / sceneBuffer.tileWorldStep)
-    );
-    const rowStart = Math.max(0, Math.floor(clampedMinY / sceneBuffer.tileWorldStep));
-    const rowEnd = Math.min(
-      sceneBuffer.rows - 1,
-      Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
-    );
+    // Snap shared edges to identical integer screen pixels and sample inside the 2px bleed border
+    // so bilinear GPU filtering never pulls transparent (0,0,0,0) edge texels.
+    if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
+      const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
+      const colEnd = Math.min(
+        sceneBuffer.cols - 1,
+        Math.floor((clampedMaxX - 1e-6) / sceneBuffer.tileWorldStep)
+      );
+      const rowStart = Math.max(0, Math.floor(clampedMinY / sceneBuffer.tileWorldStep));
+      const rowEnd = Math.min(
+        sceneBuffer.rows - 1,
+        Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
+      );
 
-    const padPx = sceneBuffer.padPx ?? 0;
-    const m = ctx.getTransform();
-    const a = m.a;
-    const d = m.d;
-    const e = m.e;
-    const f = m.f;
+      const padPx = sceneBuffer.padPx ?? 0;
+      const m = ctx.getTransform();
+      const a = m.a;
+      const d = m.d;
+      const e = m.e;
+      const f = m.f;
 
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (let row = rowStart; row <= rowEnd; row++) {
-      for (let col = colStart; col <= colEnd; col++) {
-        const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
-        if (!tile) continue;
-        const sw = tile.canvas.width - padPx * 2;
-        const sh = tile.canvas.height - padPx * 2;
-        if (sw <= 0 || sh <= 0) continue;
-        const dx0 = Math.round(tile.worldX * a + e);
-        const dy0 = Math.round(tile.worldY * d + f);
-        const dx1 = Math.round((tile.worldX + tile.worldWidth) * a + e);
-        const dy1 = Math.round((tile.worldY + tile.worldHeight) * d + f);
-        const dw = dx1 - dx0;
-        const dh = dy1 - dy0;
-        if (dw <= 0 || dh <= 0) continue;
-        ctx.drawImage(tile.canvas, padPx, padPx, sw, sh, dx0, dy0, dw, dh);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (let row = rowStart; row <= rowEnd; row++) {
+        for (let col = colStart; col <= colEnd; col++) {
+          const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
+          if (!tile) continue;
+          const sw = tile.canvas.width - padPx * 2;
+          const sh = tile.canvas.height - padPx * 2;
+          if (sw <= 0 || sh <= 0) continue;
+          const dx0 = Math.round(tile.worldX * a + e);
+          const dy0 = Math.round(tile.worldY * d + f);
+          const dx1 = Math.round((tile.worldX + tile.worldWidth) * a + e);
+          const dy1 = Math.round((tile.worldY + tile.worldHeight) * d + f);
+          const dw = dx1 - dx0;
+          const dh = dy1 - dy0;
+          if (dw <= 0 || dh <= 0) continue;
+          ctx.drawImage(tile.canvas, padPx, padPx, sw, sh, dx0, dy0, dw, dh);
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   const invScale = 1 / Math.sqrt(zoom);

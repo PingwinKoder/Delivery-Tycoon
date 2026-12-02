@@ -35,7 +35,7 @@ import {
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
-import { PixiCityStage } from '../utils/pixiRenderer';
+import { PixiCityStage, type PixiQuickBoxItem } from '../utils/pixiRenderer';
 import {
   GAS_STATION_PRICE_PYLONS,
   type ParkedScooterRenderEntry,
@@ -951,6 +951,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedOwnedQuickBoxSlotIds = new Set<string>();
     let cachedActiveQuickBoxSlots: ParcelLockerSlot[] = [];
     let cachedQuickBoxDepthEntities: DepthSortedEntity[] = [];
+    let cachedQuickBoxItems: PixiQuickBoxItem[] = [];
 
     const syncQuickBoxStaticCache = () => {
       const ownedQuickBoxes = propsRef.current.economyStateRef?.current?.quickBoxes;
@@ -963,6 +964,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       cachedOwnedQuickBoxSlotIds = new Set<string>();
       cachedActiveQuickBoxSlots = [];
       cachedQuickBoxDepthEntities = [];
+      cachedQuickBoxItems = [];
       if (ownedQuickBoxes && ownedQuickBoxes.length > 0) {
         for (const qb of ownedQuickBoxes) {
           cachedOwnedQuickBoxSlotIds.add(qb.slotId);
@@ -972,6 +974,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             cachedActiveQuickBoxSlots.push(slot);
           }
           const isActiveQb = qb.status === 'active';
+          cachedQuickBoxItems.push({
+            id: `quickbox_${slot.id}`,
+            slot,
+            status: qb.status,
+          });
           cachedQuickBoxDepthEntities.push({
             id: `quickbox_${slot.id}`,
             uMin: slot.lockerRect.uMin,
@@ -1056,7 +1063,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       }
 
       const scene3DKey = `${atlasKey}:qb${quickBoxKey}`;
-      if (isFootprintOnly) {
+      if (pixiStage.isReady()) {
+        // PixiJS WebGL renders static 3D shadows, buildings, fences, props & QuickBoxes on GPU:
+        // skip baking StaticScene3DBuffer tiles (and free any fallback tiles) to save RAM & startup time.
+        if (staticScene3DBufferRef.current) {
+          disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
+          staticScene3DBufferRef.current = null;
+        }
+        pixiStage.syncStaticScene3D(
+          curBuildings,
+          isFootprintOnly ? null : sceneSpriteAtlasRef.current,
+          isFootprintOnly ? [] : cachedQuickBoxItems,
+          scene3DKey,
+          atlasScale
+        );
+      } else if (pixiStage.isInitializing()) {
+        // Queue 3D scene payload so PixiCityStage uploads it immediately once WebGL init resolves
+        pixiStage.syncStaticScene3D(
+          curBuildings,
+          isFootprintOnly ? null : sceneSpriteAtlasRef.current,
+          isFootprintOnly ? [] : cachedQuickBoxItems,
+          scene3DKey,
+          atlasScale
+        );
+      } else if (isFootprintOnly) {
         if (staticScene3DBufferRef.current) {
           disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
           staticScene3DBufferRef.current = null;
@@ -2802,7 +2832,24 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (anyCourierInRoute && !propsRef.current.overviewMode) {
           drawDynamicRouteAndPin();
         }
-        if (staticScene3DBufferRef.current) {
+        if (pixiStage.isReady()) {
+          // Static 3D buildings, shadows, props & QuickBoxes are already drawn on the underlying
+          // PixiJS WebGL canvas; draw only dynamic entities + clipped 3D occluders on 2D overlay.
+          renderBuildings3DFromTileBuffer(
+            ctx,
+            null,
+            curBuildings,
+            null,
+            null,
+            effectiveZoom,
+            viewBounds,
+            depthEntities,
+            sceneSpriteAtlasRef.current?.buildings ?? null,
+            sceneSpriteAtlasRef.current?.fences ?? null,
+            sceneSpriteAtlasRef.current?.urbanProps ?? null,
+            true
+          );
+        } else if (staticScene3DBufferRef.current) {
           renderBuildings3DFromTileBuffer(
             ctx,
             staticScene3DBufferRef.current,
@@ -2893,12 +2940,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     const initialMetrics = updateCanvasSize();
     const pixiHost = pixiHostRef.current;
     if (pixiHost) {
-      void pixiStage.init(
-        pixiHost,
-        initialMetrics.width,
-        initialMetrics.height,
-        initialMetrics.dpr
-      );
+      void pixiStage
+        .init(
+          pixiHost,
+          initialMetrics.width,
+          initialMetrics.height,
+          initialMetrics.dpr
+        )
+        .then(() => {
+          if (pixiStageRef.current === pixiStage) {
+            ensureStaticCaches();
+          }
+        });
     }
     ensureStaticCaches();
     const resizeObserver = new ResizeObserver(updateCanvasSize);
