@@ -433,10 +433,35 @@ export function acceptOrderOffer(
     nextPriorityOrder[wd] = updated;
   }
 
+  const nextActiveOrders = [...state.activeOrders, activeOrder];
+  if (activeOrder.kind === 'long_term') {
+    const nextCompanySatisfaction = getRolling30DaySatisfaction(
+      {
+        satisfactionHistory: state.satisfactionHistory,
+        lastProcessedMinutes: currentMinutes,
+        activeOrders: nextActiveOrders,
+      },
+      acceptedAtGameDay
+    );
+    const nextReputationLevel = calculateReputationLevel(
+      state.completedOrdersCount,
+      nextCompanySatisfaction
+    );
+    return {
+      ...state,
+      pendingOffers: nextPending,
+      activeOrders: nextActiveOrders,
+      weeklyPriorityOrder: nextPriorityOrder,
+      companySatisfaction: nextCompanySatisfaction,
+      annualSatisfactionAvg: nextCompanySatisfaction,
+      reputationLevel: nextReputationLevel,
+    };
+  }
+
   return {
     ...state,
     pendingOffers: nextPending,
-    activeOrders: [...state.activeOrders, activeOrder],
+    activeOrders: nextActiveOrders,
     weeklyPriorityOrder: nextPriorityOrder,
   };
 }
@@ -482,13 +507,18 @@ export function resignActiveOrder(
   const penalty = roundCurrency(maxPayout * 0.5);
   const nextBalance = roundCurrency(state.balance - penalty);
 
+  const nextActiveOrders = state.activeOrders.filter((o) => o.id !== orderId);
   const nextSatisfactionHistory = recordRollingSatisfactionSample(
     state.satisfactionHistory,
     currentDate.gameDay,
     0
   );
   const nextCompanySat = getRolling30DaySatisfaction(
-    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: effectiveMinutes },
+    {
+      satisfactionHistory: nextSatisfactionHistory,
+      lastProcessedMinutes: effectiveMinutes,
+      activeOrders: nextActiveOrders,
+    },
     currentDate.gameDay
   );
 
@@ -513,7 +543,6 @@ export function resignActiveOrder(
     concludedAtMinutes: effectiveMinutes,
   };
 
-  const nextActiveOrders = state.activeOrders.filter((o) => o.id !== orderId);
   const nextArchivedOrders = [terminatedOrder, ...state.archivedOrders].slice(
     0,
     MAX_ARCHIVED_ORDERS
@@ -685,7 +714,11 @@ export function recordPackageDelivery(
         orderScore
       );
       const nextCompanySatisfaction = getRolling30DaySatisfaction(
-        { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: currentMinutes },
+        {
+          satisfactionHistory: nextSatisfactionHistory,
+          lastProcessedMinutes: currentMinutes,
+          activeOrders: nextActive,
+        },
         currentDate.gameDay
       );
       const baseLedger =
@@ -876,23 +909,25 @@ export function settleWeeklySatisfaction(
       terminated,
     });
 
-    // Record weekly settlement rating into rolling 30-day history for active long-term contracts
-    // (or any terminated order; non-terminated short-term orders are scored on completion/deadline)
-    if (
-      terminated ||
-      (order.kind === 'long_term' &&
-        (order.weekly.expectedPackagesThisWeek > 0 ||
-          order.weekly.deliveredPackagesThisWeek > 0 ||
-          latePickups > 0 ||
-          undeliveredPackages > 0))
-    ) {
-      const sampleScore = terminated ? 0 : newSatisfaction;
+    // Record terminated orders (0%) into both rolling 30-day history and monthly ledger.
+    // Ongoing non-terminated long-term contracts are reflected live via `state.activeOrders` in
+    // `getRolling30DaySatisfaction`, so we only log their weekly sample into `currentMonthLedger`
+    // to avoid double-counting them 4x per month in the rolling 30-day window.
+    if (terminated) {
       nextSatisfactionHistory = recordRollingSatisfactionSample(
         nextSatisfactionHistory,
         sundayGameDay,
-        sampleScore
+        0
       );
-      nextLedger = recordMonthlySatisfactionSample(nextLedger, sampleScore);
+      nextLedger = recordMonthlySatisfactionSample(nextLedger, 0);
+    } else if (
+      order.kind === 'long_term' &&
+      (order.weekly.expectedPackagesThisWeek > 0 ||
+        order.weekly.deliveredPackagesThisWeek > 0 ||
+        latePickups > 0 ||
+        undeliveredPackages > 0)
+    ) {
+      nextLedger = recordMonthlySatisfactionSample(nextLedger, newSatisfaction);
     }
 
     if (terminated) {
@@ -977,7 +1012,11 @@ export function settleWeeklySatisfaction(
   }
 
   const companySatisfaction = getRolling30DaySatisfaction(
-    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: sundayMinutes },
+    {
+      satisfactionHistory: nextSatisfactionHistory,
+      lastProcessedMinutes: sundayMinutes,
+      activeOrders: remainingActive,
+    },
     sundayGameDay
   );
   const reputationLevel = calculateReputationLevel(
@@ -1286,7 +1325,11 @@ function concludeDueOrdersOnNewDay(
   if (newlyArchived.length === 0) return state;
 
   const companySatisfaction = getRolling30DaySatisfaction(
-    { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: dayStartMinutes },
+    {
+      satisfactionHistory: nextSatisfactionHistory,
+      lastProcessedMinutes: dayStartMinutes,
+      activeOrders: stillActive,
+    },
     date.gameDay
   );
   const reputationLevel = calculateReputationLevel(completedOrdersCount, companySatisfaction);
@@ -2305,7 +2348,11 @@ export function resolveRandomEventChoice(
     );
     nextLedger = recordMonthlySatisfactionSample(nextLedger, satisfactionScore);
     nextCompanySatisfaction = getRolling30DaySatisfaction(
-      { satisfactionHistory: nextSatisfactionHistory, lastProcessedMinutes: safeMinutes },
+      {
+        satisfactionHistory: nextSatisfactionHistory,
+        lastProcessedMinutes: safeMinutes,
+        activeOrders: state.activeOrders,
+      },
       currentGameDay
     );
     nextReputationLevel = calculateReputationLevel(
@@ -2417,7 +2464,11 @@ export function advanceOrderEconomy(
         (entry) => date.gameDay - entry.gameDay <= SATISFACTION_HISTORY_RETENTION_DAYS
       );
       const refreshedSat = getRolling30DaySatisfaction(
-        { satisfactionHistory: prunedHistory, lastProcessedMinutes: dayStartMinutes },
+        {
+          satisfactionHistory: prunedHistory,
+          lastProcessedMinutes: dayStartMinutes,
+          activeOrders: current.activeOrders,
+        },
         date.gameDay
       );
       const refreshedReputation = calculateReputationLevel(

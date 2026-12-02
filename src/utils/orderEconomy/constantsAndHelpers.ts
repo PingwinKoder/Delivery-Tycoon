@@ -217,14 +217,17 @@ export function recordRollingSatisfactionSample(
 }
 
 /**
- * Computes rolling 30-day client satisfaction (0–100, rounded to 0.1%) from all rated orders
- * and weekly settlements recorded in `state.satisfactionHistory` within the last 30 gameplay days
- * (`currentGameDay - entry.gameDay < 30`). Falls back to `INITIAL_COMPANY_SATISFACTION` (80%)
- * when no rated order exists in the last 30 days.
+ * Computes rolling 30-day client satisfaction (0–100, rounded to 0.1%) from all rated orders,
+ * concluded/terminated contracts, and events recorded in `state.satisfactionHistory` within
+ * the last 30 gameplay days (`currentGameDay - entry.gameDay < 30`), combined live with the
+ * current satisfaction of every active long-term contract in `state.activeOrders`.
+ * Falls back to `INITIAL_COMPANY_SATISFACTION` (80%) when no samples exist.
  */
 export function getRolling30DaySatisfaction(
   state: Pick<OrderEconomyState, 'satisfactionHistory'> &
-    Partial<Pick<OrderEconomyState, 'companySatisfaction' | 'lastProcessedMinutes'>>,
+    Partial<
+      Pick<OrderEconomyState, 'companySatisfaction' | 'lastProcessedMinutes' | 'activeOrders'>
+    >,
   currentGameDay?: number
 ): number {
   const effectiveGameDay =
@@ -247,6 +250,21 @@ export function getRolling30DaySatisfaction(
       effectiveGameDay - entry.gameDay < ROLLING_SATISFACTION_WINDOW_DAYS
     ) {
       sum += Math.max(0, Math.min(100, entry.score));
+      count += 1;
+    }
+  }
+
+  const activeOrders = Array.isArray(state.activeOrders) ? state.activeOrders : [];
+  for (let i = 0; i < activeOrders.length; i++) {
+    const order = activeOrders[i];
+    if (
+      order &&
+      order.kind === 'long_term' &&
+      order.status === 'active' &&
+      typeof order.satisfaction === 'number' &&
+      Number.isFinite(order.satisfaction)
+    ) {
+      sum += Math.max(0, Math.min(100, order.satisfaction));
       count += 1;
     }
   }
@@ -315,7 +333,7 @@ export function getMonthlySatisfaction(
     OrderEconomyState,
     'satisfactionHistory' | 'companySatisfaction' | 'lastProcessedMinutes'
   > &
-    Partial<Pick<OrderEconomyState, 'currentMonthLedger' | 'monthlySettlements'>>,
+    Partial<Pick<OrderEconomyState, 'currentMonthLedger' | 'monthlySettlements' | 'activeOrders'>>,
   currentGameDay?: number
 ): number {
   return getRolling30DaySatisfaction(state, currentGameDay);
