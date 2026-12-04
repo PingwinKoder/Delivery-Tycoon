@@ -225,8 +225,11 @@ interface MapCanvasProps {
 
 const MAP_SIZE: Size = { width: MAP_WIDTH, height: MAP_HEIGHT };
 const FPS_SAMPLE_WINDOW_MS = 500;
-const MAX_MOBILE_CANVAS_DPR = 1.25;
+const MAX_MOBILE_CANVAS_DPR = 1.65;
 const MAX_DESKTOP_CANVAS_DPR = 2;
+const EDGE_GESTURE_TOP_PX = 32;
+const EDGE_GESTURE_SIDE_PX = 24;
+const EDGE_GESTURE_BOTTOM_PX = 24;
 const DEFAULT_ACTIVE_VEHICLE: ActiveVehicleSelection = { type: 'bike', index: 1 };
 const CAMERA_INTRO_DURATION_MS = 2500;
 const CAMERA_INTRO_DURATION_SEC = CAMERA_INTRO_DURATION_MS / 1000;
@@ -926,7 +929,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       const height = Math.max(1, Math.round(rect.height));
       cachedIsMobileOrTouch =
         window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      cachedDynamicSpriteScale = cachedIsMobileOrTouch ? 1.5 : 2.0;
+      cachedDynamicSpriteScale = 2.0;
       const maxDpr = cachedIsMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
       const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), maxDpr);
 
@@ -1025,8 +1028,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         footprintOnly: isFootprintOnly,
       } = propsRef.current;
 
-      const groundScale = cachedIsMobileOrTouch ? 1.25 : STATIC_GROUND_BUFFER_SCALE;
-      const atlasScale = cachedIsMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
+      const groundScale = cachedIsMobileOrTouch ? 1.5 : STATIC_GROUND_BUFFER_SCALE;
+      const atlasScale = cachedIsMobileOrTouch ? 2.0 : BUILDING_SPRITE_SCALE;
       const scene3DScale = cachedIsMobileOrTouch ? 1.25 : 2.0;
 
       syncQuickBoxStaticCache();
@@ -1278,11 +1281,29 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       return res;
     };
 
+    let isSystemEdgeGesture = false;
+
     const onTouchStart = (e: TouchEvent) => {
       if (propsRef.current.interactionBlocked || propsRef.current.overviewMode) {
         isPanning = false;
+        isSystemEdgeGesture = false;
         return;
       }
+      if (e.touches.length === 1) {
+        const rawTouch = e.touches[0];
+        if (
+          rawTouch.clientY <= EDGE_GESTURE_TOP_PX ||
+          rawTouch.clientX <= EDGE_GESTURE_SIDE_PX ||
+          rawTouch.clientX >= window.innerWidth - EDGE_GESTURE_SIDE_PX ||
+          rawTouch.clientY >= window.innerHeight - EDGE_GESTURE_BOTTOM_PX
+        ) {
+          isSystemEdgeGesture = true;
+          isPanning = false;
+          pointerDownScreen = null;
+          return;
+        }
+      }
+      isSystemEdgeGesture = false;
       e.preventDefault();
       cameraVelocityRef.current = { vx: 0, vy: 0 };
       const touches = syncTouches(e.touches);
@@ -1302,6 +1323,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (isSystemEdgeGesture) {
+        return;
+      }
       if (propsRef.current.interactionBlocked || propsRef.current.overviewMode) {
         isPanning = false;
         return;
@@ -1355,6 +1379,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      if (isSystemEdgeGesture) {
+        if (e.touches.length === 0) {
+          isSystemEdgeGesture = false;
+        }
+        isPanning = false;
+        pointerDownScreen = null;
+        return;
+      }
       e.preventDefault();
       const remaining = syncTouches(e.touches);
       if (remaining.length === 0) {
@@ -1393,6 +1425,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
     const onWindowBlur = () => {
       isPanning = false;
+      isSystemEdgeGesture = false;
       pressedArrowKeysRef.current.clear();
       cameraVelocityRef.current = { vx: 0, vy: 0 };
     };
@@ -2743,6 +2776,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (pixiActive) {
           pixiStage.setLightingEnabled(false);
           pixiStage.clearDynamicAndOverlays();
+          pixiStage.updateViewportCulling(viewBounds);
           pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
         }
         // 2D Footprints Mode: footprints, QuickBox courier bays & optional road grid are baked into static ground buffer
@@ -2925,6 +2959,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           renderCamY,
           effectiveZoom
         );
+        pixiStage.updateViewportCulling(viewBounds);
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
 
         // Lightweight 2D overlay canvas: delivery destination pins & Base marker only
@@ -3181,7 +3216,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         ref={canvasRef}
         data-testid="map-canvas"
         aria-label="Interaktywna mapa miasta Delivery Tycoon"
-        className="relative z-10 block w-full h-full touch-none cursor-default"
+        className="relative z-10 block w-full h-full cursor-default"
       />
     </div>
   );

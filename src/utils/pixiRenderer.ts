@@ -64,6 +64,10 @@ const ACTIVE_COURIER_ORIGIN_Y = 74;
 // Quarter-resolution offscreen lightmap scale for 60-144 FPS even on mobile GPUs
 const LIGHTMAP_SCALE = 0.25;
 const MAX_DYNAMIC_SHADOW_LEN = 38;
+const STATIC_DEPTH_GRID_CELL_SIZE = 160;
+const VIEWPORT_CULL_MOVE_THRESHOLD = 8;
+const GROUND_CULL_MARGIN = 64;
+const STATIC_3D_CULL_MARGIN = 96;
 
 export interface PixiQuickBoxItem {
   id: string;
@@ -139,6 +143,15 @@ interface StaticDepthMeta {
   minY: number;
   maxY: number;
   zIndex: number;
+  visitStamp: number;
+}
+
+interface GroundTileCullEntry {
+  sprite: Sprite;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
 }
 
 interface DynamicSpriteSlot {
@@ -551,6 +564,7 @@ export class PixiCityStage {
 
   private currentGroundKey: string | null = null;
   private pendingGroundBuffer: StaticGroundBuffer | null = null;
+  private groundTileBounds: GroundTileCullEntry[] = [];
 
   private groundOverlayGfx: Graphics;
   private lastGroundOverlayKey: string | null = null;
@@ -599,7 +613,11 @@ export class PixiCityStage {
   private pendingScene3D: PendingScene3DSync | null = null;
   private staticSprites: Sprite[] = [];
   private staticDepthItems: StaticDepthMeta[] = [];
+  private staticSpatialGrid = new Map<number, StaticDepthMeta[]>();
+  private spatialVisitStamp = 0;
   private maxStaticZIndex = 0;
+  private hasLastCullBounds = false;
+  private lastCullBounds: WorldViewBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
   private ownedScene3DTextures: Texture[] = [];
   private ownedScene3DSources: TextureSource[] = [];
   private ownedQuickBoxCanvases: HTMLCanvasElement[] = [];
@@ -681,7 +699,7 @@ export class PixiCityStage {
         resolution: safeRes,
         autoDensity: true,
         backgroundColor: DEFAULT_BACKGROUND_COLOR,
-        antialias: true,
+        antialias: false,
         preference: 'webgl',
         powerPreference: 'high-performance',
         autoStart: false,
@@ -824,7 +842,7 @@ export class PixiCityStage {
         scaleMode: 'linear',
         addressMode: 'clamp-to-edge',
         resolution: 1,
-        autoGenerateMipmaps: false,
+        autoGenerateMipmaps: true,
       });
       const texture = new Texture({ source });
       const sprite = new Sprite(texture);
@@ -835,8 +853,16 @@ export class PixiCityStage {
       sprite.height = tile.worldHeight;
 
       this.groundLayer.addChild(sprite);
+      this.groundTileBounds.push({
+        sprite,
+        minX: tile.worldX,
+        maxX: tile.worldX + tile.worldWidth,
+        minY: tile.worldY,
+        maxY: tile.worldY + tile.worldHeight,
+      });
     }
 
+    this.hasLastCullBounds = false;
     this.currentGroundKey = groundBuffer.key;
   }
 
@@ -1288,7 +1314,7 @@ export class PixiCityStage {
         scaleMode: 'linear',
         addressMode: 'clamp-to-edge',
         resolution: 1,
-        autoGenerateMipmaps: false,
+        autoGenerateMipmaps: true,
       });
       sheetSourceMap.set(sheet, source);
       this.ownedScene3DSources.push(source);
@@ -1460,7 +1486,7 @@ export class PixiCityStage {
       sprite.tint = this.currentBuildingTintHex;
       this.scene3DLayer.addChild(sprite);
       this.staticSprites.push(sprite);
-      this.staticDepthItems.push({
+      const depthMeta: StaticDepthMeta = {
         uMin,
         uMax,
         vMin,
@@ -1470,7 +1496,28 @@ export class PixiCityStage {
         minY,
         maxY,
         zIndex,
-      });
+        visitStamp: 0,
+      };
+      this.staticDepthItems.push(depthMeta);
+
+      // Register in lightweight spatial grid for O(1) dynamic zIndex candidate queries
+      const cx0 = Math.floor(minX / STATIC_DEPTH_GRID_CELL_SIZE);
+      const cx1 = Math.floor(maxX / STATIC_DEPTH_GRID_CELL_SIZE);
+      const cy0 = Math.floor(minY / STATIC_DEPTH_GRID_CELL_SIZE);
+      const cy1 = Math.floor(maxY / STATIC_DEPTH_GRID_CELL_SIZE);
+      for (let cy = cy0; cy <= cy1; cy++) {
+        const rowPrefix = cy << 16;
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const cellKey = rowPrefix | (cx & 0xffff);
+          let bucket = this.staticSpatialGrid.get(cellKey);
+          if (!bucket) {
+            bucket = [];
+            this.staticSpatialGrid.set(cellKey, bucket);
+          }
+          bucket.push(depthMeta);
+        }
+      }
+
       this.maxStaticZIndex = zIndex;
       return zIndex;
     };
@@ -1937,7 +1984,9 @@ export class PixiCityStage {
       sp.height = diameter;
       sp.tint = tint;
       sp.alpha = alpha;
-      sp.zIndex = zIndex;
+      if (Math.abs(sp.zIndex - zIndex) > 1e-4) {
+        sp.zIndex = zIndex;
+      }
       sp.visible = true;
     };
 
@@ -2301,7 +2350,10 @@ export class PixiCityStage {
       rackSlot.lastScene3DKey = null;
     }
     if (rackSlot.lastScene3DKey !== this.currentScene3DKey) {
-      rackSlot.sprite.zIndex = this.computeDynamicZIndex(rack);
+      const nextZ = this.computeDynamicZIndex(rack);
+      if (Math.abs(rackSlot.sprite.zIndex - nextZ) > 1e-4) {
+        rackSlot.sprite.zIndex = nextZ;
+      }
       rackSlot.lastScene3DKey = this.currentScene3DKey;
     }
     rackSlot.sprite.visible = true;
@@ -2350,12 +2402,15 @@ export class PixiCityStage {
         slot.lastScene3DKey = null;
       }
       if (slot.lastScene3DKey !== this.currentScene3DKey) {
-        slot.sprite.zIndex = this.computeDynamicZIndex({
+        const nextZ = this.computeDynamicZIndex({
           uMin: van.u - 5.0,
           uMax: van.u + 5.0,
           vMin: van.v - 9.6,
           vMax: van.v + 9.6,
         });
+        if (Math.abs(slot.sprite.zIndex - nextZ) > 1e-4) {
+          slot.sprite.zIndex = nextZ;
+        }
         slot.lastScene3DKey = this.currentScene3DKey;
       }
       slot.sprite.visible = true;
@@ -2452,12 +2507,15 @@ export class PixiCityStage {
       slot.sprite.y = c.y - ACTIVE_COURIER_ORIGIN_Y;
       slot.sprite.width = ACTIVE_COURIER_WORLD_W;
       slot.sprite.height = ACTIVE_COURIER_WORLD_H;
-      slot.sprite.zIndex = this.computeDynamicZIndex({
+      const nextZ = this.computeDynamicZIndex({
         uMin: c.uMin,
         uMax: c.uMax,
         vMin: c.vMin,
         vMax: c.vMax,
       });
+      if (Math.abs(slot.sprite.zIndex - nextZ) > 1e-4) {
+        slot.sprite.zIndex = nextZ;
+      }
       slot.sprite.visible = true;
     }
 
@@ -2514,6 +2572,66 @@ export class PixiCityStage {
     this.app.renderer.resolution = safeRes;
     this.app.renderer.resize(safeW, safeH);
     this.ensureLightmapSize(safeW, safeH);
+  }
+
+  /**
+   * Hides off-screen ground tiles and static 3D sprites whenever the camera frustum shifts
+   * by more than 8 world units (or after ground/scene rebuilds) to minimize GPU vertex/draw work.
+   */
+  updateViewportCulling(viewBounds: WorldViewBounds): void {
+    if (!this.isReady()) return;
+
+    if (this.hasLastCullBounds) {
+      const prev = this.lastCullBounds;
+      if (
+        Math.abs(viewBounds.minX - prev.minX) <= VIEWPORT_CULL_MOVE_THRESHOLD &&
+        Math.abs(viewBounds.maxX - prev.maxX) <= VIEWPORT_CULL_MOVE_THRESHOLD &&
+        Math.abs(viewBounds.minY - prev.minY) <= VIEWPORT_CULL_MOVE_THRESHOLD &&
+        Math.abs(viewBounds.maxY - prev.maxY) <= VIEWPORT_CULL_MOVE_THRESHOLD
+      ) {
+        return;
+      }
+    }
+
+    this.lastCullBounds.minX = viewBounds.minX;
+    this.lastCullBounds.maxX = viewBounds.maxX;
+    this.lastCullBounds.minY = viewBounds.minY;
+    this.lastCullBounds.maxY = viewBounds.maxY;
+    this.hasLastCullBounds = true;
+
+    const gMinX = viewBounds.minX - GROUND_CULL_MARGIN;
+    const gMaxX = viewBounds.maxX + GROUND_CULL_MARGIN;
+    const gMinY = viewBounds.minY - GROUND_CULL_MARGIN;
+    const gMaxY = viewBounds.maxY + GROUND_CULL_MARGIN;
+    const tiles = this.groundTileBounds;
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const visible = !(t.maxX < gMinX || t.minX > gMaxX || t.maxY < gMinY || t.minY > gMaxY);
+      if (t.sprite.visible !== visible) {
+        t.sprite.visible = visible;
+      }
+    }
+
+    const sMinX = viewBounds.minX - STATIC_3D_CULL_MARGIN;
+    const sMaxX = viewBounds.maxX + STATIC_3D_CULL_MARGIN;
+    const sMinY = viewBounds.minY - STATIC_3D_CULL_MARGIN;
+    const sMaxY = viewBounds.maxY + STATIC_3D_CULL_MARGIN;
+    const sprites = this.staticSprites;
+    const items = this.staticDepthItems;
+    const count = Math.min(sprites.length, items.length);
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
+      const visible = !(
+        item.maxX < sMinX ||
+        item.minX > sMaxX ||
+        item.maxY < sMinY ||
+        item.minY > sMaxY
+      );
+      const sp = sprites[i];
+      if (sp.visible !== visible) {
+        sp.visible = visible;
+      }
+    }
   }
 
   /**
@@ -2978,25 +3096,46 @@ export class PixiCityStage {
     front.length = 0;
 
     let minFrontZIndex = Infinity;
-    const items = this.staticDepthItems;
-
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (
-        item.maxX < eMinX ||
-        item.minX > eMaxX ||
-        item.maxY < eMinY ||
-        item.minY > eMaxY
-      ) {
-        continue;
+    let stamp = ++this.spatialVisitStamp;
+    if (stamp > 0x7ffffff0) {
+      for (let i = 0; i < this.staticDepthItems.length; i++) {
+        this.staticDepthItems[i].visitStamp = 0;
       }
-      if (isIsoBoxBehind(box, item)) {
-        front.push(item);
-        if (item.zIndex < minFrontZIndex) {
-          minFrontZIndex = item.zIndex;
+      stamp = 1;
+      this.spatialVisitStamp = 1;
+    }
+
+    const cx0 = Math.floor(eMinX / STATIC_DEPTH_GRID_CELL_SIZE);
+    const cx1 = Math.floor(eMaxX / STATIC_DEPTH_GRID_CELL_SIZE);
+    const cy0 = Math.floor(eMinY / STATIC_DEPTH_GRID_CELL_SIZE);
+    const cy1 = Math.floor(eMaxY / STATIC_DEPTH_GRID_CELL_SIZE);
+
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const rowPrefix = cy << 16;
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const bucket = this.staticSpatialGrid.get(rowPrefix | (cx & 0xffff));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const item = bucket[bi];
+          if (item.visitStamp === stamp) continue;
+          item.visitStamp = stamp;
+          if (
+            item.maxX < eMinX ||
+            item.minX > eMaxX ||
+            item.maxY < eMinY ||
+            item.minY > eMaxY
+          ) {
+            continue;
+          }
+          if (isIsoBoxBehind(box, item)) {
+            front.push(item);
+            if (item.zIndex < minFrontZIndex) {
+              minFrontZIndex = item.zIndex;
+            }
+          } else {
+            nearby.push(item);
+          }
         }
-      } else {
-        nearby.push(item);
       }
     }
 
@@ -3026,7 +3165,8 @@ export class PixiCityStage {
     }
 
     const isoDepth = box.uMin + box.uMax - (box.vMin + box.vMax);
-    const depthTie = 0.5 + Math.max(-0.45, Math.min(0.45, isoDepth / 9000));
+    const rawTie = 0.5 + Math.max(-0.45, Math.min(0.45, isoDepth / 9000));
+    const depthTie = Math.round(rawTie * 20) / 20;
 
     if (minFrontZIndex < Infinity) {
       return minFrontZIndex - 2 + depthTie;
@@ -3156,6 +3296,8 @@ export class PixiCityStage {
     for (let i = 0; i < children.length; i++) {
       children[i].destroy({ children: true, texture: true, textureSource: true });
     }
+    this.groundTileBounds = [];
+    this.hasLastCullBounds = false;
   }
 
   private clearScene3DLayers(): void {
@@ -3164,6 +3306,9 @@ export class PixiCityStage {
     this.shadowCasters = [];
     this.sceneStaticLights = [];
     this.streetLampLightCoords = [];
+    this.staticSpatialGrid.clear();
+    this.spatialVisitStamp = 0;
+    this.hasLastCullBounds = false;
     this.lastShadowKey = null;
     this.lastAppliedLampIntensityKey = -1;
     this.lastAppliedWindowAlphaKey = -1;
