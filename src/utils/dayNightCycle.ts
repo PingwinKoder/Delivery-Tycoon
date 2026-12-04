@@ -3,6 +3,8 @@ export interface DayNightLightingState {
   minuteInDay: number;
   /** Ambient multiply tint color for the screen lightmap (0xffffff at midday, ~0x28385e at night) */
   ambientTintHex: number;
+  /** Ambient tint color for 3D buildings & props (0xffffff by day -> 0x46587e at night for readability) */
+  buildingAmbientTintHex: number;
   /** Normalized RGB components [0..1] of ambientTintHex for zero-alloc WebGL clearColor */
   ambientR: number;
   ambientG: number;
@@ -52,6 +54,25 @@ const AMBIENT_KEYFRAMES: readonly AmbientKeyframe[] = [
   { minute: 1440, r: 0x28, g: 0x38, b: 0x5e }, // 24:00 — seamless wrap to 00:00
 ];
 
+/**
+ * Slightly brighter ambient tint curve for 3D buildings, roofs, brickwork & props
+ * (0xffffff midday -> 0x46587e night) so architectural silhouettes remain crisp after dark.
+ */
+const BUILDING_AMBIENT_KEYFRAMES: readonly AmbientKeyframe[] = [
+  { minute: 0, r: 0x46, g: 0x58, b: 0x7e },
+  { minute: 330, r: 0x46, g: 0x58, b: 0x7e }, // 05:30 — night ends, dawn begins
+  { minute: 375, r: 0x8e, g: 0x80, b: 0xa4 }, // 06:15 — cool pre-dawn lavender
+  { minute: 410, r: 0xf6, g: 0xc6, b: 0xa2 }, // 06:50 — warm peach-gold sunrise
+  { minute: 450, r: 0xff, g: 0xf7, b: 0xee }, // 07:30 — bright crisp morning
+  { minute: 510, r: 0xff, g: 0xff, b: 0xff }, // 08:30 — full neutral daylight
+  { minute: 1065, r: 0xff, g: 0xff, b: 0xff }, // 17:45 — full neutral daylight
+  { minute: 1110, r: 0xff, g: 0xf4, b: 0xe4 }, // 18:30 — warm late afternoon
+  { minute: 1160, r: 0xff, g: 0xc8, b: 0x94 }, // 19:20 — warm golden-orange sunset
+  { minute: 1205, r: 0x7f, g: 0x6f, b: 0x9c }, // 20:05 — evening twilight
+  { minute: 1245, r: 0x46, g: 0x58, b: 0x7e }, // 20:45 — full readable night for 3D structures
+  { minute: 1440, r: 0x46, g: 0x58, b: 0x7e }, // 24:00 — seamless wrap to 00:00
+];
+
 function clamp01(value: number): number {
   return value <= 0 ? 0 : value >= 1 ? 1 : value;
 }
@@ -61,10 +82,13 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function sampleAmbientRgb(minuteInDay: number): { r: number; g: number; b: number } {
-  for (let i = 0; i < AMBIENT_KEYFRAMES.length - 1; i++) {
-    const a = AMBIENT_KEYFRAMES[i];
-    const b = AMBIENT_KEYFRAMES[i + 1];
+function sampleKeyframesRgb(
+  keyframes: readonly AmbientKeyframe[],
+  minuteInDay: number
+): { r: number; g: number; b: number } {
+  for (let i = 0; i < keyframes.length - 1; i++) {
+    const a = keyframes[i];
+    const b = keyframes[i + 1];
     if (minuteInDay >= a.minute && minuteInDay <= b.minute) {
       const t = smoothstep(a.minute, b.minute, minuteInDay);
       return {
@@ -85,12 +109,15 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
   const safeMinutes = Number.isFinite(gameMinutes) ? gameMinutes : 10 * 60 + 30;
   const minuteInDay = ((safeMinutes % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
 
-  // 1. Smooth ambient multiply tint
-  const rgb = sampleAmbientRgb(minuteInDay);
+  // 1. Smooth ambient multiply tint for ground lightmap & 3D buildings
+  const rgb = sampleKeyframesRgb(AMBIENT_KEYFRAMES, minuteInDay);
   const ambientTintHex = (rgb.r << 16) | (rgb.g << 8) | rgb.b;
   const ambientR = rgb.r / 255;
   const ambientG = rgb.g / 255;
   const ambientB = rgb.b / 255;
+
+  const bRgb = sampleKeyframesRgb(BUILDING_AMBIENT_KEYFRAMES, minuteInDay);
+  const buildingAmbientTintHex = (bRgb.r << 16) | (bRgb.g << 8) | bRgb.b;
 
   // 2. Smooth moving light source & shadow vector:
   //    Daytime (05:30..20:30): sun arcs upper-left -> zenith (13:00) -> upper-right,
@@ -158,11 +185,15 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
   }
 
   const isFullDaylight =
-    ambientTintHex === 0xffffff && nightLightsIntensity <= 0.01 && warmWindowAlpha <= 0.01;
+    ambientTintHex === 0xffffff &&
+    buildingAmbientTintHex === 0xffffff &&
+    nightLightsIntensity <= 0.01 &&
+    warmWindowAlpha <= 0.01;
 
   return {
     minuteInDay,
     ambientTintHex,
+    buildingAmbientTintHex,
     ambientR,
     ambientG,
     ambientB,

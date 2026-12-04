@@ -185,6 +185,7 @@ type ShadowCaster =
     };
 
 interface StaticLightPoint {
+  id: string;
   x: number;
   y: number;
   radiusX: number;
@@ -200,6 +201,27 @@ interface StaticLightPoint {
   beamHeight?: number;
 }
 
+interface StaticBulbSpriteEntry {
+  sprite: Sprite;
+  alphaScale: number;
+}
+
+interface WindowQuad2D {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  x3: number;
+  y3: number;
+  warmTint: string;
+}
+
+const WINDOW_ATLAS_MAX_SIZE = 2048;
+const WINDOW_ATLAS_GUTTER = 2;
+const WINDOW_GLOW_PAD = 12;
+
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
 }
@@ -209,29 +231,234 @@ function smoothstepUnit(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function lerpTintHex(fromHex: number, toHex: number, t: number): number {
+  if (t <= 0) return fromHex;
+  if (t >= 1) return toHex;
+  const r0 = (fromHex >> 16) & 0xff;
+  const g0 = (fromHex >> 8) & 0xff;
+  const b0 = fromHex & 0xff;
+  const r1 = (toHex >> 16) & 0xff;
+  const g1 = (toHex >> 8) & 0xff;
+  const b1 = toHex & 0xff;
+  const r = Math.round(r0 + (r1 - r0) * t);
+  const g = Math.round(g0 + (g1 - g0) * t);
+  const b = Math.round(b0 + (b1 - b0) * t);
+  return (r << 16) | (g << 8) | b;
+}
+
+function hashBuildingString(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function hashWindowCell(buildingHash: number, wall: number, col: number, floor: number): number {
+  let h = buildingHash ^ Math.imul(wall + 1, 374761393) ^ Math.imul(col + 3, 668265263) ^ Math.imul(floor + 7, 2147483647);
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * Generates deterministic isometric illuminated window pane quads aligned to the real
+ * floor & column layout of residential houses (`dom`) and apartment blocks (`blok_*`).
+ */
+function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
+  const isHouse = b.typ === 'dom';
+  const isBlock =
+    b.typ === 'blok_maly' || b.typ === 'blok_sredni' || b.typ === 'blok_wysoki';
+  if (!isHouse && !isBlock) return [];
+
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const frontOnRight =
+    b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? true
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? false
+        : lenV > lenU;
+  const sideOnRight = !frontOnRight;
+  const bHash = hashBuildingString(b.id);
+  const quads: WindowQuad2D[] = [];
+
+  const wallPt = (onRight: boolean, f: number, z: number) => {
+    const pt = onRight ? isoToCanvas(u1, v0 + lenV * f) : isoToCanvas(u0 + lenU * f, v0);
+    return { x: pt.x, y: pt.y - z };
+  };
+
+  const pushPane = (onRight: boolean, f0: number, f1: number, z0: number, z1: number, warmTint: string) => {
+    if (f1 <= f0 + 0.01 || z1 <= z0 + 1.2) return;
+    const p0 = wallPt(onRight, f0, z0);
+    const p1 = wallPt(onRight, f1, z0);
+    const p2 = wallPt(onRight, f1, z1);
+    const p3 = wallPt(onRight, f0, z1);
+    quads.push({
+      x0: p0.x,
+      y0: p0.y,
+      x1: p1.x,
+      y1: p1.y,
+      x2: p2.x,
+      y2: p2.y,
+      x3: p3.x,
+      y3: p3.y,
+      warmTint,
+    });
+  };
+
+  if (isHouse) {
+    const isTwoStory = h >= 32;
+    const plinthH = 3.2;
+    const gZ0 = plinthH + 2.8;
+    const gZ1 = isTwoStory ? 16.5 : h - 4.8;
+    const uZ0 = 23.4;
+    const uZ1 = h - 4.8;
+
+    const candidates: Array<{ onRight: boolean; f0: number; f1: number; z0: number; z1: number; col: number; fl: number }> = [
+      { onRight: frontOnRight, f0: 0.12, f1: 0.27, z0: gZ0, z1: gZ1, col: 0, fl: 0 },
+      { onRight: frontOnRight, f0: 0.73, f1: 0.88, z0: gZ0, z1: gZ1, col: 2, fl: 0 },
+      { onRight: sideOnRight, f0: 0.18, f1: 0.36, z0: gZ0, z1: gZ1, col: 0, fl: 0 },
+      { onRight: sideOnRight, f0: 0.64, f1: 0.82, z0: gZ0, z1: gZ1, col: 1, fl: 0 },
+    ];
+    if (isTwoStory) {
+      candidates.push(
+        { onRight: frontOnRight, f0: 0.12, f1: 0.27, z0: uZ0, z1: uZ1, col: 0, fl: 1 },
+        { onRight: frontOnRight, f0: 0.42, f1: 0.58, z0: uZ0, z1: uZ1, col: 1, fl: 1 },
+        { onRight: frontOnRight, f0: 0.73, f1: 0.88, z0: uZ0, z1: uZ1, col: 2, fl: 1 },
+        { onRight: sideOnRight, f0: 0.2, f1: 0.38, z0: uZ0, z1: uZ1, col: 0, fl: 1 },
+        { onRight: sideOnRight, f0: 0.62, f1: 0.8, z0: uZ0, z1: uZ1, col: 1, fl: 1 }
+      );
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const ch = hashWindowCell(bHash, c.onRight ? 1 : 0, c.col, c.fl);
+      if (ch % 100 < 30) {
+        pushPane(c.onRight, c.f0, c.f1, c.z0, c.z1, ch % 3 === 0 ? '#ffdfa0' : '#ffe6a3');
+      }
+    }
+    return quads;
+  }
+
+  // Apartment blocks (blok_maly, blok_sredni, blok_wysoki)
+  const floors = Math.max(
+    3,
+    b.pietra || (b.typ === 'blok_wysoki' ? 7 : b.typ === 'blok_sredni' ? 5 : 3)
+  );
+  const variant = Math.abs(b.colorVariant) % 8;
+  const plinthH = 5.4;
+  const topCorniceH = 3.8;
+  const floorH = (h - topCorniceH) / floors;
+  const frontLen = frontOnRight ? lenV : lenU;
+  const sideLen = sideOnRight ? lenV : lenU;
+
+  // Front facade bays
+  const bayCount = frontLen >= 61 ? 5 : frontLen >= 50 ? 4 : 3;
+  const isStairBay = (bay: number) => (bayCount === 5 ? bay === 1 || bay === 3 : bay === 1);
+  const marginF = 0.04;
+  const baySpan = (1 - marginF * 2) / bayCount;
+
+  for (let bay = 0; bay < bayCount; bay++) {
+    const bf0 = marginF + bay * baySpan;
+    const bf1 = bf0 + baySpan;
+
+    if (isStairBay(bay)) {
+      const stW0 = bf0 + baySpan * 0.31;
+      const stW1 = bf1 - baySpan * 0.31;
+      for (let fl = 0; fl < floors - 1; fl++) {
+        const ch = hashWindowCell(bHash, 2, bay, fl);
+        if (ch % 100 >= 32) continue;
+        const wz0 = (fl + 0.54) * floorH + 2.7;
+        const wz1 = Math.min(h - topCorniceH - 2.7, wz0 + floorH * 0.48);
+        pushPane(frontOnRight, stW0, stW1, wz0, wz1, '#fde68a');
+      }
+      continue;
+    }
+
+    const isBalconyBay =
+      bayCount === 3
+        ? true
+        : (bay + variant) % 2 === 0 || (variant >= 6 && bay !== 2);
+
+    for (let fl = 0; fl < floors; fl++) {
+      const ch = hashWindowCell(bHash, frontOnRight ? 1 : 0, bay, fl);
+      if (ch % 100 >= 28) continue;
+
+      const flBase = fl * floorH;
+      const warmTint = ch % 4 === 0 ? '#ffd88a' : '#ffe6a3';
+
+      if (fl === 0) {
+        const wF0 = bf0 + baySpan * 0.19;
+        const wF1 = bf1 - baySpan * 0.19;
+        pushPane(frontOnRight, wF0, wF1, plinthH + 2.9, floorH - 3.9, warmTint);
+      } else {
+        const hasLoggiaHere =
+          isBalconyBay && !((variant === 4 || variant === 5) && fl === floors - 1 && bay % 2 === 1);
+        if (hasLoggiaHere) {
+          // Sit strictly above the balcony balustrade so lit glass never bleeds over the railing
+          const wF0 = bf0 + baySpan * 0.19;
+          const wF1 = bf1 - baySpan * 0.19;
+          pushPane(frontOnRight, wF0, wF1, flBase + 7.5, flBase + floorH - 4.7, warmTint);
+        } else {
+          const wF0 = bf0 + baySpan * 0.17;
+          const wF1 = bf1 - baySpan * 0.17;
+          const wZ0 = variant >= 6 ? flBase + 3.2 : flBase + 5.6;
+          pushPane(frontOnRight, wF0, wF1, wZ0, flBase + floorH - 3.7, warmTint);
+        }
+      }
+    }
+  }
+
+  // Side / gable facade windows
+  const sideCols = sideLen >= 42 ? 2 : 1;
+  const sideIntervals: ReadonlyArray<[number, number]> =
+    sideCols === 2
+      ? [
+          [0.18, 0.34],
+          [0.66, 0.82],
+        ]
+      : [[0.34, 0.66]];
+
+  for (let fl = 0; fl < floors; fl++) {
+    const flBase = fl * floorH;
+    const wZ0 = fl === 0 ? plinthH + 3.0 : variant >= 6 ? flBase + 3.4 : flBase + 5.8;
+    const wZ1 = flBase + floorH - 3.8;
+    for (let col = 0; col < sideIntervals.length; col++) {
+      const ch = hashWindowCell(bHash, sideOnRight ? 3 : 4, col, fl);
+      if (ch % 100 >= 24) continue;
+      const [sf0, sf1] = sideIntervals[col];
+      pushPane(sideOnRight, sf0, sf1, wZ0, wZ1, ch % 3 === 0 ? '#ffd88a' : '#ffe6a3');
+    }
+  }
+
+  return quads;
+}
+
 /**
  * Manages the PixiJS v8 (WebGL 2D) GPU stage mounted underneath the interactive 2D overlay
  * canvas in `MapCanvas.tsx`.
  *
- * Layer hierarchy (back-to-front):
- *  1. `groundLayer`        — tiled static city terrain & road network (`StaticGroundBuffer`)
- *  2. `groundOverlayLayer` — Base loading zone & active orange courier routes
- *  3. `streetLabelsLayer`  — baked GPU street name plaques (naturally occluded by tall buildings)
- *  4. `shadowLayer`        — single-draw-call batched dynamic sun/moon cast shadows for all objects
- *  5. `scene3DLayer`       — sortableChildren Z-interleaved buildings, fences, props, QuickBoxes & vehicles
- *  6. `dynamicLayer`       — optional post-3D dynamic layer
- *  + screen-space `lightmapSprite` (`blendMode = 'multiply'`) on `app.stage` above `worldContainer`
- *  + `lightingLayer` (world-synced additive bloom highlights above `lightmapSprite`: lamp bulbs, headlights, taillights, warm windows)
+ * Stage hierarchy on `app.stage` (strictly back-to-front so ground light pools NEVER bleed onto buildings):
+ *  1. `groundStageContainer`     — `groundLayer`, `groundOverlayLayer`, `streetLabelsLayer`, `shadowLayer`
+ *  2. `lightmapSprite`           — screen-space `multiply` lightmap (darkens ground/asphalt, illuminates lamp & headlight pools)
+ *  3. `foregroundWorldContainer` — `scene3DLayer` (`sortableChildren = true`) + `dynamicLayer`
+ *     Inside `scene3DLayer`:
+ *      - static 3D buildings/fences/props/QuickBoxes (`zIndex = staticIdx * 10`, tinted by `buildingAmbientTintHex`)
+ *      - crisp residential glowing windows (`blendMode = 'add'`, `zIndex = buildingSprite.zIndex + 0.1`)
+ *      - physical lamp bulbs & soft downward cones (`blendMode = 'add'`, `zIndex = lampSprite.zIndex + 0.2`)
+ *      - dynamic vehicles & vehicle headlight/taillight blooms (`zIndex = courierZ + 0.2`), 100% occluded behind buildings
  */
 export class PixiCityStage {
-  readonly worldContainer: Container;
+  readonly groundStageContainer: Container;
+  readonly foregroundWorldContainer: Container;
   readonly groundLayer: Container;
   readonly groundOverlayLayer: Container;
   readonly streetLabelsLayer: Container;
   readonly shadowLayer: Container;
   readonly scene3DLayer: Container;
   readonly dynamicLayer: Container;
-  readonly lightingLayer: Container;
 
   private app: Application | null = null;
   private hostEl: HTMLElement | null = null;
@@ -262,7 +489,7 @@ export class PixiCityStage {
   private lastShadowKey: string | null = null;
   private lightingEnabled = true;
 
-  // Night lighting system (1/4-screen RenderTexture multiply lightmap + pooled additive bloom & cones)
+  // Night lighting system (1/4-screen ground multiply lightmap + in-scene Z-sorted bulbs, cones & glowing windows)
   private radialGlowCanvas: HTMLCanvasElement | null = null;
   private radialGlowTexture: Texture | null = null;
   private headlightConeCanvas: HTMLCanvasElement | null = null;
@@ -274,12 +501,20 @@ export class PixiCityStage {
   private lightmapScene: Container;
   private lightmapGlowPool: Sprite[] = [];
   private lightmapConePool: Sprite[] = [];
-  private bloomGlowPool: Sprite[] = [];
-  private lampConePool: Sprite[] = [];
+  private vehicleBloomPool: Sprite[] = [];
   private lightmapRtW = 0;
   private lightmapRtH = 0;
 
   private sceneStaticLights: StaticLightPoint[] = [];
+  private streetLampLightCoords: Array<{ x: number; y: number }> = [];
+  private staticLampBulbSprites: StaticBulbSpriteEntry[] = [];
+  private staticLampBeamSprites: Sprite[] = [];
+  private buildingWindowSprites: Sprite[] = [];
+  private ownedWindowAtlasCanvases: HTMLCanvasElement[] = [];
+
+  private currentBuildingTintHex = 0xffffff;
+  private lastAppliedLampIntensityKey = -1;
+  private lastAppliedWindowAlphaKey = -1;
 
   private currentScene3DKey: string | null = null;
   private pendingScene3D: PendingScene3DSync | null = null;
@@ -306,7 +541,8 @@ export class PixiCityStage {
   private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
 
   constructor() {
-    this.worldContainer = new Container({ label: 'worldContainer' });
+    this.groundStageContainer = new Container({ label: 'groundStageContainer' });
+    this.foregroundWorldContainer = new Container({ label: 'foregroundWorldContainer' });
     this.groundLayer = new Container({ label: 'groundLayer' });
     this.groundOverlayLayer = new Container({ label: 'groundOverlayLayer' });
     this.streetLabelsLayer = new Container({ label: 'streetLabelsLayer' });
@@ -315,8 +551,6 @@ export class PixiCityStage {
     this.scene3DLayer = new Container({ label: 'scene3DLayer' });
     this.scene3DLayer.sortableChildren = true;
     this.dynamicLayer = new Container({ label: 'dynamicLayer' });
-    this.lightingLayer = new Container({ label: 'lightingLayer' });
-    this.lightingLayer.visible = false;
 
     this.groundOverlayGfx = new Graphics();
     this.groundOverlayLayer.addChild(this.groundOverlayGfx);
@@ -326,14 +560,13 @@ export class PixiCityStage {
 
     this.lightmapScene = new Container({ label: 'lightmapScene' });
 
-    this.worldContainer.addChild(
+    this.groundStageContainer.addChild(
       this.groundLayer,
       this.groundOverlayLayer,
       this.streetLabelsLayer,
-      this.shadowLayer,
-      this.scene3DLayer,
-      this.dynamicLayer
+      this.shadowLayer
     );
+    this.foregroundWorldContainer.addChild(this.scene3DLayer, this.dynamicLayer);
   }
 
   /**
@@ -408,15 +641,17 @@ export class PixiCityStage {
     view.setAttribute('aria-hidden', 'true');
 
     hostEl.appendChild(view);
-    app.stage.addChild(this.worldContainer);
+
+    // Stage order: groundStageContainer -> multiply lightmapSprite -> foregroundWorldContainer
+    // Ground light pools multiply ONLY over ground/asphalt/shadows and NEVER bleed onto 3D walls or roofs!
+    app.stage.addChild(this.groundStageContainer);
 
     // Initialize procedural night lighting textures & quarter-resolution screen lightmap
     this.initLightingResources(this.lastWidth, this.lastHeight);
     if (this.lightmapSprite) {
       app.stage.addChild(this.lightmapSprite);
     }
-    // Mount additive bloom layer above the multiply lightmap so lamp bulbs & red taillights shine crisply
-    app.stage.addChild(this.lightingLayer);
+    app.stage.addChild(this.foregroundWorldContainer);
 
     this.app = app;
     this.ready = true;
@@ -467,7 +702,12 @@ export class PixiCityStage {
       if (this.lightmapSprite) {
         this.lightmapSprite.visible = false;
       }
-      this.lightingLayer.visible = false;
+      this.applyBuildingAmbientTint(0xffffff);
+      this.applyStaticLampLightVisibility(0);
+      this.applyBuildingWindowVisibility(0);
+      for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+        this.vehicleBloomPool[i].visible = false;
+      }
       this.shadowGfx.clear();
       this.lastShadowKey = null;
     }
@@ -685,6 +925,16 @@ export class PixiCityStage {
     // 1. Collect lightweight shadow caster descriptors & 1:1 physical night lights from static 3D objects
     const casters: ShadowCaster[] = [];
     const sceneLights: StaticLightPoint[] = [];
+    const lightById = new Map<string, StaticLightPoint>();
+    const streetLampCoords: Array<{ x: number; y: number }> = [];
+
+    const registerLight = (lt: StaticLightPoint) => {
+      sceneLights.push(lt);
+      lightById.set(lt.id, lt);
+      if (lt.kind === 'streetLamp') {
+        streetLampCoords.push({ x: lt.x, y: lt.y });
+      }
+    };
 
     for (let i = 0; i < staticItems.length; i++) {
       const entry = staticItems[i];
@@ -784,7 +1034,8 @@ export class PixiCityStage {
           height: prop.height * 0.85,
         });
         const gazeboRx = 68;
-        sceneLights.push({
+        registerLight({
+          id: prop.id,
           x: c.x,
           y: c.y,
           radiusX: gazeboRx,
@@ -808,7 +1059,7 @@ export class PixiCityStage {
           height: 14,
         });
       } else if (prop.propKind === 'streetLamp') {
-        const armReach = prop.isAvenue ? 10 : 8.5;
+        const armReach = prop.isAvenue ? 11 : 9.5;
         const basePt = isoToCanvas(prop.u, prop.v);
         const armGroundPt = isoToCanvas(
           prop.u + prop.armDirU * armReach,
@@ -823,7 +1074,8 @@ export class PixiCityStage {
           height: prop.height * 0.68,
         });
         const radiusX = prop.isAvenue ? 74 : 60;
-        sceneLights.push({
+        registerLight({
+          id: prop.id,
           x: armGroundPt.x,
           y: armGroundPt.y,
           radiusX,
@@ -849,7 +1101,8 @@ export class PixiCityStage {
           height: prop.height * 0.65,
         });
         const lampRx = 62;
-        sceneLights.push({
+        registerLight({
+          id: prop.id,
           x: c.x,
           y: c.y,
           radiusX: lampRx,
@@ -922,7 +1175,8 @@ export class PixiCityStage {
 
       if (qb.status === 'active') {
         const qc = isoToCanvas((r.uMin + r.uMax) * 0.5, (r.vMin + r.vMax) * 0.5);
-        sceneLights.push({
+        registerLight({
+          id: qb.id,
           x: qc.x,
           y: qc.y - 2,
           radiusX: 36,
@@ -940,6 +1194,7 @@ export class PixiCityStage {
 
     this.shadowCasters = casters;
     this.sceneStaticLights = sceneLights;
+    this.streetLampLightCoords = streetLampCoords;
     this.lastShadowKey = null; // Force dynamic shadow refresh on next updateDayNightLighting
 
     // 2. Upload each SceneSpriteAtlas sheet once as a shared GPU TextureSource
@@ -1064,6 +1319,51 @@ export class PixiCityStage {
 
     let staticIdx = 0;
 
+    // Pending residential window bake jobs (packed into 1-2 shared 2048x2048 GPU sheets for 1-draw-call batching)
+    const pendingWindowBakes: Array<{
+      zIndex: number;
+      quads: WindowQuad2D[];
+      minX: number;
+      minY: number;
+      worldWidth: number;
+      worldHeight: number;
+    }> = [];
+
+    const attachStaticLightSprites = (ownerId: string, ownerZIndex: number) => {
+      const lt = lightById.get(ownerId);
+      if (!lt) return;
+      if (this.radialGlowTexture) {
+        const bulb = new Sprite(this.radialGlowTexture);
+        bulb.anchor.set(0.5, 0.5);
+        bulb.blendMode = 'add';
+        bulb.position.set(lt.bulbX, lt.bulbY);
+        const diameter = lt.bulbRadius * 2;
+        bulb.width = diameter;
+        bulb.height = diameter;
+        bulb.tint = lt.bulbTint;
+        bulb.zIndex = ownerZIndex + 0.2;
+        bulb.visible = false;
+        this.scene3DLayer.addChild(bulb);
+        this.staticLampBulbSprites.push({
+          sprite: bulb,
+          alphaScale: lt.kind === 'quickbox' ? 0.85 : 1.0,
+        });
+      }
+      if (lt.kind === 'streetLamp' && lt.beamWidth && lt.beamHeight && this.lampConeTexture) {
+        const beam = new Sprite(this.lampConeTexture);
+        beam.anchor.set(0.5, 0);
+        beam.blendMode = 'add';
+        beam.position.set(lt.bulbX, lt.bulbY);
+        beam.width = lt.beamWidth;
+        beam.height = lt.beamHeight;
+        beam.tint = 0xffdca0;
+        beam.zIndex = ownerZIndex + 0.2;
+        beam.visible = false;
+        this.scene3DLayer.addChild(beam);
+        this.staticLampBeamSprites.push(beam);
+      }
+    };
+
     const addStaticSprite = (
       sprite: Sprite,
       uMin: number,
@@ -1074,10 +1374,11 @@ export class PixiCityStage {
       maxX: number,
       minY: number,
       maxY: number
-    ) => {
+    ): number => {
       const zIndex = staticIdx * 10;
       staticIdx += 1;
       sprite.zIndex = zIndex;
+      sprite.tint = this.currentBuildingTintHex;
       this.scene3DLayer.addChild(sprite);
       this.staticSprites.push(sprite);
       this.staticDepthItems.push({
@@ -1092,6 +1393,7 @@ export class PixiCityStage {
         zIndex,
       });
       this.maxStaticZIndex = zIndex;
+      return zIndex;
     };
 
     const appendStaticEntry = (staticEntry: StaticScene3DItem) => {
@@ -1113,7 +1415,7 @@ export class PixiCityStage {
         sprite.y = anchorY + meta.offsetY;
         sprite.width = meta.worldWidth;
         sprite.height = meta.worldHeight;
-        addStaticSprite(
+        const bZIndex = addStaticSprite(
           sprite,
           staticEntry.uMin,
           staticEntry.uMax,
@@ -1124,6 +1426,45 @@ export class PixiCityStage {
           staticEntry.minY,
           staticEntry.maxY
         );
+
+        const winQuads = collectResidentialLitWindows(b);
+        if (winQuads.length > 0) {
+          let wMinX = Infinity;
+          let wMaxX = -Infinity;
+          let wMinY = Infinity;
+          let wMaxY = -Infinity;
+          for (let q = 0; q < winQuads.length; q++) {
+            const wq = winQuads[q];
+            if (wq.x0 < wMinX) wMinX = wq.x0;
+            if (wq.x1 < wMinX) wMinX = wq.x1;
+            if (wq.x2 < wMinX) wMinX = wq.x2;
+            if (wq.x3 < wMinX) wMinX = wq.x3;
+            if (wq.x0 > wMaxX) wMaxX = wq.x0;
+            if (wq.x1 > wMaxX) wMaxX = wq.x1;
+            if (wq.x2 > wMaxX) wMaxX = wq.x2;
+            if (wq.x3 > wMaxX) wMaxX = wq.x3;
+            if (wq.y0 < wMinY) wMinY = wq.y0;
+            if (wq.y1 < wMinY) wMinY = wq.y1;
+            if (wq.y2 < wMinY) wMinY = wq.y2;
+            if (wq.y3 < wMinY) wMinY = wq.y3;
+            if (wq.y0 > wMaxY) wMaxY = wq.y0;
+            if (wq.y1 > wMaxY) wMaxY = wq.y1;
+            if (wq.y2 > wMaxY) wMaxY = wq.y2;
+            if (wq.y3 > wMaxY) wMaxY = wq.y3;
+          }
+          const minX = Math.floor(wMinX - WINDOW_GLOW_PAD);
+          const maxX = Math.ceil(wMaxX + WINDOW_GLOW_PAD);
+          const minY = Math.floor(wMinY - WINDOW_GLOW_PAD);
+          const maxY = Math.ceil(wMaxY + WINDOW_GLOW_PAD);
+          pendingWindowBakes.push({
+            zIndex: bZIndex + 0.1,
+            quads: winQuads,
+            minX,
+            minY,
+            worldWidth: Math.max(1, maxX - minX),
+            worldHeight: Math.max(1, maxY - minY),
+          });
+        }
         return;
       }
 
@@ -1208,7 +1549,7 @@ export class PixiCityStage {
       sprite.y = meta.anchorY + meta.offsetY;
       sprite.width = meta.worldWidth;
       sprite.height = meta.worldHeight;
-      addStaticSprite(
+      const propZIndex = addStaticSprite(
         sprite,
         staticEntry.uMin,
         staticEntry.uMax,
@@ -1219,6 +1560,7 @@ export class PixiCityStage {
         staticEntry.minY,
         staticEntry.maxY
       );
+      attachStaticLightSprites(staticEntry.prop.id, propZIndex);
     };
 
     if (qbEntities.length > 0) {
@@ -1236,7 +1578,7 @@ export class PixiCityStage {
           sprite.y = qbBaked.drawY;
           sprite.width = qbBaked.worldWidth;
           sprite.height = qbBaked.worldHeight;
-          addStaticSprite(
+          const qbZIndex = addStaticSprite(
             sprite,
             entry.entity.uMin,
             entry.entity.uMax,
@@ -1247,6 +1589,7 @@ export class PixiCityStage {
             qbBaked.drawY,
             qbBaked.drawY + qbBaked.worldHeight
           );
+          attachStaticLightSprites(entry.entity.id, qbZIndex);
         } else {
           appendStaticEntry(entry.item);
         }
@@ -1257,13 +1600,152 @@ export class PixiCityStage {
       }
     }
 
+    // 5. Shelf-pack all residential glowing window overlays into compact shared GPU atlas sheet(s)
+    //    and mount them in `scene3DLayer` at `buildingSprite.zIndex + 0.1` for 100% native Z-occlusion
+    if (pendingWindowBakes.length > 0) {
+      const sheets: Array<{
+        canvas: HTMLCanvasElement;
+        ctx: CanvasRenderingContext2D;
+        placed: Array<{
+          zIndex: number;
+          sx: number;
+          sy: number;
+          sw: number;
+          sh: number;
+          drawX: number;
+          drawY: number;
+        }>;
+      }> = [];
+
+      const createSheet = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = WINDOW_ATLAS_MAX_SIZE;
+        canvas.height = WINDOW_ATLAS_MAX_SIZE;
+        const ctx = canvas.getContext('2d')!;
+        const s = { canvas, ctx, placed: [] as typeof sheets[number]['placed'] };
+        sheets.push(s);
+        return s;
+      };
+
+      let curSheet = createSheet();
+      let cursorX = WINDOW_ATLAS_GUTTER;
+      let cursorY = WINDOW_ATLAS_GUTTER;
+      let rowHeight = 0;
+
+      for (let i = 0; i < pendingWindowBakes.length; i++) {
+        const job = pendingWindowBakes[i];
+        const sw = Math.min(WINDOW_ATLAS_MAX_SIZE - WINDOW_ATLAS_GUTTER * 2, job.worldWidth);
+        const sh = Math.min(WINDOW_ATLAS_MAX_SIZE - WINDOW_ATLAS_GUTTER * 2, job.worldHeight);
+
+        if (cursorX + sw + WINDOW_ATLAS_GUTTER > WINDOW_ATLAS_MAX_SIZE) {
+          cursorX = WINDOW_ATLAS_GUTTER;
+          cursorY += rowHeight + WINDOW_ATLAS_GUTTER;
+          rowHeight = 0;
+        }
+        if (cursorY + sh + WINDOW_ATLAS_GUTTER > WINDOW_ATLAS_MAX_SIZE) {
+          curSheet = createSheet();
+          cursorX = WINDOW_ATLAS_GUTTER;
+          cursorY = WINDOW_ATLAS_GUTTER;
+          rowHeight = 0;
+        }
+
+        const wCtx = curSheet.ctx;
+        wCtx.save();
+        wCtx.beginPath();
+        wCtx.rect(cursorX, cursorY, sw, sh);
+        wCtx.clip();
+        wCtx.translate(cursorX - job.minX, cursorY - job.minY);
+        wCtx.shadowBlur = 7;
+        wCtx.shadowColor = 'rgba(255, 190, 90, 0.85)';
+
+        for (let q = 0; q < job.quads.length; q++) {
+          const wq = job.quads[q];
+          wCtx.fillStyle = wq.warmTint;
+          wCtx.beginPath();
+          wCtx.moveTo(wq.x0, wq.y0);
+          wCtx.lineTo(wq.x1, wq.y1);
+          wCtx.lineTo(wq.x2, wq.y2);
+          wCtx.lineTo(wq.x3, wq.y3);
+          wCtx.closePath();
+          wCtx.fill();
+        }
+
+        // Crisp bright inner pane core without double blur
+        wCtx.shadowBlur = 0;
+        wCtx.fillStyle = 'rgba(255, 251, 230, 0.52)';
+        for (let q = 0; q < job.quads.length; q++) {
+          const wq = job.quads[q];
+          wCtx.beginPath();
+          wCtx.moveTo(wq.x0, wq.y0);
+          wCtx.lineTo(wq.x1, wq.y1);
+          wCtx.lineTo(wq.x2, wq.y2);
+          wCtx.lineTo(wq.x3, wq.y3);
+          wCtx.closePath();
+          wCtx.fill();
+        }
+        wCtx.restore();
+
+        curSheet.placed.push({
+          zIndex: job.zIndex,
+          sx: cursorX,
+          sy: cursorY,
+          sw,
+          sh,
+          drawX: job.minX,
+          drawY: job.minY,
+        });
+
+        cursorX += sw + WINDOW_ATLAS_GUTTER;
+        if (sh > rowHeight) rowHeight = sh;
+      }
+
+      for (let si = 0; si < sheets.length; si++) {
+        const s = sheets[si];
+        if (s.placed.length === 0) {
+          s.canvas.width = 0;
+          s.canvas.height = 0;
+          continue;
+        }
+        const source = new CanvasSource({
+          resource: s.canvas,
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          resolution: 1,
+          autoGenerateMipmaps: false,
+        });
+        this.ownedScene3DSources.push(source);
+        this.ownedWindowAtlasCanvases.push(s.canvas);
+
+        for (let pi = 0; pi < s.placed.length; pi++) {
+          const p = s.placed[pi];
+          const tex = new Texture({
+            source,
+            frame: new Rectangle(p.sx, p.sy, p.sw, p.sh),
+          });
+          this.ownedScene3DTextures.push(tex);
+
+          const sp = new Sprite(tex);
+          sp.blendMode = 'add';
+          sp.x = p.drawX;
+          sp.y = p.drawY;
+          sp.width = p.sw;
+          sp.height = p.sh;
+          sp.zIndex = p.zIndex;
+          sp.visible = false;
+          this.scene3DLayer.addChild(sp);
+          this.buildingWindowSprites.push(sp);
+        }
+      }
+    }
+
+    this.lastAppliedLampIntensityKey = -1;
+    this.lastAppliedWindowAlphaKey = -1;
     this.currentScene3DKey = key;
   }
 
   /**
-   * Updates dynamic sun/moon shadows for ALL static objects (rebuilt only when quantized shadow
-   * vector changes) and renders the quarter-resolution `multiply` night lightmap + subtle `add`
-   * bloom highlights (skipped at 0 ms cost during full daylight).
+   * Updates dynamic sun/moon shadows, ground-only `multiply` lightmap (strictly beneath 3D buildings),
+   * 3D building ambient tint, per-vehicle street-lamp illumination, and Z-occluded bulbs, cones & windows.
    */
   updateDayNightLighting(
     gameMinutes: number,
@@ -1282,7 +1764,6 @@ export class PixiCityStage {
       if (this.lightmapSprite) {
         this.lightmapSprite.visible = false;
       }
-      this.lightingLayer.visible = false;
       return;
     }
 
@@ -1291,12 +1772,24 @@ export class PixiCityStage {
     // 1. Dynamic cast shadows (rebuilt strictly when quantized shadow vector/alpha changes)
     this.rebuildDynamicShadows(state.shadowDx, state.shadowDy, state.shadowAlpha);
 
-    // 2. Zero-cost fast path during full bright daylight
+    // 2. Apply smooth ambient tint to static 3D solids (buildings, props, parked vehicles)
+    this.applyBuildingAmbientTint(state.buildingAmbientTintHex);
+
+    // 3. Zero-cost fast path during full bright daylight
     if (state.isFullDaylight) {
       if (this.lightmapSprite) {
         this.lightmapSprite.visible = false;
       }
-      this.lightingLayer.visible = false;
+      this.applyStaticLampLightVisibility(0);
+      this.applyBuildingWindowVisibility(0);
+      for (const slot of this.activeCourierPool.values()) {
+        if (slot.sprite.visible) {
+          slot.sprite.tint = 0xffffff;
+        }
+      }
+      for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+        this.vehicleBloomPool[i].visible = false;
+      }
       return;
     }
 
@@ -1304,12 +1797,15 @@ export class PixiCityStage {
       return;
     }
 
+    const nightInt = state.nightLightsIntensity;
+    this.applyStaticLampLightVisibility(nightInt);
+    this.applyBuildingWindowVisibility(state.warmWindowAlpha);
+
     this.ensureLightmapSize(vw, vh);
 
     let glowIdx = 0;
     let coneIdx = 0;
-    let bloomIdx = 0;
-    let lampBeamIdx = 0;
+    let vehicleBloomIdx = 0;
 
     const pushLightmapGlow = (
       x: number,
@@ -1344,12 +1840,13 @@ export class PixiCityStage {
       sp.visible = true;
     };
 
-    const pushBloomGlow = (
+    const pushVehicleBloom = (
       x: number,
       y: number,
       radius: number,
       tint: number,
-      alpha: number
+      alpha: number,
+      zIndex: number
     ) => {
       if (alpha <= 0.01) return;
       if (
@@ -1361,12 +1858,12 @@ export class PixiCityStage {
         return;
       }
       const sp = this.getPooledSprite(
-        this.bloomGlowPool,
-        this.lightingLayer,
+        this.vehicleBloomPool,
+        this.scene3DLayer,
         this.radialGlowTexture!,
         0.5,
         0.5,
-        bloomIdx++
+        vehicleBloomIdx++
       );
       const diameter = radius * 2;
       sp.position.set(x, y);
@@ -1374,40 +1871,7 @@ export class PixiCityStage {
       sp.height = diameter;
       sp.tint = tint;
       sp.alpha = alpha;
-      sp.visible = true;
-    };
-
-    const pushLampBeam = (
-      x: number,
-      y: number,
-      width: number,
-      height: number,
-      tint: number,
-      alpha: number
-    ) => {
-      if (alpha <= 0.005 || !this.lampConeTexture) return;
-      const halfW = width * 0.5;
-      if (
-        x + halfW < viewBounds.minX ||
-        x - halfW > viewBounds.maxX ||
-        y + height < viewBounds.minY ||
-        y > viewBounds.maxY
-      ) {
-        return;
-      }
-      const sp = this.getPooledSprite(
-        this.lampConePool,
-        this.lightingLayer,
-        this.lampConeTexture,
-        0.5,
-        0,
-        lampBeamIdx++
-      );
-      sp.position.set(x, y);
-      sp.width = width;
-      sp.height = height;
-      sp.tint = tint;
-      sp.alpha = alpha;
+      sp.zIndex = zIndex;
       sp.visible = true;
     };
 
@@ -1447,32 +1911,46 @@ export class PixiCityStage {
       sp.visible = true;
     };
 
-    const nightInt = state.nightLightsIntensity;
+    const streetCoords = this.streetLampLightCoords;
+    const lampRadiusSq = 75 * 75;
 
+    // 4. Update per-vehicle tint (brightening smoothly under street lamps) + ground light pools & headlights
     if (nightInt > 0.01) {
       const bloomScale = 0.22 * nightInt;
-      const lampBeamAlpha = 0.08 * nightInt;
 
-      // 2a. Physical static lights only: roadside street lamps, park lamps, gazebo, active QuickBoxes
+      // 4a. Ground-only elliptical light pools for physical static lights
       const sceneLights = this.sceneStaticLights;
       for (let i = 0; i < sceneLights.length; i++) {
         const lt = sceneLights[i];
         pushLightmapGlow(lt.x, lt.y, lt.radiusX, lt.radiusY, lt.tint, lt.alpha * nightInt);
-        pushBloomGlow(
-          lt.bulbX,
-          lt.bulbY,
-          lt.bulbRadius,
-          lt.bulbTint,
-          lt.kind === 'quickbox' ? bloomScale * 0.85 : bloomScale
-        );
-        if (lt.kind === 'streetLamp' && lt.beamWidth && lt.beamHeight) {
-          pushLampBeam(lt.bulbX, lt.bulbY, lt.beamWidth, lt.beamHeight, 0xffdca0, lampBeamAlpha);
-        }
       }
 
-      // 2b. Active courier directional headlight cones + front/rear vehicle lights
+      // 4b. Active couriers: headlight cones on ground, Z-occluded headlight/taillight dots,
+      //     and dynamic vehicle tint brightening when passing within 75px of a street lamp
       for (let i = 0; i < activeCouriers.length; i++) {
         const c = activeCouriers[i];
+        const slot = this.activeCourierPool.get(c.slotIndex);
+        let courierZ = this.maxStaticZIndex + 10;
+
+        if (slot && slot.sprite.visible) {
+          courierZ = slot.sprite.zIndex;
+          let minDistSq = lampRadiusSq;
+          for (let li = 0; li < streetCoords.length; li++) {
+            const dx = c.x - streetCoords[li].x;
+            const dy = c.y - streetCoords[li].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < minDistSq) {
+              minDistSq = dSq;
+            }
+          }
+          if (minDistSq < lampRadiusSq) {
+            const factor = smoothstepUnit(75, 18, Math.sqrt(minDistSq)) * nightInt;
+            slot.sprite.tint = lerpTintHex(state.buildingAmbientTintHex, 0xfff2d6, factor);
+          } else {
+            slot.sprite.tint = state.buildingAmbientTintHex;
+          }
+        }
+
         const cosA = Math.cos(c.angle);
         const sinA = Math.sin(c.angle);
         const isVan = c.vehicleType === 'van';
@@ -1492,13 +1970,19 @@ export class PixiCityStage {
         const coneAlpha = (isVan ? 0.98 : isScooter ? 0.88 : 0.72) * nightInt;
 
         pushHeadlightCone(hx, hy, c.angle, coneLen, coneW, 0xfff4d6, coneAlpha);
-        // Subtle elliptical ambient pool under the vehicle so cartoon bodywork stays crisp at night
         const vehR = isVan ? 30 : 20;
         pushLightmapGlow(c.x, c.y - 4, vehR, vehR * 0.65, 0xffe8ba, 0.48 * nightInt);
 
-        // Front bright headlight dot + red taillight bloom
-        pushBloomGlow(hx, hy, isVan ? 9.5 : 6.5, 0xfff8df, bloomScale * 1.45);
-        pushBloomGlow(rx, ry, isVan ? 7.5 : 5.2, 0xff3b30, bloomScale * 1.25);
+        // Front headlight dot & red taillight bloom inside scene3DLayer (100% occluded behind buildings)
+        pushVehicleBloom(hx, hy, isVan ? 9.0 : 6.2, 0xfff8df, bloomScale * 1.4, courierZ + 0.2);
+        pushVehicleBloom(rx, ry, isVan ? 7.2 : 5.0, 0xff3b30, bloomScale * 1.25, courierZ + 0.2);
+      }
+    } else {
+      for (let i = 0; i < activeCouriers.length; i++) {
+        const slot = this.activeCourierPool.get(activeCouriers[i].slotIndex);
+        if (slot && slot.sprite.visible) {
+          slot.sprite.tint = state.buildingAmbientTintHex;
+        }
       }
     }
 
@@ -1509,11 +1993,8 @@ export class PixiCityStage {
     for (let i = coneIdx; i < this.lightmapConePool.length; i++) {
       this.lightmapConePool[i].visible = false;
     }
-    for (let i = bloomIdx; i < this.bloomGlowPool.length; i++) {
-      this.bloomGlowPool[i].visible = false;
-    }
-    for (let i = lampBeamIdx; i < this.lampConePool.length; i++) {
-      this.lampConePool[i].visible = false;
+    for (let i = vehicleBloomIdx; i < this.vehicleBloomPool.length; i++) {
+      this.vehicleBloomPool[i].visible = false;
     }
 
     // Transform offscreen lightmap scene at 1/4 screen scale synchronized with camera
@@ -1539,7 +2020,6 @@ export class PixiCityStage {
     this.lightmapSprite.width = this.lightmapRtW / LIGHTMAP_SCALE;
     this.lightmapSprite.height = this.lightmapRtH / LIGHTMAP_SCALE;
     this.lightmapSprite.visible = true;
-    this.lightingLayer.visible = bloomIdx > 0 || lampBeamIdx > 0;
   }
 
   /**
@@ -1984,12 +2464,10 @@ export class PixiCityStage {
 
     const worldPosX = vw * 0.5 - camX * effectiveZoom;
     const worldPosY = vh * 0.5 - camY * effectiveZoom;
-    this.worldContainer.scale.set(effectiveZoom, effectiveZoom);
-    this.worldContainer.position.set(worldPosX, worldPosY);
-    if (this.lightingLayer.visible) {
-      this.lightingLayer.scale.set(effectiveZoom, effectiveZoom);
-      this.lightingLayer.position.set(worldPosX, worldPosY);
-    }
+    this.groundStageContainer.scale.set(effectiveZoom, effectiveZoom);
+    this.groundStageContainer.position.set(worldPosX, worldPosY);
+    this.foregroundWorldContainer.scale.set(effectiveZoom, effectiveZoom);
+    this.foregroundWorldContainer.position.set(worldPosX, worldPosY);
     this.app.render();
   }
 
@@ -2301,28 +2779,74 @@ export class PixiCityStage {
     return sp;
   }
 
+  private applyBuildingAmbientTint(tintHex: number): void {
+    if (tintHex === this.currentBuildingTintHex) return;
+    this.currentBuildingTintHex = tintHex;
+
+    for (let i = 0; i < this.staticSprites.length; i++) {
+      this.staticSprites[i].tint = tintHex;
+    }
+    if (this.bikeRackSlot) {
+      this.bikeRackSlot.sprite.tint = tintHex;
+    }
+    for (const slot of this.parkedVanPool.values()) {
+      slot.sprite.tint = tintHex;
+    }
+  }
+
+  private applyStaticLampLightVisibility(nightIntensity: number): void {
+    const key = nightIntensity <= 0.01 ? 0 : Math.round(nightIntensity * 200);
+    if (key === this.lastAppliedLampIntensityKey) return;
+    this.lastAppliedLampIntensityKey = key;
+
+    const visible = key > 0;
+    const bulbBaseAlpha = 0.22 * nightIntensity;
+    for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
+      const entry = this.staticLampBulbSprites[i];
+      entry.sprite.visible = visible;
+      if (visible) {
+        entry.sprite.alpha = bulbBaseAlpha * entry.alphaScale;
+      }
+    }
+
+    const beamAlpha = 0.08 * nightIntensity;
+    for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
+      const beam = this.staticLampBeamSprites[i];
+      beam.visible = visible;
+      if (visible) {
+        beam.alpha = beamAlpha;
+      }
+    }
+  }
+
+  private applyBuildingWindowVisibility(warmWindowAlpha: number): void {
+    const key = warmWindowAlpha <= 0.01 ? 0 : Math.round(warmWindowAlpha * 200);
+    if (key === this.lastAppliedWindowAlphaKey) return;
+    this.lastAppliedWindowAlphaKey = key;
+
+    const visible = key > 0;
+    for (let i = 0; i < this.buildingWindowSprites.length; i++) {
+      const sp = this.buildingWindowSprites[i];
+      sp.visible = visible;
+      if (visible) {
+        sp.alpha = warmWindowAlpha;
+      }
+    }
+  }
+
   private destroyLightingResources(): void {
     this.lightmapScene.destroy({ children: true, texture: false, textureSource: false });
     this.lightmapGlowPool = [];
     this.lightmapConePool = [];
 
-    for (let i = 0; i < this.bloomGlowPool.length; i++) {
-      const sp = this.bloomGlowPool[i];
+    for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+      const sp = this.vehicleBloomPool[i];
       if (sp.parent) {
         sp.parent.removeChild(sp);
       }
       sp.destroy({ texture: false, textureSource: false });
     }
-    this.bloomGlowPool = [];
-
-    for (let i = 0; i < this.lampConePool.length; i++) {
-      const sp = this.lampConePool[i];
-      if (sp.parent) {
-        sp.parent.removeChild(sp);
-      }
-      sp.destroy({ texture: false, textureSource: false });
-    }
-    this.lampConePool = [];
+    this.vehicleBloomPool = [];
 
     if (this.lightmapSprite) {
       if (this.lightmapSprite.parent) {
@@ -2478,6 +3002,7 @@ export class PixiCityStage {
     const sprite = new Sprite(texture);
     sprite.width = worldWidth;
     sprite.height = worldHeight;
+    sprite.tint = this.currentBuildingTintHex;
     sprite.visible = false;
     this.scene3DLayer.addChild(sprite);
 
@@ -2572,9 +3097,12 @@ export class PixiCityStage {
     this.shadowGfx.clear();
     this.shadowCasters = [];
     this.sceneStaticLights = [];
+    this.streetLampLightCoords = [];
     this.lastShadowKey = null;
+    this.lastAppliedLampIntensityKey = -1;
+    this.lastAppliedWindowAlphaKey = -1;
 
-    // 2. Remove & destroy ONLY static sprites (keep pooled dynamic sprites mounted in scene3DLayer)
+    // 2. Remove & destroy ONLY static sprites + in-scene lamp bulbs/beams & glowing window sprites
     for (let i = 0; i < this.staticSprites.length; i++) {
       const sp = this.staticSprites[i];
       if (sp.parent) {
@@ -2586,23 +3114,56 @@ export class PixiCityStage {
     this.staticDepthItems = [];
     this.maxStaticZIndex = 0;
 
-    // 3. Destroy each cached sub-texture & QuickBox texture once (without destroying shared source)
+    for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
+      const sp = this.staticLampBulbSprites[i].sprite;
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.staticLampBulbSprites = [];
+
+    for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
+      const sp = this.staticLampBeamSprites[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.staticLampBeamSprites = [];
+
+    for (let i = 0; i < this.buildingWindowSprites.length; i++) {
+      const sp = this.buildingWindowSprites[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.buildingWindowSprites = [];
+
+    // 3. Destroy each cached sub-texture & QuickBox/window texture once (without destroying shared source)
     for (let i = 0; i < this.ownedScene3DTextures.length; i++) {
       this.ownedScene3DTextures[i].destroy(false);
     }
     this.ownedScene3DTextures = [];
 
-    // 4. Destroy each uploaded GPU TextureSource (atlas sheets & QuickBox sources) once
+    // 4. Destroy each uploaded GPU TextureSource (atlas sheets, window sheets & QuickBox sources) once
     for (let i = 0; i < this.ownedScene3DSources.length; i++) {
       this.ownedScene3DSources[i].destroy();
     }
     this.ownedScene3DSources = [];
 
-    // 5. Release offscreen QuickBox 2D canvas backing stores
+    // 5. Release offscreen QuickBox & window atlas 2D canvas backing stores
     for (let i = 0; i < this.ownedQuickBoxCanvases.length; i++) {
       this.ownedQuickBoxCanvases[i].width = 0;
       this.ownedQuickBoxCanvases[i].height = 0;
     }
     this.ownedQuickBoxCanvases = [];
+
+    for (let i = 0; i < this.ownedWindowAtlasCanvases.length; i++) {
+      this.ownedWindowAtlasCanvases[i].width = 0;
+      this.ownedWindowAtlasCanvases[i].height = 0;
+    }
+    this.ownedWindowAtlasCanvases = [];
   }
 }

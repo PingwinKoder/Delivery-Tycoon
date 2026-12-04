@@ -7539,7 +7539,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const len = Math.hypot(rawArmDirU, rawArmDirV) || 1;
       const armDirU = Math.round((rawArmDirU / len) * 1000) / 1000;
       const armDirV = Math.round((rawArmDirV / len) * 1000) / 1000;
-      const armReach = isAvenue ? 10 : 8.5;
+      const armReach = isAvenue ? 11 : 9.5;
       const basePt = isoToCanvas(u, v);
       const tipGround = isoToCanvas(u + armDirU * armReach, v + armDirV * armReach);
       const ru = round1(u);
@@ -7645,16 +7645,16 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const d = Math.hypot(u - rb.u, v - rb.v);
         if (opts?.allowRoundaboutRim) {
           if (d < rb.outerAsphaltRadius + 2.0) return false;
-        } else if (d < rb.outerSidewalkRadius + 20) {
+        } else if (d < rb.outerSidewalkRadius + 18) {
           return false;
         }
       }
 
-      // 2. Street intersections & crosswalks clearance (~48u)
+      // 2. Street intersections & crosswalks clearance (±44u)
       if (!opts?.skipIntersectionCheck) {
         for (let i = 0; i < streetIntersections.length; i++) {
           const ix = streetIntersections[i];
-          if (Math.abs(u - ix.u) < 48 && Math.abs(v - ix.v) < 48) {
+          if (Math.abs(u - ix.u) < 44 && Math.abs(v - ix.v) < 44) {
             return false;
           }
         }
@@ -7784,31 +7784,38 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       urbanProps.push(makeStreetLampProp(u, v, height, armDirU, armDirV, isAvenue));
     };
 
-    // Pass A: Deterministic alternating sidewalk street lamps along U_STREETS & V_STREETS
+    // Pass A: Schematic global-axis rhythm along U_STREETS & V_STREETS
+    //   - Avenues: alternating every 70u globally (140u per sidewalk side)
+    //   - Local streets: alternating every 140u globally
+    //   - Obstacle avoidance: try 0, -16, +16 along sidewalk before skipping a slot
     const streetList = [...U_STREETS, ...V_STREETS];
-    let alternateIdx = 0;
+    const alongNudges: readonly number[] = [0, -16, 16];
     for (let si = 0; si < streetList.length; si++) {
       const street = streetList[si];
       const isAvenue = street.kind === 'avenue';
-      const step = isAvenue ? 155 : 170;
+      const step = isAvenue ? 70 : 140;
       const height = isAvenue ? 24 : 20;
       const sideOffset = street.asphaltWidth * 0.5 + 3.2;
 
       for (let sp = 0; sp < street.spans.length; sp++) {
         const [sMin, sMax] = street.spans[sp];
-        for (let along = sMin + 54; along <= sMax - 54; along += step) {
-          const primarySign: 1 | -1 = alternateIdx % 2 === 0 ? 1 : -1;
-          alternateIdx += 1;
+        const startSlot = Math.ceil(sMin / step);
+        const endSlot = Math.floor(sMax / step);
 
-          const sidesToTry: readonly (1 | -1)[] = [primarySign, (primarySign * -1) as 1 | -1];
-          for (let ti = 0; ti < sidesToTry.length; ti++) {
-            const sideSign = sidesToTry[ti];
+        for (let slot = startSlot; slot <= endSlot; slot++) {
+          const baseAlong = slot * step;
+          const sideSign: 1 | -1 = (slot & 1) === 0 ? 1 : -1;
+          const armDirU = street.axis === 'u' ? -sideSign : 0;
+          const armDirV = street.axis === 'v' ? -sideSign : 0;
+
+          for (let ni = 0; ni < alongNudges.length; ni++) {
+            const along = baseAlong + alongNudges[ni];
+            if (along < sMin + 12 || along > sMax - 12) continue;
+
             const u = street.axis === 'u' ? street.coord + sideSign * sideOffset : along;
             const v = street.axis === 'u' ? along : street.coord + sideSign * sideOffset;
             if (!canPlaceStreetLamp(u, v, { ignoreStreetId: street.id })) continue;
 
-            const armDirU = street.axis === 'u' ? -sideSign : 0;
-            const armDirV = street.axis === 'v' ? -sideSign : 0;
             pushStreetLamp(u, v, height, armDirU, armDirV, isAvenue);
             break;
           }
