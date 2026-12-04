@@ -33,6 +33,7 @@ import type { SceneSpriteAtlas, StaticGroundBuffer, WorldViewBounds } from './ci
 import {
   type ParkedScooterRenderEntry,
   drawBikeRackWithOptionalBike,
+  drawCourierFloatingBadge,
   drawIsometricBicycle,
   drawIsometricDeliveryVan,
   drawIsometricScooter,
@@ -55,11 +56,16 @@ const PARKED_VAN_WORLD_H = 48;
 const PARKED_VAN_ORIGIN_X = 28;
 const PARKED_VAN_ORIGIN_Y = 32;
 
-// Generous margins keep >= 4px transparent padding around both vehicle & badge even at max invScale = 1.55
-const ACTIVE_COURIER_WORLD_W = 136;
-const ACTIVE_COURIER_WORLD_H = 104;
-const ACTIVE_COURIER_ORIGIN_X = 68;
-const ACTIVE_COURIER_ORIGIN_Y = 74;
+// Compact vehicle-only offscreen canvas (badge renders into its own GPU-scaled sprite)
+const ACTIVE_COURIER_WORLD_W = 76;
+const ACTIVE_COURIER_WORLD_H = 64;
+const ACTIVE_COURIER_ORIGIN_X = 38;
+const ACTIVE_COURIER_ORIGIN_Y = 44;
+
+// Dedicated lightweight GPU sprite for floating `#N • cargo/cap` badge (baked strictly on cargo change)
+const BADGE_WORLD_W = 84;
+const BADGE_WORLD_H = 24;
+const ROUTE_TIER_INV_SCALES: readonly [number, number, number] = [0.78, 1.02, 1.38];
 
 // Quarter-resolution offscreen lightmap scale for 60-144 FPS even on mobile GPUs
 const LIGHTMAP_SCALE = 0.25;
@@ -588,8 +594,13 @@ export class PixiCityStage {
   private pendingGroundBuffer: StaticGroundBuffer | null = null;
   private groundTileBounds: GroundTileCullEntry[] = [];
 
-  private groundOverlayGfx: Graphics;
-  private lastGroundOverlayKey: string | null = null;
+  private loadingZoneGfx: Graphics;
+  private lastLoadingZoneKey: string | null = null;
+  private routesGfx: Graphics;
+  private lastRoutesKey: string | null = null;
+  private lastRouteRefs: Array<readonly Point[]> = [];
+  private lastRouteLengths: number[] = [];
+  private lastRouteWidthTier = -1;
 
   // Street labels GPU cache (rebuilt strictly on language or labelScale change)
   private streetLabelSprites: Sprite[] = [];
@@ -653,6 +664,7 @@ export class PixiCityStage {
   private cachedRackBounds = { minX: 0, minY: 0, worldW: 1, worldH: 1 };
   private parkedVanPool = new Map<number, DynamicSpriteSlot>();
   private activeCourierPool = new Map<number, DynamicSpriteSlot>();
+  private activeCourierBadgePool = new Map<number, DynamicSpriteSlot>();
 
   // Reusable scratch collections to avoid per-frame GC allocations
   private reusableActiveParkedIndices = new Set<number>();
@@ -673,8 +685,9 @@ export class PixiCityStage {
     this.scene3DLayer.sortableChildren = true;
     this.dynamicLayer = new Container({ label: 'dynamicLayer' });
 
-    this.groundOverlayGfx = new Graphics();
-    this.groundOverlayLayer.addChild(this.groundOverlayGfx);
+    this.loadingZoneGfx = new Graphics();
+    this.routesGfx = new Graphics();
+    this.groundOverlayLayer.addChild(this.loadingZoneGfx, this.routesGfx);
 
     this.shadowGfx = new Graphics();
     this.shadowLayer.addChild(this.shadowGfx);
@@ -800,6 +813,34 @@ export class PixiCityStage {
       const p = this.pendingScene3D;
       this.pendingScene3D = null;
       this.syncStaticScene3D(p.buildings, p.atlas, p.quickBoxItems, p.key, p.scale);
+    }
+
+    // Pre-allocate 2 hidden active courier vehicle + badge GPU slots behind the splash screen
+    // so dispatching the first route never allocates offscreen canvases or WebGL textures mid-frame
+    const preallocScale =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024)
+        ? 1.5
+        : 2.0;
+    for (const slotIndex of [1, 2]) {
+      const vehSlot = this.ensureDynamicSlot(
+        null,
+        ACTIVE_COURIER_WORLD_W,
+        ACTIVE_COURIER_WORLD_H,
+        preallocScale
+      );
+      vehSlot.source.update();
+      this.activeCourierPool.set(slotIndex, vehSlot);
+
+      const badgeSlot = this.ensureDynamicSlot(
+        null,
+        BADGE_WORLD_W,
+        BADGE_WORLD_H,
+        preallocScale,
+        { anchorX: 0.5, anchorY: 1, applyAmbientTint: false }
+      );
+      badgeSlot.source.update();
+      this.activeCourierBadgePool.set(slotIndex, badgeSlot);
     }
 
     return true;
@@ -2182,8 +2223,10 @@ export class PixiCityStage {
   }
 
   /**
-   * Renders the Base loading zone and active orange courier routes on `groundOverlayLayer`
-   * (strictly below `streetLabelsLayer`, `shadowLayer`, and `scene3DLayer`).
+   * Renders the Base loading zone and active orange courier routes on separate Graphics objects
+   * inside `groundOverlayLayer` (strictly below `streetLabelsLayer`, `shadowLayer`, and `scene3DLayer`).
+   * Loading zone never rebuilds on route/zoom changes, and routes use 3 coarse width tiers with
+   * fast reference-equality short-circuiting so continuous pinch-zoom never retriangulates routes.
    */
   syncGroundOverlays(
     loadingZone: BaseLoadingZoneSpec | null,
@@ -2192,131 +2235,157 @@ export class PixiCityStage {
   ): void {
     if (!this.isReady()) return;
 
-    const qInv = Math.round(invScale * 200);
-    let key = loadingZone
-      ? `lz:${loadingZone.uMin},${loadingZone.uMax},${loadingZone.vMin},${loadingZone.vMax}`
-      : 'lz:none';
-    if (routes.length > 0) {
-      key += `|s:${qInv}|r:`;
-      for (let i = 0; i < routes.length; i++) {
-        const r = routes[i];
-        const len = r.length;
-        if (len < 2) continue;
-        const first = r[0];
-        const mid = r[len >> 1];
-        const last = r[len - 1];
-        let checksum = 0;
-        for (let p = 0; p < len; p++) {
-          const pt = r[p];
-          checksum = (Math.imul(checksum, 31) + Math.round(pt.x) * 17 + Math.round(pt.y)) | 0;
+    // 1. Base loading zone (rebuilt strictly when loading zone bounds change)
+    const lzKey = loadingZone
+      ? `${loadingZone.uMin},${loadingZone.uMax},${loadingZone.vMin},${loadingZone.vMax}`
+      : 'none';
+    if (lzKey !== this.lastLoadingZoneKey) {
+      this.lastLoadingZoneKey = lzKey;
+      const lzGfx = this.loadingZoneGfx;
+      lzGfx.clear();
+
+      if (loadingZone) {
+        const p0 = isoToCanvas(loadingZone.uMin, loadingZone.vMin);
+        const p1 = isoToCanvas(loadingZone.uMax, loadingZone.vMin);
+        const p2 = isoToCanvas(loadingZone.uMax, loadingZone.vMax);
+        const p3 = isoToCanvas(loadingZone.uMin, loadingZone.vMax);
+
+        lzGfx
+          .moveTo(p0.x, p0.y)
+          .lineTo(p1.x, p1.y)
+          .lineTo(p2.x, p2.y)
+          .lineTo(p3.x, p3.y)
+          .closePath()
+          .fill({ color: 0xf59e0b, alpha: 0.13 });
+
+        const borderPts = [p0, p1, p2, p3];
+        for (let e = 0; e < 4; e++) {
+          const a = borderPts[e];
+          const b = borderPts[(e + 1) & 3];
+          this.traceDashedSegment(lzGfx, a.x, a.y, b.x, b.y, 4, 3);
         }
-        key += `${len}:${Math.round(first.x)},${Math.round(first.y)}>${Math.round(mid.x)},${Math.round(mid.y)}>${Math.round(last.x)},${Math.round(last.y)}#${checksum};`;
-      }
-    }
-
-    if (key === this.lastGroundOverlayKey) {
-      return;
-    }
-    this.lastGroundOverlayKey = key;
-
-    const gfx = this.groundOverlayGfx;
-    gfx.clear();
-
-    if (loadingZone) {
-      const p0 = isoToCanvas(loadingZone.uMin, loadingZone.vMin);
-      const p1 = isoToCanvas(loadingZone.uMax, loadingZone.vMin);
-      const p2 = isoToCanvas(loadingZone.uMax, loadingZone.vMax);
-      const p3 = isoToCanvas(loadingZone.uMin, loadingZone.vMax);
-
-      gfx
-        .moveTo(p0.x, p0.y)
-        .lineTo(p1.x, p1.y)
-        .lineTo(p2.x, p2.y)
-        .lineTo(p3.x, p3.y)
-        .closePath()
-        .fill({ color: 0xf59e0b, alpha: 0.13 });
-
-      const borderPts = [p0, p1, p2, p3];
-      for (let e = 0; e < 4; e++) {
-        const a = borderPts[e];
-        const b = borderPts[(e + 1) & 3];
-        this.traceDashedSegment(gfx, a.x, a.y, b.x, b.y, 4, 3);
-      }
-      gfx.stroke({
-        color: 0xf59e0b,
-        alpha: 0.72,
-        width: 1.25,
-        cap: 'round',
-        join: 'round',
-      });
-
-      const dockIn0 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMin + 2.0);
-      const dockIn1 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMin + 2.0);
-      const dockIn2 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMax - 2.0);
-      const dockIn3 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMax - 2.0);
-      gfx
-        .moveTo(dockIn0.x, dockIn0.y)
-        .lineTo(dockIn1.x, dockIn1.y)
-        .lineTo(dockIn2.x, dockIn2.y)
-        .lineTo(dockIn3.x, dockIn3.y)
-        .closePath()
-        .fill({ color: 0xf97316, alpha: 0.34 });
-
-      const tip = isoToCanvas(loadingZone.stopU + 2.4, loadingZone.stopV);
-      const wingL = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV - 3.0);
-      const wingR = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV + 3.0);
-      gfx
-        .moveTo(wingL.x, wingL.y)
-        .lineTo(tip.x, tip.y)
-        .lineTo(wingR.x, wingR.y)
-        .stroke({
-          color: 0xfbbf24,
-          alpha: 0.78,
-          width: 1.35,
-          cap: 'round',
-          join: 'round',
+        lzGfx.stroke({
+          color: 0xf59e0b,
+          alpha: 0.72,
+          width: 1.25,
+          cap: 'butt',
+          join: 'bevel',
         });
+
+        const dockIn0 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMin + 2.0);
+        const dockIn1 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMin + 2.0);
+        const dockIn2 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMax - 2.0);
+        const dockIn3 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMax - 2.0);
+        lzGfx
+          .moveTo(dockIn0.x, dockIn0.y)
+          .lineTo(dockIn1.x, dockIn1.y)
+          .lineTo(dockIn2.x, dockIn2.y)
+          .lineTo(dockIn3.x, dockIn3.y)
+          .closePath()
+          .fill({ color: 0xf97316, alpha: 0.34 });
+
+        const tip = isoToCanvas(loadingZone.stopU + 2.4, loadingZone.stopV);
+        const wingL = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV - 3.0);
+        const wingR = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV + 3.0);
+        lzGfx
+          .moveTo(wingL.x, wingL.y)
+          .lineTo(tip.x, tip.y)
+          .lineTo(wingR.x, wingR.y)
+          .stroke({
+            color: 0xfbbf24,
+            alpha: 0.78,
+            width: 1.35,
+            cap: 'butt',
+            join: 'bevel',
+          });
+      }
     }
 
+    // 2. Active courier routes (O(routes.length) fast path + 3 coarse width tiers -> 0 rebuilds on smooth zoom)
+    const widthTier: 0 | 1 | 2 = invScale < 0.85 ? 0 : invScale < 1.25 ? 1 : 2;
+    if (
+      widthTier === this.lastRouteWidthTier &&
+      routes.length === this.lastRouteRefs.length &&
+      this.lastRoutesKey !== null
+    ) {
+      let sameRefs = true;
+      for (let i = 0; i < routes.length; i++) {
+        if (routes[i] !== this.lastRouteRefs[i] || routes[i].length !== this.lastRouteLengths[i]) {
+          sameRefs = false;
+          break;
+        }
+      }
+      if (sameRefs) {
+        return;
+      }
+    }
+
+    let routesKey = `t:${widthTier}`;
     let hasValidRoute = false;
     for (let i = 0; i < routes.length; i++) {
-      if (routes[i].length >= 2) {
-        hasValidRoute = true;
-        break;
+      const r = routes[i];
+      const len = r.length;
+      if (len < 2) continue;
+      hasValidRoute = true;
+      const first = r[0];
+      const mid = r[len >> 1];
+      const last = r[len - 1];
+      let checksum = 0;
+      for (let p = 0; p < len; p++) {
+        const pt = r[p];
+        checksum = (Math.imul(checksum, 31) + Math.round(pt.x) * 17 + Math.round(pt.y)) | 0;
       }
+      routesKey += `|${len}:${Math.round(first.x)},${Math.round(first.y)}>${Math.round(mid.x)},${Math.round(mid.y)}>${Math.round(last.x)},${Math.round(last.y)}#${checksum}`;
     }
 
+    this.lastRouteRefs.length = routes.length;
+    this.lastRouteLengths.length = routes.length;
+    for (let i = 0; i < routes.length; i++) {
+      this.lastRouteRefs[i] = routes[i];
+      this.lastRouteLengths[i] = routes[i].length;
+    }
+    this.lastRouteWidthTier = widthTier;
+
+    if (routesKey === this.lastRoutesKey) {
+      return;
+    }
+    this.lastRoutesKey = routesKey;
+
+    const rGfx = this.routesGfx;
+    rGfx.clear();
+
     if (hasValidRoute) {
+      const tierInv = ROUTE_TIER_INV_SCALES[widthTier];
       for (let i = 0; i < routes.length; i++) {
         const route = routes[i];
         if (route.length < 2) continue;
-        gfx.moveTo(route[0].x, route[0].y);
+        rGfx.moveTo(route[0].x, route[0].y);
         for (let p = 1; p < route.length; p++) {
-          gfx.lineTo(route[p].x, route[p].y);
+          rGfx.lineTo(route[p].x, route[p].y);
         }
       }
-      gfx.stroke({
+      rGfx.stroke({
         color: 0x0f172a,
         alpha: 0.58,
-        width: 4.2 * invScale,
-        cap: 'round',
-        join: 'round',
+        width: 4.2 * tierInv,
+        cap: 'butt',
+        join: 'bevel',
       });
 
       for (let i = 0; i < routes.length; i++) {
         const route = routes[i];
         if (route.length < 2) continue;
-        gfx.moveTo(route[0].x, route[0].y);
+        rGfx.moveTo(route[0].x, route[0].y);
         for (let p = 1; p < route.length; p++) {
-          gfx.lineTo(route[p].x, route[p].y);
+          rGfx.lineTo(route[p].x, route[p].y);
         }
       }
-      gfx.stroke({
+      rGfx.stroke({
         color: 0xf97316,
         alpha: 1,
-        width: 2.1 * invScale,
-        cap: 'round',
-        join: 'round',
+        width: 2.1 * tierInv,
+        cap: 'butt',
+        join: 'bevel',
       });
     }
   }
@@ -2466,10 +2535,11 @@ export class PixiCityStage {
       }
     }
 
-    // 3. Active couriers on route (<= 6 slots)
+    // 3. Active couriers on route (<= 6 slots) — vehicle & floating cargo badge split into independent GPU pools
+    //    so pinch-zoom NEVER redraws vehicle canvases or uploads texImage2D!
     const visibleCourierSlots = this.reusableVisibleCourierSlots;
     visibleCourierSlots.clear();
-    const qInv = Math.round(invScale * 100);
+    const badgeScale = Math.max(0.75, Math.min(1.55, invScale));
 
     for (let i = 0; i < activeCouriers.length; i++) {
       const c = activeCouriers[i];
@@ -2486,7 +2556,7 @@ export class PixiCityStage {
         this.activeCourierPool.set(c.slotIndex, slot);
       }
 
-      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 28)}|${Math.floor(c.wheelPhase * 5) & 7}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.cargoCount}/${c.cargoCapacity}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${qInv}|${spriteScale}`;
+      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 28)}|${Math.floor(c.wheelPhase * 5) & 7}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${spriteScale}`;
       if (slot.lastStateKey !== courierStateKey) {
         const cCtx = slot.ctx;
         cCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2510,9 +2580,8 @@ export class PixiCityStage {
             condition: c.condition ?? 'used',
             tier: c.tier ?? 'standard',
             courierSlotIndex: c.slotIndex,
-            cargoCount: c.cargoCount,
+            cargoCount: undefined,
             cargoCapacity: c.cargoCapacity,
-            invScale,
           });
         } else if (c.vehicleType === 'scooter') {
           drawIsometricScooter(cCtx, {
@@ -2524,9 +2593,8 @@ export class PixiCityStage {
             modelId: c.scooterModelId ?? 'scooter_city',
             isDelivering: c.isDelivering,
             courierSlotIndex: c.slotIndex,
-            cargoCount: c.cargoCount,
+            cargoCount: undefined,
             cargoCapacity: c.cargoCapacity,
-            invScale,
           });
         } else {
           drawIsometricBicycle(cCtx, {
@@ -2537,9 +2605,8 @@ export class PixiCityStage {
             wheelPhase: c.wheelPhase,
             isDelivering: c.isDelivering,
             courierSlotIndex: c.slotIndex,
-            cargoCount: c.cargoCount,
+            cargoCount: undefined,
             cargoCapacity: c.cargoCapacity,
-            invScale,
           });
         }
         cCtx.restore();
@@ -2561,11 +2628,60 @@ export class PixiCityStage {
         slot.sprite.zIndex = nextZ;
       }
       slot.sprite.visible = true;
+
+      // Dedicated GPU-scaled floating badge (`#N • cargo/cap`) baked strictly when cargo count changes
+      const existingBadge = this.activeCourierBadgePool.get(c.slotIndex) ?? null;
+      const badgeSlot = this.ensureDynamicSlot(
+        existingBadge,
+        BADGE_WORLD_W,
+        BADGE_WORLD_H,
+        spriteScale,
+        { anchorX: 0.5, anchorY: 1, applyAmbientTint: false }
+      );
+      if (badgeSlot !== existingBadge) {
+        this.activeCourierBadgePool.set(c.slotIndex, badgeSlot);
+      }
+
+      const badgeStateKey = `${c.slotIndex}|${c.cargoCount}/${c.cargoCapacity}|${spriteScale}`;
+      if (badgeSlot.lastStateKey !== badgeStateKey) {
+        const bCtx = badgeSlot.ctx;
+        bCtx.setTransform(1, 0, 0, 1, 0, 0);
+        bCtx.clearRect(0, 0, badgeSlot.canvas.width, badgeSlot.canvas.height);
+        bCtx.save();
+        bCtx.setTransform(spriteScale, 0, 0, spriteScale, 0, 0);
+        drawCourierFloatingBadge(
+          bCtx,
+          { x: BADGE_WORLD_W * 0.5, y: BADGE_WORLD_H - 3 },
+          c.cargoCount,
+          c.cargoCapacity,
+          1,
+          c.slotIndex
+        );
+        bCtx.restore();
+        badgeSlot.source.update();
+        badgeSlot.lastStateKey = badgeStateKey;
+      }
+
+      const badgeOffsetY = c.vehicleType === 'van' ? 26 : c.withRider ? 24 : 16;
+      badgeSlot.sprite.x = c.x;
+      badgeSlot.sprite.y = c.y - badgeOffsetY;
+      badgeSlot.sprite.width = BADGE_WORLD_W * badgeScale;
+      badgeSlot.sprite.height = BADGE_WORLD_H * badgeScale;
+      const badgeZ = nextZ + 0.05;
+      if (Math.abs(badgeSlot.sprite.zIndex - badgeZ) > 1e-4) {
+        badgeSlot.sprite.zIndex = badgeZ;
+      }
+      badgeSlot.sprite.visible = true;
     }
 
     for (const [slotIndex, slot] of this.activeCourierPool.entries()) {
       if (!visibleCourierSlots.has(slotIndex)) {
         slot.sprite.visible = false;
+      }
+    }
+    for (const [slotIndex, badgeSlot] of this.activeCourierBadgePool.entries()) {
+      if (!visibleCourierSlots.has(slotIndex)) {
+        badgeSlot.sprite.visible = false;
       }
     }
   }
@@ -2574,9 +2690,16 @@ export class PixiCityStage {
    * Hides GPU ground overlays, street labels, lighting, and dynamic 3D entity sprites (2D footprint mode).
    */
   clearDynamicAndOverlays(): void {
-    if (this.lastGroundOverlayKey !== null) {
-      this.groundOverlayGfx.clear();
-      this.lastGroundOverlayKey = null;
+    if (this.lastLoadingZoneKey !== null) {
+      this.loadingZoneGfx.clear();
+      this.lastLoadingZoneKey = null;
+    }
+    if (this.lastRoutesKey !== null) {
+      this.routesGfx.clear();
+      this.lastRoutesKey = null;
+      this.lastRouteRefs = [];
+      this.lastRouteLengths = [];
+      this.lastRouteWidthTier = -1;
     }
     this.streetLabelsLayer.visible = false;
     this.setLightingEnabled(false);
@@ -2588,6 +2711,9 @@ export class PixiCityStage {
     }
     for (const slot of this.activeCourierPool.values()) {
       slot.sprite.visible = false;
+    }
+    for (const badgeSlot of this.activeCourierBadgePool.values()) {
+      badgeSlot.sprite.visible = false;
     }
   }
 
@@ -2747,7 +2873,11 @@ export class PixiCityStage {
     this.currentGroundKey = null;
     this.pendingScene3D = null;
     this.currentScene3DKey = null;
-    this.lastGroundOverlayKey = null;
+    this.lastLoadingZoneKey = null;
+    this.lastRoutesKey = null;
+    this.lastRouteRefs = [];
+    this.lastRouteLengths = [];
+    this.lastRouteWidthTier = -1;
     this.lastShadowKey = null;
 
     this.clearGroundLayer();
@@ -3270,7 +3400,8 @@ export class PixiCityStage {
     existing: DynamicSpriteSlot | null,
     worldWidth: number,
     worldHeight: number,
-    scale: number
+    scale: number,
+    opts?: { anchorX?: number; anchorY?: number; applyAmbientTint?: boolean }
   ): DynamicSpriteSlot {
     if (
       existing &&
@@ -3298,9 +3429,12 @@ export class PixiCityStage {
     });
     const texture = new Texture({ source });
     const sprite = new Sprite(texture);
+    if (opts?.anchorX !== undefined || opts?.anchorY !== undefined) {
+      sprite.anchor.set(opts.anchorX ?? 0, opts.anchorY ?? 0);
+    }
     sprite.width = worldWidth;
     sprite.height = worldHeight;
-    sprite.tint = this.currentBuildingTintHex;
+    sprite.tint = opts?.applyAmbientTint === false ? 0xffffff : this.currentBuildingTintHex;
     sprite.visible = false;
     this.scene3DLayer.addChild(sprite);
 
@@ -3342,6 +3476,10 @@ export class PixiCityStage {
       this.destroyDynamicSlot(slot);
     }
     this.activeCourierPool.clear();
+    for (const badgeSlot of this.activeCourierBadgePool.values()) {
+      this.destroyDynamicSlot(badgeSlot);
+    }
+    this.activeCourierBadgePool.clear();
   }
 
   private clearStreetLabelsLayer(): void {

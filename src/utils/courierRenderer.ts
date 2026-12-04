@@ -90,7 +90,7 @@ interface Vec2 {
   y: number;
 }
 
-function drawCourierFloatingBadge(
+export function drawCourierFloatingBadge(
   ctx: CanvasRenderingContext2D,
   anchor: Vec2,
   cargoCount: number,
