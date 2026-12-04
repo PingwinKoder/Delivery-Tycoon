@@ -36,6 +36,12 @@ import {
 } from '../utils/cityRenderer';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
 import {
+  PixiCityStage,
+  type PixiActiveCourierInput,
+  type PixiParkedVanInput,
+  type PixiQuickBoxItem,
+} from '../utils/pixiRenderer';
+import {
   GAS_STATION_PRICE_PYLONS,
   type ParkedScooterRenderEntry,
   drawBaseLoadingZone,
@@ -107,6 +113,7 @@ import type {
   ActiveVehicleSelection,
   CompanyCourier,
   OrderEconomyState,
+  OwnedVan,
   WarehouseLoadedBatch,
 } from '../types/orders';
 import { type GameSpeed, getGameClockDisplay } from '../utils/gameClock';
@@ -181,6 +188,7 @@ interface MapCanvasProps {
   quickBoxPlacementMode?: boolean;
   onSelectQuickBoxSlot?: (slotId: string) => void;
   onFpsChange?: (fps: number) => void;
+  onRendererModeChange?: (mode: 'webgl' | 'canvas2d') => void;
   onAtlasReady?: () => void;
   onMapReady?: () => void;
   onIntroFlyInComplete?: () => void;
@@ -352,6 +360,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   quickBoxPlacementMode = false,
   onSelectQuickBoxSlot,
   onFpsChange,
+  onRendererModeChange,
   onAtlasReady,
   onMapReady,
   onIntroFlyInComplete,
@@ -368,7 +377,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   controllerRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pixiHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pixiStageRef = useRef<PixiCityStage | null>(null);
   const texturesRef = useRef<ProceduralTextures | null>(null);
   const groundBufferRef = useRef<StaticGroundBuffer | null>(null);
   const viewportGroundCacheRef = useRef<ViewportGroundCache | null>(null);
@@ -438,6 +449,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
+    onRendererModeChange,
     onAtlasReady,
   onMapReady,
     onIntroFlyInComplete,
@@ -474,6 +486,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     quickBoxPlacementMode,
     onSelectQuickBoxSlot,
     onFpsChange,
+    onRendererModeChange,
     onAtlasReady,
   onMapReady,
     onIntroFlyInComplete,
@@ -895,13 +908,26 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       texturesRef.current = createProceduralTextures(ctx);
     }
 
+    const pixiStage = new PixiCityStage();
+    pixiStageRef.current = pixiStage;
+
+    let cachedDynamicSpriteScale = 2.0;
+    let cachedGpuParkedDepot: BaseDepotSpec | null = null;
+    let cachedGpuParkedVansCount = -1;
+    let cachedGpuParkedOwnedVans: readonly OwnedVan[] | undefined = undefined;
+    let cachedGpuParkedOutKey = '';
+    let cachedGpuParkedVans: PixiParkedVanInput[] = [];
+
+    let cachedIsMobileOrTouch = false;
+
     const updateCanvasSize = () => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
-      const isMobileOrTouch =
+      cachedIsMobileOrTouch =
         window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      const maxDpr = isMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
+      cachedDynamicSpriteScale = cachedIsMobileOrTouch ? 1.5 : 2.0;
+      const maxDpr = cachedIsMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
       const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), maxDpr);
 
       canvas.width = Math.round(width * dpr);
@@ -909,6 +935,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       viewportRef.current = { width, height };
+      pixiStage.resize(width, height, dpr);
 
       if (!initializedCameraRef.current) {
         const curBaseNode = propsRef.current.baseNode;
@@ -935,6 +962,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           MAP_SIZE
         );
       }
+
+      return { width, height, dpr };
     };
 
     let cachedQuickBoxesRef: OrderEconomyState['quickBoxes'] | undefined = undefined;
@@ -942,6 +971,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedOwnedQuickBoxSlotIds = new Set<string>();
     let cachedActiveQuickBoxSlots: ParcelLockerSlot[] = [];
     let cachedQuickBoxDepthEntities: DepthSortedEntity[] = [];
+    let cachedQuickBoxItems: PixiQuickBoxItem[] = [];
 
     const syncQuickBoxStaticCache = () => {
       const ownedQuickBoxes = propsRef.current.economyStateRef?.current?.quickBoxes;
@@ -954,6 +984,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       cachedOwnedQuickBoxSlotIds = new Set<string>();
       cachedActiveQuickBoxSlots = [];
       cachedQuickBoxDepthEntities = [];
+      cachedQuickBoxItems = [];
       if (ownedQuickBoxes && ownedQuickBoxes.length > 0) {
         for (const qb of ownedQuickBoxes) {
           cachedOwnedQuickBoxSlotIds.add(qb.slotId);
@@ -963,6 +994,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             cachedActiveQuickBoxSlots.push(slot);
           }
           const isActiveQb = qb.status === 'active';
+          cachedQuickBoxItems.push({
+            id: `quickbox_${slot.id}`,
+            slot,
+            status: qb.status,
+          });
           cachedQuickBoxDepthEntities.push({
             id: `quickbox_${slot.id}`,
             uMin: slot.lockerRect.uMin,
@@ -989,11 +1025,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         footprintOnly: isFootprintOnly,
       } = propsRef.current;
 
-      const isMobileOrTouch =
-        window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      const groundScale = isMobileOrTouch ? 1.25 : STATIC_GROUND_BUFFER_SCALE;
-      const atlasScale = isMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
-      const scene3DScale = isMobileOrTouch ? 1.25 : 2.0;
+      const groundScale = cachedIsMobileOrTouch ? 1.25 : STATIC_GROUND_BUFFER_SCALE;
+      const atlasScale = cachedIsMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
+      const scene3DScale = cachedIsMobileOrTouch ? 1.25 : 2.0;
 
       syncQuickBoxStaticCache();
       const quickBoxKey = cachedQuickBoxKey;
@@ -1016,6 +1050,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           groundKey,
           groundBufferRef.current
         );
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
+      } else if (groundBufferRef.current) {
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
       }
 
       const atlasKey = `w${curBaseDepot.warehouseTier}:f${isFootprintOnly ? 1 : 0}`;
@@ -1044,7 +1081,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       }
 
       const scene3DKey = `${atlasKey}:qb${quickBoxKey}`;
-      if (isFootprintOnly) {
+      if (pixiStage.isReady()) {
+        // PixiJS WebGL renders static 3D shadows, buildings, fences, props & QuickBoxes on GPU:
+        // skip baking StaticScene3DBuffer tiles (and free any fallback tiles) to save RAM & startup time.
+        if (staticScene3DBufferRef.current) {
+          disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
+          staticScene3DBufferRef.current = null;
+        }
+        pixiStage.syncStaticScene3D(
+          curBuildings,
+          isFootprintOnly ? null : sceneSpriteAtlasRef.current,
+          isFootprintOnly ? [] : cachedQuickBoxItems,
+          scene3DKey,
+          atlasScale
+        );
+      } else if (pixiStage.isInitializing()) {
+        // Queue 3D scene payload so PixiCityStage uploads it immediately once WebGL init resolves
+        pixiStage.syncStaticScene3D(
+          curBuildings,
+          isFootprintOnly ? null : sceneSpriteAtlasRef.current,
+          isFootprintOnly ? [] : cachedQuickBoxItems,
+          scene3DKey,
+          atlasScale
+        );
+      } else if (isFootprintOnly) {
         if (staticScene3DBufferRef.current) {
           disposeStaticScene3DBuffer(staticScene3DBufferRef.current);
           staticScene3DBufferRef.current = null;
@@ -2286,10 +2346,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (activeArrowKeys.has('ArrowDown')) reusableArrowInput.y += 1;
       }
 
-      // Ensure static caches before starting the intro clock so any warehouse/parking rebuild
-      // during load never eats into the 2.5s fly-in duration
-      ensureStaticCaches();
-
       // Compute rendered camera transform & synchronized fog veil purely via refs (zero React setState during animation):
       // 1) Armed or running 2.5s easeOutCubic fly-in from panoramic overview to Base (fog 1 -> 0)
       // 2) Armed or running 1.8s easeInOutCubic fly-out back to panoramic overview (fog 0 -> 1)
@@ -2467,9 +2523,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
 
-      // 1. Update Viewport Ground Cache ONLY on camera/viewport/static-ground change,
-      //    then blit the entire static ground in a single drawImage call (1:1 physical pixels, no double-scaling)
-      if (groundBufferRef.current) {
+      // 1. Sync static ground on GPU via PixiJS when ready (clear transparent 2D overlay only;
+      //    actual `pixiStage.renderFrame` runs below right after syncing routes & dynamic entities),
+      //    or fall back seamlessly to Viewport Ground Cache on 2D canvas during async init / non-WebGL devices
+      const pixiActive = Boolean(groundBufferRef.current && pixiStage.isReady());
+      if (pixiActive && groundBufferRef.current) {
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
+        ctx.clearRect(0, 0, vw, vh);
+        if (viewportGroundCacheRef.current) {
+          disposeViewportGroundCache(viewportGroundCacheRef.current);
+          viewportGroundCacheRef.current = null;
+        }
+      } else if (groundBufferRef.current) {
         if (!viewportGroundCacheRef.current) {
           viewportGroundCacheRef.current = createViewportGroundCache();
         }
@@ -2675,6 +2740,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       };
 
       if (isFootprintOnly) {
+        if (pixiActive) {
+          pixiStage.setLightingEnabled(false);
+          pixiStage.clearDynamicAndOverlays();
+          pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
+        }
         // 2D Footprints Mode: footprints, QuickBox courier bays & optional road grid are baked into static ground buffer
         drawBaseLoadingZone(ctx, curBaseDepot.loadingZone);
         drawDynamicRouteAndPin();
@@ -2710,9 +2780,173 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (streetNamesVisible) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
         }
+      } else if (pixiActive) {
+        // Normal 3D Mode on PixiJS WebGL:
+        // Base loading zone, orange routes, shadows, static 3D buildings/props/QuickBoxes,
+        // bike shelter, parked vans, and active couriers are ALL rendered in 1 synchronized GPU frame.
+        const isOverview = Boolean(propsRef.current.overviewMode);
+        const activeRoutes: Array<readonly Point[]> = [];
+        const activeCouriersForGpu: PixiActiveCourierInput[] = [];
+
+        if (anyCourierInRoute) {
+          for (const slotIndex of COURIER_SLOT_INDICES) {
+            const entry = fleet[slotIndex];
+            if (!entry || !entry.inRoute || entry.courier.phase === 'idle') continue;
+            if (!isOverview && entry.activeRoute.length >= 2) {
+              activeRoutes.push(entry.activeRoute);
+            }
+            const c = entry.courier;
+            const cargoCount = getCourierCargoCount(c.cargo);
+            const isoPos = canvasToIso(c.x, c.y);
+            let uMin: number;
+            let uMax: number;
+            let vMin: number;
+            let vMax: number;
+            if (c.vehicleType === 'van') {
+              const fx = Math.cos(c.angle);
+              const fy = Math.sin(c.angle);
+              const du = fx * 0.5 + fy;
+              const dv = fx * 0.5 - fy;
+              const dLen = Math.hypot(du, dv) || 1;
+              const au = Math.abs(du / dLen);
+              const av = Math.abs(dv / dLen);
+              const halfU = 9.4 * au + 4.6 * av;
+              const halfV = 9.4 * av + 4.6 * au;
+              uMin = isoPos.u - halfU;
+              uMax = isoPos.u + halfU;
+              vMin = isoPos.v - halfV;
+              vMax = isoPos.v + halfV;
+            } else {
+              const halfFoot = 3.2;
+              uMin = isoPos.u - halfFoot;
+              uMax = isoPos.u + halfFoot;
+              vMin = isoPos.v - halfFoot;
+              vMax = isoPos.v + halfFoot;
+            }
+
+            const ownedVan =
+              c.vehicleType === 'van' && currentEco
+                ? getOwnedVanByIndex(currentEco, c.vehicleIndex)
+                : undefined;
+            const ownedScooter =
+              c.vehicleType === 'scooter' && currentEco
+                ? getOwnedScooterByIndex(currentEco, c.vehicleIndex)
+                : undefined;
+
+            activeCouriersForGpu.push({
+              slotIndex,
+              vehicleType: c.vehicleType,
+              vehicleIndex: c.vehicleIndex,
+              x: c.x,
+              y: c.y,
+              uMin,
+              uMax,
+              vMin,
+              vMax,
+              angle: c.angle,
+              wheelPhase: c.wheelPhase,
+              withRider: c.riderMounted,
+              isDelivering: c.phase === 'delivering',
+              cargoCount,
+              cargoCapacity: c.cargoCapacity,
+              condition: ownedVan?.condition,
+              tier: ownedVan?.tier,
+              scooterModelId: c.scooterModelId ?? ownedScooter?.modelId,
+            });
+          }
+        }
+
+        let outVanKey = '';
+        if (activeOutVanIndices && activeOutVanIndices.size > 0) {
+          outVanKey = Array.from(activeOutVanIndices).sort((a, b) => a - b).join(',');
+        }
+        if (
+          cachedGpuParkedDepot !== curBaseDepot ||
+          cachedGpuParkedVansCount !== curVansCount ||
+          cachedGpuParkedOwnedVans !== ownedVansList ||
+          cachedGpuParkedOutKey !== outVanKey
+        ) {
+          cachedGpuParkedDepot = curBaseDepot;
+          cachedGpuParkedVansCount = curVansCount;
+          cachedGpuParkedOwnedVans = ownedVansList;
+          cachedGpuParkedOutKey = outVanKey;
+          const parkedVanSlotsForGpu = getBaseParkedVanSlots(
+            curBaseDepot.parking,
+            curVansCount,
+            null
+          );
+          const nextParkedVans: PixiParkedVanInput[] = [];
+          for (let i = 0; i < parkedVanSlotsForGpu.length; i++) {
+            const slot = parkedVanSlotsForGpu[i];
+            if (activeOutVanIndices && activeOutVanIndices.has(slot.vanIndex)) continue;
+            const ownedVan = currentEco ? getOwnedVanByIndex(currentEco, slot.vanIndex) : undefined;
+            nextParkedVans.push({
+              vanIndex: slot.vanIndex,
+              u: slot.spot.u,
+              v: slot.spot.v,
+              x: slot.spot.x,
+              y: slot.spot.y,
+              angle: slot.parkedAngle,
+              condition: ownedVan?.condition ?? 'used',
+              tier: ownedVan?.tier ?? 'standard',
+            });
+          }
+          cachedGpuParkedVans = nextParkedVans;
+        }
+
+        pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
+        pixiStage.syncStreetLabels(
+          streetNamesVisible && !isOverview,
+          propsRef.current.language ?? 'pl',
+          invScale,
+          cachedDynamicSpriteScale
+        );
+        pixiStage.syncDynamicEntities({
+          rack,
+          parkedBikeIndices,
+          parkedScooters,
+          parkedVans: cachedGpuParkedVans,
+          activeCouriers: activeCouriersForGpu,
+          invScale,
+          spriteScale: cachedDynamicSpriteScale,
+        });
+        pixiStage.setLightingEnabled(true);
+        const lightingMinutes = isOverview
+          ? 10 * 60 + 30
+          : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
+        pixiStage.updateDayNightLighting(
+          lightingMinutes,
+          activeCouriersForGpu,
+          curBaseDepot,
+          viewBounds,
+          vw,
+          vh,
+          renderCamX,
+          renderCamY,
+          effectiveZoom
+        );
+        pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
+
+        // Lightweight 2D overlay canvas: delivery destination pins & Base marker only
+        // (street labels, routes, buildings, shadows & vehicles all render on PixiJS WebGL)
+        if (anyCourierInRoute && !isOverview) {
+          for (const slotIndex of COURIER_SLOT_INDICES) {
+            const entry = fleet[slotIndex];
+            if (
+              entry &&
+              entry.inRoute &&
+              entry.targetMarker &&
+              (entry.courier.phase === 'outbound' || entry.courier.phase === 'delivering')
+            ) {
+              drawCourierDestinationPin(ctx, entry.targetMarker, invScale);
+            }
+          }
+        }
+        if (curBaseNode) {
+          drawBaseMarker(curBaseNode);
+        }
       } else {
-        // Normal 3D Mode: Base loading zone & active routes on ground (QuickBox bays & lockers are baked into static tile buffers),
-        // then Z-sorted 3D scene interleaved ONLY with dynamic entities (BAZA bike rack, parked fleet vans, active couriers)
+        // Fallback Canvas 2D 3D Mode (while PixiJS initializes or on non-WebGL devices)
         let depthEntities: DepthSortedEntity[];
         if (!anyCourierInRoute) {
           depthEntities = cachedIdleDepthEntities;
@@ -2870,7 +3104,26 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let hasNotifiedMapReady = false;
     let mapReadyRafId: number | null = null;
 
-    updateCanvasSize();
+    const initialMetrics = updateCanvasSize();
+    propsRef.current.onRendererModeChange?.('canvas2d');
+    const pixiHost = pixiHostRef.current;
+    if (pixiHost) {
+      void pixiStage
+        .init(
+          pixiHost,
+          initialMetrics.width,
+          initialMetrics.height,
+          initialMetrics.dpr
+        )
+        .then((ok) => {
+          if (pixiStageRef.current === pixiStage) {
+            if (ok) {
+              propsRef.current.onRendererModeChange?.('webgl');
+            }
+            ensureStaticCaches();
+          }
+        });
+    }
     ensureStaticCaches();
     const resizeObserver = new ResizeObserver(updateCanvasSize);
     resizeObserver.observe(container);
@@ -2900,6 +3153,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
       pressedArrowKeysRef.current.clear();
+      pixiStage.destroy();
+      if (pixiStageRef.current === pixiStage) {
+        pixiStageRef.current = null;
+      }
       disposeViewportGroundCache(viewportGroundCacheRef.current);
       viewportGroundCacheRef.current = null;
       disposeStaticGroundBuffer(groundBufferRef.current);
@@ -2914,13 +3171,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-full h-full overflow-hidden bg-[#161b22]"
+      className="fixed inset-0 isolate w-full h-full overflow-hidden bg-[#161b22]"
     >
+      <div
+        ref={pixiHostRef}
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      />
       <canvas
         ref={canvasRef}
         data-testid="map-canvas"
         aria-label="Interaktywna mapa miasta Delivery Tycoon"
-        className="block w-full h-full touch-none cursor-default"
+        className="relative z-10 block w-full h-full touch-none cursor-default"
       />
     </div>
   );

@@ -504,6 +504,7 @@ export function App() {
   const gameSpeedRef = useRef<GameSpeed>(gameSpeed);
   gameSpeedRef.current = gameSpeed;
   const [fps, setFps] = useState<number | null>(null);
+  const [rendererMode, setRendererMode] = useState<'webgl' | 'canvas2d'>('canvas2d');
 
   const canvasControllerRef = useRef<MapCanvasController | null>(null);
   const economyStateRef = useRef<OrderEconomyState>(economyState);
@@ -1785,6 +1786,7 @@ export function App() {
         quickBoxPlacementMode={quickBoxPlacementMode}
         onSelectQuickBoxSlot={handleSelectQuickBoxSlot}
         onFpsChange={setFps}
+        onRendererModeChange={setRendererMode}
         onAtlasReady={handleAtlasReady}
         onMapReady={handleMapReady}
         onIntroFlyInComplete={handleIntroFlyInComplete}
@@ -1817,6 +1819,7 @@ export function App() {
         randomEventOpen={randomEventOpen}
         activeTemporaryEffects={activeTemporaryEffects}
         fps={fps}
+        rendererMode={rendererMode}
         showFpsCounter={settings.showFpsCounter}
         onChangeGameSpeed={handleChangeGameSpeed}
         onOpenSkipTime={handleOpenSkipTime}

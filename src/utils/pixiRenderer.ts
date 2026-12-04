@@ -1,0 +1,3235 @@
+import {
+  Application,
+  CanvasSource,
+  Container,
+  Graphics,
+  Rectangle,
+  RenderTexture,
+  Sprite,
+  Texture,
+  type TextureSource,
+} from 'pixi.js';
+import { translateStreetName } from '../i18n/translations';
+import type { Building } from '../types/building';
+import type { ScooterModelId, VanCondition, VanTier } from '../types/orders';
+import type { Point } from '../types/roadGraph';
+import type { DepthSortedEntity, ParcelLockerSlot } from './buildings';
+import {
+  type BaseBikeRackSpec,
+  type BaseDepotSpec,
+  type BaseLoadingZoneSpec,
+  ISO_ORIGIN_X,
+  ISO_ORIGIN_Y,
+  isoToCanvas,
+} from './cityMap';
+import {
+  type StaticScene3DItem,
+  getSortedStaticSceneItems,
+  isIsoBoxBehind,
+  mergeEntitiesIntoBackToFrontOrder,
+} from './cityRenderer/buildings';
+import { STREET_LABEL_PLACEMENTS } from './cityRenderer/terrainAndRoads';
+import type { SceneSpriteAtlas, StaticGroundBuffer, WorldViewBounds } from './cityRenderer/types';
+import {
+  type ParkedScooterRenderEntry,
+  drawBikeRackWithOptionalBike,
+  drawIsometricBicycle,
+  drawIsometricDeliveryVan,
+  drawIsometricScooter,
+  drawQuickBoxActiveLocker,
+  drawQuickBoxConstructionSite,
+} from './courierRenderer';
+import { computeDayNightLighting } from './dayNightCycle';
+import type { SupportedLanguage } from './settingsSystem';
+
+const DEFAULT_BACKGROUND_COLOR = 0x161b22;
+
+// Occluder search window matched to full active courier sprite footprint (vehicle + floating cargo badge)
+const ENTITY_OCCLUDER_MARGIN_X = 68;
+const ENTITY_OCCLUDER_MARGIN_TOP = 74;
+const ENTITY_OCCLUDER_MARGIN_BOTTOM = 30;
+
+// Reusable offscreen sprite dimensions in world units for dynamic GPU pool
+const PARKED_VAN_WORLD_W = 56;
+const PARKED_VAN_WORLD_H = 48;
+const PARKED_VAN_ORIGIN_X = 28;
+const PARKED_VAN_ORIGIN_Y = 32;
+
+// Generous margins keep >= 4px transparent padding around both vehicle & badge even at max invScale = 1.55
+const ACTIVE_COURIER_WORLD_W = 136;
+const ACTIVE_COURIER_WORLD_H = 104;
+const ACTIVE_COURIER_ORIGIN_X = 68;
+const ACTIVE_COURIER_ORIGIN_Y = 74;
+
+// Quarter-resolution offscreen lightmap scale for 60-144 FPS even on mobile GPUs
+const LIGHTMAP_SCALE = 0.25;
+const MAX_DYNAMIC_SHADOW_LEN = 38;
+
+export interface PixiQuickBoxItem {
+  id: string;
+  slot: ParcelLockerSlot;
+  status: 'building' | 'active';
+}
+
+export interface PixiParkedVanInput {
+  vanIndex: number;
+  u: number;
+  v: number;
+  x: number;
+  y: number;
+  angle: number;
+  condition: VanCondition;
+  tier: VanTier;
+}
+
+export interface PixiActiveCourierInput {
+  slotIndex: number;
+  vehicleType: 'bike' | 'scooter' | 'van';
+  vehicleIndex: number;
+  x: number;
+  y: number;
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  angle: number;
+  wheelPhase: number;
+  withRider: boolean;
+  isDelivering: boolean;
+  cargoCount: number;
+  cargoCapacity: number;
+  condition?: VanCondition;
+  tier?: VanTier;
+  scooterModelId?: ScooterModelId;
+}
+
+export interface PixiDynamicEntitiesInput {
+  rack: BaseBikeRackSpec;
+  parkedBikeIndices: readonly number[];
+  parkedScooters: readonly ParkedScooterRenderEntry[];
+  parkedVans: readonly PixiParkedVanInput[];
+  activeCouriers: readonly PixiActiveCourierInput[];
+  invScale: number;
+  spriteScale: number;
+}
+
+interface PendingScene3DSync {
+  buildings: Building[];
+  atlas: SceneSpriteAtlas | null;
+  quickBoxItems: PixiQuickBoxItem[];
+  key: string;
+  scale: number;
+}
+
+interface BakedQuickBoxSprite {
+  texture: Texture;
+  drawX: number;
+  drawY: number;
+  worldWidth: number;
+  worldHeight: number;
+}
+
+interface StaticDepthMeta {
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  zIndex: number;
+}
+
+interface DynamicSpriteSlot {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  source: CanvasSource;
+  texture: Texture;
+  sprite: Sprite;
+  worldWidth: number;
+  worldHeight: number;
+  scale: number;
+  lastStateKey: string | null;
+  lastScene3DKey: string | null;
+}
+
+type ShadowCaster =
+  | {
+      kind: 'quad';
+      bx0: number;
+      by0: number; // bBack
+      bx1: number;
+      by1: number; // bRight
+      bx2: number;
+      by2: number; // bFront
+      bx3: number;
+      by3: number; // bLeft
+      height: number;
+    }
+  | {
+      kind: 'segment';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      height: number;
+    }
+  | {
+      kind: 'ellipse';
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      height: number;
+    };
+
+interface StaticLightPoint {
+  id: string;
+  x: number;
+  y: number;
+  radiusX: number;
+  radiusY: number;
+  tint: number;
+  alpha: number;
+  bulbX: number;
+  bulbY: number;
+  bulbRadius: number;
+  bulbTint: number;
+  kind: 'streetLamp' | 'lamp' | 'gazebo' | 'quickbox';
+  beamWidth?: number;
+  beamHeight?: number;
+}
+
+interface StaticBulbSpriteEntry {
+  sprite: Sprite;
+  alphaScale: number;
+}
+
+interface WindowQuad2D {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  x3: number;
+  y3: number;
+  fillColor: string;
+  glowColor: string;
+  brightness: number;
+  shadowBlur: number;
+}
+
+const WINDOW_ATLAS_MAX_SIZE = 2048;
+const WINDOW_ATLAS_GUTTER = 2;
+const WINDOW_GLOW_PAD = 8;
+
+function clamp01(v: number): number {
+  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}
+
+function smoothstepUnit(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function lerpTintHex(fromHex: number, toHex: number, t: number): number {
+  if (t <= 0) return fromHex;
+  if (t >= 1) return toHex;
+  const r0 = (fromHex >> 16) & 0xff;
+  const g0 = (fromHex >> 8) & 0xff;
+  const b0 = fromHex & 0xff;
+  const r1 = (toHex >> 16) & 0xff;
+  const g1 = (toHex >> 8) & 0xff;
+  const b1 = toHex & 0xff;
+  const r = Math.round(r0 + (r1 - r0) * t);
+  const g = Math.round(g0 + (g1 - g0) * t);
+  const b = Math.round(b0 + (b1 - b0) * t);
+  return (r << 16) | (g << 8) | b;
+}
+
+function hashBuildingString(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+
+function hashWindowCell(buildingHash: number, wall: number, col: number, floor: number): number {
+  let h = buildingHash ^ Math.imul(wall + 1, 374761393) ^ Math.imul(col + 3, 668265263) ^ Math.imul(floor + 7, 2147483647);
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function resolveWindowLightStyle(
+  cellHash: number,
+  allowCoolTv: boolean,
+  isStairwell = false
+): { fillColor: string; glowColor: string; brightness: number; shadowBlur: number } {
+  const tempRoll = (cellHash >>> 8) % 100;
+  const brightRoll = (cellHash >>> 16) % 100;
+
+  if (isStairwell) {
+    const brightness = 0.42 + (brightRoll / 99) * 0.24;
+    const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+    return {
+      fillColor: tempRoll < 55 ? '#fde68a' : '#fef3c7',
+      glowColor: tempRoll < 55 ? 'rgba(253, 230, 138, 0.42)' : 'rgba(254, 243, 199, 0.38)',
+      brightness,
+      shadowBlur: 2.5 + normB * 1.6,
+    };
+  }
+
+  // Cool blue TV screen glow (~10% of lit apartment block windows) at restrained brightness (0.40..0.58)
+  if (allowCoolTv && tempRoll >= 90) {
+    const brightness = 0.4 + (brightRoll / 99) * 0.18;
+    const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+    return {
+      fillColor: (cellHash & 1) === 0 ? '#7dd3fc' : '#93c5fd',
+      glowColor: 'rgba(125, 211, 252, 0.35)',
+      brightness,
+      shadowBlur: 2.5 + normB * 2.0,
+    };
+  }
+
+  // 4 warm interior color temperatures (2400K amber -> 2700K honey -> 3000K cream -> 3800K warm white)
+  let fillColor: string;
+  let glowColor: string;
+  if (tempRoll < 25) {
+    fillColor = '#f59e0b';
+    glowColor = 'rgba(245, 158, 11, 0.55)';
+  } else if (tempRoll < 55) {
+    fillColor = '#fbbf24';
+    glowColor = 'rgba(251, 191, 36, 0.50)';
+  } else if (tempRoll < 75) {
+    fillColor = '#fde68a';
+    glowColor = 'rgba(253, 230, 138, 0.45)';
+  } else {
+    fillColor = '#fef3c7';
+    glowColor = 'rgba(254, 243, 199, 0.40)';
+  }
+
+  // Varied per-window brightness (dim lamp 0.38..0.55, medium room 0.60..0.78, rare bright 0.82..0.95)
+  let brightness: number;
+  if (brightRoll < 40) {
+    brightness = 0.38 + (brightRoll / 39) * 0.17;
+  } else if (brightRoll < 82) {
+    brightness = 0.6 + ((brightRoll - 40) / 41) * 0.18;
+  } else {
+    brightness = 0.82 + ((brightRoll - 82) / 17) * 0.13;
+  }
+
+  const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+  const shadowBlur = 2.5 + normB * 2.0;
+
+  return { fillColor, glowColor, brightness, shadowBlur };
+}
+
+/**
+ * Generates deterministic isometric illuminated window pane quads aligned to the real
+ * floor & column layout of residential houses (`dom`) and apartment blocks (`blok_*`).
+ */
+function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
+  const isHouse = b.typ === 'dom';
+  const isBlock =
+    b.typ === 'blok_maly' || b.typ === 'blok_sredni' || b.typ === 'blok_wysoki';
+  if (!isHouse && !isBlock) return [];
+
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const frontOnRight =
+    b.streetSide === 'uMax' || b.streetSide === 'uMin'
+      ? true
+      : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+        ? false
+        : lenV > lenU;
+  const sideOnRight = !frontOnRight;
+  const bHash = hashBuildingString(b.id);
+  const quads: WindowQuad2D[] = [];
+
+  const wallPt = (onRight: boolean, f: number, z: number) => {
+    const pt = onRight ? isoToCanvas(u1, v0 + lenV * f) : isoToCanvas(u0 + lenU * f, v0);
+    return { x: pt.x, y: pt.y - z };
+  };
+
+  const pushPane = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    cellHash: number,
+    allowCoolTv: boolean,
+    isStairwell = false
+  ) => {
+    if (f1 <= f0 + 0.01 || z1 <= z0 + 1.2) return;
+    const p0 = wallPt(onRight, f0, z0);
+    const p1 = wallPt(onRight, f1, z0);
+    const p2 = wallPt(onRight, f1, z1);
+    const p3 = wallPt(onRight, f0, z1);
+    const style = resolveWindowLightStyle(cellHash, allowCoolTv, isStairwell);
+    quads.push({
+      x0: p0.x,
+      y0: p0.y,
+      x1: p1.x,
+      y1: p1.y,
+      x2: p2.x,
+      y2: p2.y,
+      x3: p3.x,
+      y3: p3.y,
+      fillColor: style.fillColor,
+      glowColor: style.glowColor,
+      brightness: style.brightness,
+      shadowBlur: style.shadowBlur,
+    });
+  };
+
+  if (isHouse) {
+    const isTwoStory = h >= 32;
+    const plinthH = 3.2;
+    const gZ0 = plinthH + 2.8;
+    const gZ1 = isTwoStory ? 16.5 : h - 4.8;
+    const uZ0 = 23.4;
+    const uZ1 = h - 4.8;
+
+    const candidates: Array<{ onRight: boolean; f0: number; f1: number; z0: number; z1: number; col: number; fl: number }> = [
+      { onRight: frontOnRight, f0: 0.12, f1: 0.27, z0: gZ0, z1: gZ1, col: 0, fl: 0 },
+      { onRight: frontOnRight, f0: 0.73, f1: 0.88, z0: gZ0, z1: gZ1, col: 2, fl: 0 },
+      { onRight: sideOnRight, f0: 0.18, f1: 0.36, z0: gZ0, z1: gZ1, col: 0, fl: 0 },
+      { onRight: sideOnRight, f0: 0.64, f1: 0.82, z0: gZ0, z1: gZ1, col: 1, fl: 0 },
+    ];
+    if (isTwoStory) {
+      candidates.push(
+        { onRight: frontOnRight, f0: 0.12, f1: 0.27, z0: uZ0, z1: uZ1, col: 0, fl: 1 },
+        { onRight: frontOnRight, f0: 0.42, f1: 0.58, z0: uZ0, z1: uZ1, col: 1, fl: 1 },
+        { onRight: frontOnRight, f0: 0.73, f1: 0.88, z0: uZ0, z1: uZ1, col: 2, fl: 1 },
+        { onRight: sideOnRight, f0: 0.2, f1: 0.38, z0: uZ0, z1: uZ1, col: 0, fl: 1 },
+        { onRight: sideOnRight, f0: 0.62, f1: 0.8, z0: uZ0, z1: uZ1, col: 1, fl: 1 }
+      );
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const ch = hashWindowCell(bHash, c.onRight ? 1 : 0, c.col, c.fl);
+      if (ch % 100 < 24) {
+        pushPane(c.onRight, c.f0, c.f1, c.z0, c.z1, ch, false);
+      }
+    }
+    return quads;
+  }
+
+  // Apartment blocks (blok_maly, blok_sredni, blok_wysoki)
+  const floors = Math.max(
+    3,
+    b.pietra || (b.typ === 'blok_wysoki' ? 7 : b.typ === 'blok_sredni' ? 5 : 3)
+  );
+  const variant = Math.abs(b.colorVariant) % 8;
+  const plinthH = 5.4;
+  const topCorniceH = 3.8;
+  const floorH = (h - topCorniceH) / floors;
+  const frontLen = frontOnRight ? lenV : lenU;
+  const sideLen = sideOnRight ? lenV : lenU;
+
+  // Front facade bays
+  const bayCount = frontLen >= 61 ? 5 : frontLen >= 50 ? 4 : 3;
+  const isStairBay = (bay: number) => (bayCount === 5 ? bay === 1 || bay === 3 : bay === 1);
+  const marginF = 0.04;
+  const baySpan = (1 - marginF * 2) / bayCount;
+
+  for (let bay = 0; bay < bayCount; bay++) {
+    const bf0 = marginF + bay * baySpan;
+    const bf1 = bf0 + baySpan;
+
+    if (isStairBay(bay)) {
+      const stW0 = bf0 + baySpan * 0.31;
+      const stW1 = bf1 - baySpan * 0.31;
+      for (let fl = 0; fl < floors - 1; fl++) {
+        const ch = hashWindowCell(bHash, 2, bay, fl);
+        if (ch % 100 >= 26) continue;
+        const wz0 = (fl + 0.54) * floorH + 2.7;
+        const wz1 = Math.min(h - topCorniceH - 2.7, wz0 + floorH * 0.48);
+        pushPane(frontOnRight, stW0, stW1, wz0, wz1, ch, false, true);
+      }
+      continue;
+    }
+
+    const isBalconyBay =
+      bayCount === 3
+        ? true
+        : (bay + variant) % 2 === 0 || (variant >= 6 && bay !== 2);
+
+    for (let fl = 0; fl < floors; fl++) {
+      const ch = hashWindowCell(bHash, frontOnRight ? 1 : 0, bay, fl);
+      if (ch % 100 >= 23) continue;
+
+      const flBase = fl * floorH;
+
+      if (fl === 0) {
+        const wF0 = bf0 + baySpan * 0.19;
+        const wF1 = bf1 - baySpan * 0.19;
+        pushPane(frontOnRight, wF0, wF1, plinthH + 2.9, floorH - 3.9, ch, true);
+      } else {
+        const hasLoggiaHere =
+          isBalconyBay && !((variant === 4 || variant === 5) && fl === floors - 1 && bay % 2 === 1);
+        if (hasLoggiaHere) {
+          // Sit strictly above the balcony balustrade so lit glass never bleeds over the railing
+          const wF0 = bf0 + baySpan * 0.19;
+          const wF1 = bf1 - baySpan * 0.19;
+          pushPane(frontOnRight, wF0, wF1, flBase + 7.5, flBase + floorH - 4.7, ch, true);
+        } else {
+          const wF0 = bf0 + baySpan * 0.17;
+          const wF1 = bf1 - baySpan * 0.17;
+          const wZ0 = variant >= 6 ? flBase + 3.2 : flBase + 5.6;
+          pushPane(frontOnRight, wF0, wF1, wZ0, flBase + floorH - 3.7, ch, true);
+        }
+      }
+    }
+  }
+
+  // Side / gable facade windows
+  const sideCols = sideLen >= 42 ? 2 : 1;
+  const sideIntervals: ReadonlyArray<[number, number]> =
+    sideCols === 2
+      ? [
+          [0.18, 0.34],
+          [0.66, 0.82],
+        ]
+      : [[0.34, 0.66]];
+
+  for (let fl = 0; fl < floors; fl++) {
+    const flBase = fl * floorH;
+    const wZ0 = fl === 0 ? plinthH + 3.0 : variant >= 6 ? flBase + 3.4 : flBase + 5.8;
+    const wZ1 = flBase + floorH - 3.8;
+    for (let col = 0; col < sideIntervals.length; col++) {
+      const ch = hashWindowCell(bHash, sideOnRight ? 3 : 4, col, fl);
+      if (ch % 100 >= 19) continue;
+      const [sf0, sf1] = sideIntervals[col];
+      pushPane(sideOnRight, sf0, sf1, wZ0, wZ1, ch, true);
+    }
+  }
+
+  return quads;
+}
+
+/**
+ * Manages the PixiJS v8 (WebGL 2D) GPU stage mounted underneath the interactive 2D overlay
+ * canvas in `MapCanvas.tsx`.
+ *
+ * Stage hierarchy on `app.stage` (strictly back-to-front so ground light pools NEVER bleed onto buildings):
+ *  1. `groundStageContainer`     — `groundLayer`, `groundOverlayLayer`, `streetLabelsLayer`, `shadowLayer`
+ *  2. `lightmapSprite`           — screen-space `multiply` lightmap (darkens ground/asphalt, illuminates lamp & headlight pools)
+ *  3. `foregroundWorldContainer` — `scene3DLayer` (`sortableChildren = true`) + `dynamicLayer`
+ *     Inside `scene3DLayer`:
+ *      - static 3D buildings/fences/props/QuickBoxes (`zIndex = staticIdx * 10`, tinted by `buildingAmbientTintHex`)
+ *      - crisp residential glowing windows (`blendMode = 'add'`, `zIndex = buildingSprite.zIndex + 0.1`)
+ *      - physical lamp bulbs & soft downward cones (`blendMode = 'add'`, `zIndex = lampSprite.zIndex + 0.2`)
+ *      - dynamic vehicles & vehicle headlight/taillight blooms (`zIndex = courierZ + 0.2`), 100% occluded behind buildings
+ */
+export class PixiCityStage {
+  readonly groundStageContainer: Container;
+  readonly foregroundWorldContainer: Container;
+  readonly groundLayer: Container;
+  readonly groundOverlayLayer: Container;
+  readonly streetLabelsLayer: Container;
+  readonly shadowLayer: Container;
+  readonly scene3DLayer: Container;
+  readonly dynamicLayer: Container;
+
+  private app: Application | null = null;
+  private hostEl: HTMLElement | null = null;
+  private ready = false;
+  private initializing = false;
+  private destroyed = false;
+
+  private lastWidth = 0;
+  private lastHeight = 0;
+  private lastResolution = 1;
+
+  private currentGroundKey: string | null = null;
+  private pendingGroundBuffer: StaticGroundBuffer | null = null;
+
+  private groundOverlayGfx: Graphics;
+  private lastGroundOverlayKey: string | null = null;
+
+  // Street labels GPU cache (rebuilt strictly on language or labelScale change)
+  private streetLabelSprites: Sprite[] = [];
+  private ownedStreetLabelCanvases: HTMLCanvasElement[] = [];
+  private currentStreetLabelsLanguage: SupportedLanguage | null = null;
+  private currentStreetLabelsScale = 1;
+  private lastStreetLabelsInvScaleKey = -1;
+
+  // Dynamic sun/moon shadow system (1 GPU draw call, rebuilt strictly when quantized shadow vector changes)
+  private shadowGfx: Graphics;
+  private shadowCasters: ShadowCaster[] = [];
+  private lastShadowKey: string | null = null;
+  private lightingEnabled = true;
+
+  // Night lighting system (1/4-screen ground multiply lightmap + in-scene Z-sorted bulbs, cones & glowing windows)
+  private radialGlowCanvas: HTMLCanvasElement | null = null;
+  private radialGlowTexture: Texture | null = null;
+  private headlightConeCanvas: HTMLCanvasElement | null = null;
+  private headlightConeTexture: Texture | null = null;
+  private lampConeCanvas: HTMLCanvasElement | null = null;
+  private lampConeTexture: Texture | null = null;
+  private lightmapRT: RenderTexture | null = null;
+  private lightmapSprite: Sprite | null = null;
+  private lightmapScene: Container;
+  private lightmapGlowPool: Sprite[] = [];
+  private lightmapConePool: Sprite[] = [];
+  private vehicleBloomPool: Sprite[] = [];
+  private lightmapRtW = 0;
+  private lightmapRtH = 0;
+
+  private sceneStaticLights: StaticLightPoint[] = [];
+  private streetLampLightCoords: Array<{ x: number; y: number }> = [];
+  private staticLampBulbSprites: StaticBulbSpriteEntry[] = [];
+  private staticLampBeamSprites: Sprite[] = [];
+  private buildingWindowSprites: Sprite[] = [];
+  private ownedWindowAtlasCanvases: HTMLCanvasElement[] = [];
+
+  private currentBuildingTintHex = 0xffffff;
+  private lastAppliedLampIntensityKey = -1;
+  private lastAppliedWindowAlphaKey = -1;
+
+  private currentScene3DKey: string | null = null;
+  private pendingScene3D: PendingScene3DSync | null = null;
+  private staticSprites: Sprite[] = [];
+  private staticDepthItems: StaticDepthMeta[] = [];
+  private maxStaticZIndex = 0;
+  private ownedScene3DTextures: Texture[] = [];
+  private ownedScene3DSources: TextureSource[] = [];
+  private ownedQuickBoxCanvases: HTMLCanvasElement[] = [];
+
+  // Reusable GPU sprite pools for dynamic 3D objects inside `scene3DLayer` (<= 15 objects total)
+  private bikeRackSlot: DynamicSpriteSlot | null = null;
+  private cachedRackRef: BaseBikeRackSpec | null = null;
+  private cachedRackId: string | null = null;
+  private cachedRackBounds = { minX: 0, minY: 0, worldW: 1, worldH: 1 };
+  private parkedVanPool = new Map<number, DynamicSpriteSlot>();
+  private activeCourierPool = new Map<number, DynamicSpriteSlot>();
+
+  // Reusable scratch collections to avoid per-frame GC allocations
+  private reusableActiveParkedIndices = new Set<number>();
+  private reusableVisibleCourierSlots = new Set<number>();
+  private reusableNearbyStatic: StaticDepthMeta[] = [];
+  private reusableFrontStatic: StaticDepthMeta[] = [];
+  private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
+
+  constructor() {
+    this.groundStageContainer = new Container({ label: 'groundStageContainer' });
+    this.foregroundWorldContainer = new Container({ label: 'foregroundWorldContainer' });
+    this.groundLayer = new Container({ label: 'groundLayer' });
+    this.groundOverlayLayer = new Container({ label: 'groundOverlayLayer' });
+    this.streetLabelsLayer = new Container({ label: 'streetLabelsLayer' });
+    this.streetLabelsLayer.visible = false;
+    this.shadowLayer = new Container({ label: 'shadowLayer' });
+    this.scene3DLayer = new Container({ label: 'scene3DLayer' });
+    this.scene3DLayer.sortableChildren = true;
+    this.dynamicLayer = new Container({ label: 'dynamicLayer' });
+
+    this.groundOverlayGfx = new Graphics();
+    this.groundOverlayLayer.addChild(this.groundOverlayGfx);
+
+    this.shadowGfx = new Graphics();
+    this.shadowLayer.addChild(this.shadowGfx);
+
+    this.lightmapScene = new Container({ label: 'lightmapScene' });
+
+    this.groundStageContainer.addChild(
+      this.groundLayer,
+      this.groundOverlayLayer,
+      this.streetLabelsLayer,
+      this.shadowLayer
+    );
+    this.foregroundWorldContainer.addChild(this.scene3DLayer, this.dynamicLayer);
+  }
+
+  /**
+   * Asynchronously initializes PixiJS v8 WebGL renderer with `autoStart: false` so `MapCanvas`
+   * remains the single source of truth for the rAF loop and `maxFps` throttling.
+   * Safe against React StrictMode double-mount / early unmount races.
+   */
+  async init(
+    hostEl: HTMLElement,
+    width: number,
+    height: number,
+    resolution: number
+  ): Promise<boolean> {
+    if (this.destroyed || this.ready || this.initializing) {
+      return this.ready;
+    }
+
+    this.initializing = true;
+    this.hostEl = hostEl;
+
+    const safeW = Math.max(1, Math.round(width));
+    const safeH = Math.max(1, Math.round(height));
+    const safeRes = Math.max(1, resolution);
+    this.lastWidth = safeW;
+    this.lastHeight = safeH;
+    this.lastResolution = safeRes;
+
+    const app = new Application();
+    try {
+      await app.init({
+        width: safeW,
+        height: safeH,
+        resolution: safeRes,
+        autoDensity: true,
+        backgroundColor: DEFAULT_BACKGROUND_COLOR,
+        antialias: true,
+        preference: 'webgl',
+        powerPreference: 'high-performance',
+        autoStart: false,
+      });
+    } catch (err) {
+      this.initializing = false;
+      this.ready = false;
+      console.warn(
+        '[PixiCityStage] WebGL initialization failed; staying on Canvas 2D fallback:',
+        err
+      );
+      return false;
+    }
+
+    // Guard against React StrictMode unmount occurring while `app.init` was awaiting
+    if (this.destroyed) {
+      try {
+        app.destroy(
+          { removeView: true },
+          { children: true, texture: true, textureSource: true }
+        );
+      } catch {
+        // Ignore teardown errors on aborted init
+      }
+      this.initializing = false;
+      return false;
+    }
+
+    const view = app.canvas;
+    view.style.position = 'absolute';
+    view.style.inset = '0';
+    view.style.width = '100%';
+    view.style.height = '100%';
+    view.style.pointerEvents = 'none';
+    view.style.zIndex = '0';
+    view.setAttribute('aria-hidden', 'true');
+
+    hostEl.appendChild(view);
+
+    // Stage order: groundStageContainer -> multiply lightmapSprite -> foregroundWorldContainer
+    // Ground light pools multiply ONLY over ground/asphalt/shadows and NEVER bleed onto 3D walls or roofs!
+    app.stage.addChild(this.groundStageContainer);
+
+    // Initialize procedural night lighting textures & quarter-resolution screen lightmap
+    this.initLightingResources(this.lastWidth, this.lastHeight);
+    if (this.lightmapSprite) {
+      app.stage.addChild(this.lightmapSprite);
+    }
+    app.stage.addChild(this.foregroundWorldContainer);
+
+    this.app = app;
+    this.ready = true;
+    this.initializing = false;
+    console.info('[PixiCityStage] Active renderer: PixiJS WebGL');
+
+    // Apply any viewport resize that occurred while `app.init` was pending
+    if (
+      this.lastWidth !== safeW ||
+      this.lastHeight !== safeH ||
+      Math.abs(this.lastResolution - safeRes) > 1e-4
+    ) {
+      app.renderer.resolution = this.lastResolution;
+      app.renderer.resize(this.lastWidth, this.lastHeight);
+      this.ensureLightmapSize(this.lastWidth, this.lastHeight);
+    }
+
+    // Upload any ground buffer / 3D scene that was queued before WebGL init finished
+    if (this.pendingGroundBuffer) {
+      const pendingGround = this.pendingGroundBuffer;
+      this.pendingGroundBuffer = null;
+      this.syncGroundBuffer(pendingGround);
+    }
+    if (this.pendingScene3D) {
+      const p = this.pendingScene3D;
+      this.pendingScene3D = null;
+      this.syncStaticScene3D(p.buildings, p.atlas, p.quickBoxItems, p.key, p.scale);
+    }
+
+    return true;
+  }
+
+  isReady(): boolean {
+    return this.ready && !this.destroyed && this.app !== null;
+  }
+
+  isInitializing(): boolean {
+    return this.initializing && !this.destroyed;
+  }
+
+  /**
+   * Enables or disables day/night lighting & dynamic shadows (disabled in 2D footprintOnly mode
+   * so 2D footprints always remain bright and unobstructed).
+   */
+  setLightingEnabled(enabled: boolean): void {
+    this.lightingEnabled = enabled;
+    if (!enabled) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      this.applyBuildingAmbientTint(0xffffff);
+      this.applyStaticLampLightVisibility(0);
+      this.applyBuildingWindowVisibility(0);
+      for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+        this.vehicleBloomPool[i].visible = false;
+      }
+      this.shadowGfx.clear();
+      this.lastShadowKey = null;
+    }
+  }
+
+  /**
+   * Uploads all static ground tiles from `StaticGroundBuffer` onto GPU textures when `key` changes,
+   * releasing previous GPU textures to prevent VRAM leaks.
+   */
+  syncGroundBuffer(groundBuffer: StaticGroundBuffer | null): void {
+    if (!this.isReady()) {
+      this.pendingGroundBuffer = groundBuffer;
+      return;
+    }
+
+    if (!groundBuffer) {
+      this.clearGroundLayer();
+      this.currentGroundKey = null;
+      return;
+    }
+
+    if (groundBuffer.key === this.currentGroundKey) {
+      return;
+    }
+
+    this.clearGroundLayer();
+
+    const tiles = groundBuffer.tiles;
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
+      if (!tile || tile.canvas.width <= 0 || tile.canvas.height <= 0) continue;
+
+      const source = new CanvasSource({
+        resource: tile.canvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      });
+      const texture = new Texture({ source });
+      const sprite = new Sprite(texture);
+
+      sprite.x = tile.worldX;
+      sprite.y = tile.worldY;
+      sprite.width = tile.worldWidth;
+      sprite.height = tile.worldHeight;
+
+      this.groundLayer.addChild(sprite);
+    }
+
+    this.currentGroundKey = groundBuffer.key;
+  }
+
+  /**
+   * Renders baked street name plaques on `streetLabelsLayer` (strictly below `shadowLayer` and
+   * `scene3DLayer` so tall buildings naturally occlude street labels).
+   */
+  syncStreetLabels(
+    visible: boolean,
+    language: SupportedLanguage,
+    invScale: number,
+    labelScale: number
+  ): void {
+    if (!this.isReady()) return;
+
+    this.streetLabelsLayer.visible = visible;
+    if (!visible) return;
+
+    const safeScale = Math.max(1, labelScale);
+    const needsRebuild =
+      this.streetLabelSprites.length === 0 ||
+      this.currentStreetLabelsLanguage !== language ||
+      Math.abs(this.currentStreetLabelsScale - safeScale) > 1e-4;
+
+    if (needsRebuild) {
+      this.clearStreetLabelsLayer();
+
+      const measureCanvas = document.createElement('canvas');
+      measureCanvas.width = 4;
+      measureCanvas.height = 4;
+      const measureCtx = measureCanvas.getContext('2d');
+      const widthCache = new Map<string, number>();
+
+      for (let i = 0; i < STREET_LABEL_PLACEMENTS.length; i++) {
+        const label = STREET_LABEL_PLACEMENTS[i];
+        const displayName = translateStreetName(language, label.name);
+        const isAvenue = label.kind === 'avenue';
+        const isAccess = label.kind === 'access';
+        const fontSize = isAvenue ? 11.5 : isAccess ? 8.6 : 10;
+        const fontStr = `${isAvenue ? 700 : 600} ${fontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+
+        const wKey = `${label.kind}|${displayName}`;
+        let textWidth = widthCache.get(wKey);
+        if (textWidth === undefined) {
+          if (measureCtx) {
+            measureCtx.font = fontStr;
+            textWidth = measureCtx.measureText(displayName).width;
+          } else {
+            textWidth = displayName.length * fontSize * 0.6;
+          }
+          widthCache.set(wKey, textWidth);
+        }
+
+        const padX = isAccess ? 4.4 : 6;
+        const padY = isAccess ? 1.9 : 2.6;
+        const boxW = textWidth + padX * 2;
+        const boxH = fontSize + padY * 2;
+        const radius = isAccess ? 2.8 : 3.5;
+
+        const worldW = Math.ceil(boxW + 4);
+        const worldH = Math.ceil(boxH + 4);
+        const pxW = Math.max(1, Math.ceil(worldW * safeScale));
+        const pxH = Math.max(1, Math.ceil(worldH * safeScale));
+
+        const lblCanvas = document.createElement('canvas');
+        lblCanvas.width = pxW;
+        lblCanvas.height = pxH;
+        const lCtx = lblCanvas.getContext('2d');
+        if (!lCtx) continue;
+
+        lCtx.save();
+        lCtx.setTransform(safeScale, 0, 0, safeScale, pxW * 0.5, pxH * 0.5);
+        lCtx.textAlign = 'center';
+        lCtx.textBaseline = 'middle';
+        lCtx.font = fontStr;
+
+        lCtx.fillStyle = isAvenue
+          ? 'rgba(15, 23, 42, 0.78)'
+          : isAccess
+            ? 'rgba(15, 23, 42, 0.58)'
+            : 'rgba(15, 23, 42, 0.66)';
+        lCtx.beginPath();
+        lCtx.roundRect(-boxW * 0.5, -boxH * 0.5, boxW, boxH, radius);
+        lCtx.fill();
+
+        lCtx.strokeStyle = isAvenue
+          ? 'rgba(250, 204, 21, 0.45)'
+          : isAccess
+            ? 'rgba(203, 213, 225, 0.22)'
+            : 'rgba(226, 232, 240, 0.25)';
+        lCtx.lineWidth = 1;
+        lCtx.stroke();
+
+        lCtx.fillStyle = isAvenue ? '#fef9c3' : isAccess ? '#e2e8f0' : '#f1f5f9';
+        lCtx.fillText(displayName, 0, 0.5);
+        lCtx.restore();
+
+        const source = new CanvasSource({
+          resource: lblCanvas,
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          resolution: 1,
+          autoGenerateMipmaps: false,
+        });
+        const texture = new Texture({ source });
+        const sprite = new Sprite(texture);
+        sprite.anchor.set(0.5, 0.5);
+        sprite.position.set(label.x, label.y);
+        sprite.rotation = label.angle;
+        sprite.scale.set(invScale / safeScale);
+
+        this.streetLabelsLayer.addChild(sprite);
+        this.streetLabelSprites.push(sprite);
+        this.ownedStreetLabelCanvases.push(lblCanvas);
+      }
+
+      measureCanvas.width = 0;
+      measureCanvas.height = 0;
+      this.currentStreetLabelsLanguage = language;
+      this.currentStreetLabelsScale = safeScale;
+      this.lastStreetLabelsInvScaleKey = Math.round(invScale * 200);
+      return;
+    }
+
+    const qInv = Math.round(invScale * 200);
+    if (qInv !== this.lastStreetLabelsInvScaleKey) {
+      const spriteScale = invScale / this.currentStreetLabelsScale;
+      for (let i = 0; i < this.streetLabelSprites.length; i++) {
+        this.streetLabelSprites[i].scale.set(spriteScale);
+      }
+      this.lastStreetLabelsInvScaleKey = qInv;
+    }
+  }
+
+  /**
+   * Synchronizes `scene3DLayer` (all back-to-front sorted static 3D sprites from `SceneSpriteAtlas`
+   * interleaved with owned QuickBox lockers), collects dynamic `shadowCasters` for ALL static
+   * objects, and extracts static night light sources (park lamps, gazebos, QuickBoxes & building windows).
+   */
+  syncStaticScene3D(
+    buildings: Building[],
+    atlas: SceneSpriteAtlas | null,
+    quickBoxItems: PixiQuickBoxItem[],
+    key: string,
+    scale: number
+  ): void {
+    if (!this.isReady()) {
+      this.pendingScene3D = { buildings, atlas, quickBoxItems, key, scale };
+      return;
+    }
+
+    if (key === this.currentScene3DKey) {
+      return;
+    }
+
+    this.clearScene3DLayers();
+
+    if (!atlas || atlas.sheets.length === 0) {
+      this.currentScene3DKey = key;
+      return;
+    }
+
+    const staticItems = getSortedStaticSceneItems(buildings);
+
+    // 1. Collect lightweight shadow caster descriptors & 1:1 physical night lights from static 3D objects
+    const casters: ShadowCaster[] = [];
+    const sceneLights: StaticLightPoint[] = [];
+    const lightById = new Map<string, StaticLightPoint>();
+    const streetLampCoords: Array<{ x: number; y: number }> = [];
+
+    const registerLight = (lt: StaticLightPoint) => {
+      sceneLights.push(lt);
+      lightById.set(lt.id, lt);
+      if (lt.kind === 'streetLamp') {
+        streetLampCoords.push({ x: lt.x, y: lt.y });
+      }
+    };
+
+    for (let i = 0; i < staticItems.length; i++) {
+      const entry = staticItems[i];
+      if (entry.kind === 'building') {
+        const b = entry.item.building;
+        const p = entry.item.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: b.height,
+        });
+        continue;
+      }
+
+      if (entry.kind === 'fenceSegment') {
+        const p = entry.segment.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: entry.segment.height,
+        });
+        continue;
+      }
+
+      if (entry.kind === 'fencePost') {
+        const p = entry.post.prism;
+        casters.push({
+          kind: 'quad',
+          bx0: p.bBack.x,
+          by0: p.bBack.y,
+          bx1: p.bRight.x,
+          by1: p.bRight.y,
+          bx2: p.bFront.x,
+          by2: p.bFront.y,
+          bx3: p.bLeft.x,
+          by3: p.bLeft.y,
+          height: entry.post.height,
+        });
+        continue;
+      }
+
+      // Urban props: trees, gazebos, pergolas, fountains, stalls, booths, fences, benches, lamps
+      const prop = entry.prop;
+      if (prop.propKind === 'parkFenceSegment' || prop.propKind === 'sportsMeshFenceSegment') {
+        const p1 = isoToCanvas(prop.u1, prop.v1);
+        const p2 = isoToCanvas(prop.u2, prop.v2);
+        casters.push({
+          kind: 'segment',
+          x1: p1.x,
+          y1: p1.y,
+          x2: p2.x,
+          y2: p2.y,
+          height: prop.height,
+        });
+      } else if (prop.propKind === 'parkFencePost') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.isGatePost ? 2.6 : 1.8,
+          ry: prop.isGatePost ? 1.4 : 1.0,
+          height: prop.height,
+        });
+      } else if (prop.propKind === 'tree') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.crownRadius * 1.12,
+          ry: prop.crownRadius * 0.55,
+          height: prop.height * 0.72,
+        });
+      } else if (prop.propKind === 'parkGazebo') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.radius * 1.44,
+          ry: prop.radius * 0.72,
+          height: prop.height * 0.85,
+        });
+        const gazeboRx = 68;
+        registerLight({
+          id: prop.id,
+          x: c.x,
+          y: c.y,
+          radiusX: gazeboRx,
+          radiusY: gazeboRx * 0.62,
+          tint: 0xffd78a,
+          alpha: 0.78,
+          bulbX: c.x,
+          bulbY: c.y - 14,
+          bulbRadius: 8.5,
+          bulbTint: 0xffe4a3,
+          kind: 'gazebo',
+        });
+      } else if (prop.propKind === 'fountain') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: prop.radius * 1.38,
+          ry: prop.radius * 0.69,
+          height: 14,
+        });
+      } else if (prop.propKind === 'streetLamp') {
+        const armReach = prop.isAvenue ? 11 : 9.5;
+        const basePt = isoToCanvas(prop.u, prop.v);
+        const armGroundPt = isoToCanvas(
+          prop.u + prop.armDirU * armReach,
+          prop.v + prop.armDirV * armReach
+        );
+        casters.push({
+          kind: 'ellipse',
+          cx: basePt.x,
+          cy: basePt.y,
+          rx: 2.0,
+          ry: 1.1,
+          height: prop.height * 0.68,
+        });
+        const radiusX = prop.isAvenue ? 74 : 60;
+        registerLight({
+          id: prop.id,
+          x: armGroundPt.x,
+          y: armGroundPt.y,
+          radiusX,
+          radiusY: radiusX * 0.62,
+          tint: 0xffd285,
+          alpha: prop.isAvenue ? 0.8 : 0.72,
+          bulbX: armGroundPt.x,
+          bulbY: armGroundPt.y - prop.height,
+          bulbRadius: prop.isAvenue ? 8.0 : 6.8,
+          bulbTint: 0xffebc2,
+          kind: 'streetLamp',
+          beamWidth: prop.isAvenue ? 44 : 36,
+          beamHeight: prop.height + 6,
+        });
+      } else if (prop.propKind === 'lamp') {
+        const c = isoToCanvas(prop.u, prop.v);
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: 2.2,
+          ry: 1.2,
+          height: prop.height * 0.65,
+        });
+        const lampRx = 62;
+        registerLight({
+          id: prop.id,
+          x: c.x,
+          y: c.y,
+          radiusX: lampRx,
+          radiusY: lampRx * 0.62,
+          tint: 0xffd58f,
+          alpha: 0.76,
+          bulbX: c.x,
+          bulbY: c.y - prop.height - 1.5,
+          bulbRadius: 7.5,
+          bulbTint: 0xffebba,
+          kind: 'lamp',
+        });
+      } else if (
+        prop.propKind === 'woodenPergola' ||
+        prop.propKind === 'marketStall' ||
+        prop.propKind === 'foodBooth' ||
+        prop.propKind === 'bench'
+      ) {
+        const bBack = isoToCanvas(prop.uMin, prop.vMax);
+        const bRight = isoToCanvas(prop.uMax, prop.vMax);
+        const bFront = isoToCanvas(prop.uMax, prop.vMin);
+        const bLeft = isoToCanvas(prop.uMin, prop.vMin);
+        const propH = prop.propKind === 'bench' ? 4.5 : prop.height;
+        casters.push({
+          kind: 'quad',
+          bx0: bBack.x,
+          by0: bBack.y,
+          bx1: bRight.x,
+          by1: bRight.y,
+          bx2: bFront.x,
+          by2: bFront.y,
+          bx3: bLeft.x,
+          by3: bLeft.y,
+          height: propH,
+        });
+      } else {
+        const c = isoToCanvas(prop.u, prop.v);
+        const rBase = Math.max(3.5, Math.min(10, (prop.uMax - prop.uMin + prop.vMax - prop.vMin) * 0.28));
+        casters.push({
+          kind: 'ellipse',
+          cx: c.x,
+          cy: c.y,
+          rx: rBase * 1.1,
+          ry: rBase * 0.56,
+          height: prop.height * 0.7,
+        });
+      }
+    }
+
+    // Add shadow casters & subtle screen glow for owned QuickBox lockers
+    for (let i = 0; i < quickBoxItems.length; i++) {
+      const qb = quickBoxItems[i];
+      const r = qb.slot.lockerRect;
+      const bBack = isoToCanvas(r.uMin, r.vMax);
+      const bRight = isoToCanvas(r.uMax, r.vMax);
+      const bFront = isoToCanvas(r.uMax, r.vMin);
+      const bLeft = isoToCanvas(r.uMin, r.vMin);
+      casters.push({
+        kind: 'quad',
+        bx0: bBack.x,
+        by0: bBack.y,
+        bx1: bRight.x,
+        by1: bRight.y,
+        bx2: bFront.x,
+        by2: bFront.y,
+        bx3: bLeft.x,
+        by3: bLeft.y,
+        height: 19,
+      });
+
+      if (qb.status === 'active') {
+        const qc = isoToCanvas((r.uMin + r.uMax) * 0.5, (r.vMin + r.vMax) * 0.5);
+        registerLight({
+          id: qb.id,
+          x: qc.x,
+          y: qc.y - 2,
+          radiusX: 36,
+          radiusY: 23,
+          tint: 0xa5dcff,
+          alpha: 0.55,
+          bulbX: qc.x,
+          bulbY: qc.y - 10,
+          bulbRadius: 7.0,
+          bulbTint: 0xfde68a,
+          kind: 'quickbox',
+        });
+      }
+    }
+
+    this.shadowCasters = casters;
+    this.sceneStaticLights = sceneLights;
+    this.streetLampLightCoords = streetLampCoords;
+    this.lastShadowKey = null; // Force dynamic shadow refresh on next updateDayNightLighting
+
+    // 2. Upload each SceneSpriteAtlas sheet once as a shared GPU TextureSource
+    const sheetSourceMap = new Map<HTMLCanvasElement, TextureSource>();
+    for (let i = 0; i < atlas.sheets.length; i++) {
+      const sheet = atlas.sheets[i];
+      if (!sheet || sheet.width <= 0 || sheet.height <= 0) continue;
+      if (sheetSourceMap.has(sheet)) continue;
+
+      const source = new CanvasSource({
+        resource: sheet,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      });
+      sheetSourceMap.set(sheet, source);
+      this.ownedScene3DSources.push(source);
+    }
+
+    const subTextureCache = new Map<string, Texture>();
+    const getSubTexture = (
+      sheet: HTMLCanvasElement,
+      sheetIndex: number,
+      sx: number,
+      sy: number,
+      sw: number,
+      sh: number
+    ): Texture | null => {
+      if (sw <= 0 || sh <= 0) return null;
+      const cacheKey = `${sheetIndex}|${sx}|${sy}|${sw}|${sh}`;
+      const existing = subTextureCache.get(cacheKey);
+      if (existing) return existing;
+
+      const source = sheetSourceMap.get(sheet);
+      if (!source) return null;
+
+      const tex = new Texture({
+        source,
+        frame: new Rectangle(sx, sy, sw, sh),
+      });
+      subTextureCache.set(cacheKey, tex);
+      this.ownedScene3DTextures.push(tex);
+      return tex;
+    };
+
+    // 3. Bake each owned QuickBox once onto a compact offscreen canvas & upload as GPU Texture
+    const qbScale = Math.max(1, scale);
+    const bakedQuickBoxes = new Map<string, BakedQuickBoxSprite>();
+    const qbEntities: DepthSortedEntity[] = [];
+
+    for (let i = 0; i < quickBoxItems.length; i++) {
+      const qb = quickBoxItems[i];
+      const r = qb.slot.lockerRect;
+      const p00 = isoToCanvas(r.uMin, r.vMin);
+      const p10 = isoToCanvas(r.uMax, r.vMin);
+      const p11 = isoToCanvas(r.uMax, r.vMax);
+      const p01 = isoToCanvas(r.uMin, r.vMax);
+
+      const rawMinX = Math.min(p00.x, p10.x, p11.x, p01.x);
+      const rawMaxX = Math.max(p00.x, p10.x, p11.x, p01.x);
+      const rawMinY = Math.min(p00.y, p10.y, p11.y, p01.y);
+      const rawMaxY = Math.max(p00.y, p10.y, p11.y, p01.y);
+
+      const minX = Math.floor(rawMinX - 10);
+      const maxX = Math.ceil(rawMaxX + 14);
+      const minY = Math.floor(rawMinY - 30);
+      const maxY = Math.ceil(rawMaxY + 8);
+      const worldWidth = Math.max(1, maxX - minX);
+      const worldHeight = Math.max(1, maxY - minY);
+
+      const qbCanvas = document.createElement('canvas');
+      qbCanvas.width = Math.max(1, Math.ceil(worldWidth * qbScale));
+      qbCanvas.height = Math.max(1, Math.ceil(worldHeight * qbScale));
+      const qbCtx = qbCanvas.getContext('2d');
+      if (qbCtx) {
+        qbCtx.save();
+        qbCtx.setTransform(qbScale, 0, 0, qbScale, -minX * qbScale, -minY * qbScale);
+        if (qb.status === 'active') {
+          drawQuickBoxActiveLocker(qbCtx, qb.slot);
+        } else {
+          drawQuickBoxConstructionSite(qbCtx, qb.slot);
+        }
+        qbCtx.restore();
+
+        const qbSource = new CanvasSource({
+          resource: qbCanvas,
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          resolution: 1,
+          autoGenerateMipmaps: false,
+        });
+        const qbTexture = new Texture({ source: qbSource });
+        this.ownedScene3DSources.push(qbSource);
+        this.ownedScene3DTextures.push(qbTexture);
+        this.ownedQuickBoxCanvases.push(qbCanvas);
+
+        bakedQuickBoxes.set(qb.id, {
+          texture: qbTexture,
+          drawX: minX,
+          drawY: minY,
+          worldWidth,
+          worldHeight,
+        });
+        qbEntities.push({
+          id: qb.id,
+          uMin: r.uMin,
+          uMax: r.uMax,
+          vMin: r.vMin,
+          vMax: r.vMax,
+          draw: () => {},
+        });
+      }
+    }
+
+    // 4. Populate scene3DLayer in exact back-to-front Painter's Algorithm order with `zIndex = staticIdx * 10`
+    const buildingSprites = atlas.buildings.sprites;
+    const fenceSegments = atlas.fences.segments;
+    const gatePostSprite = atlas.fences.gatePost;
+    const cornerPostSprite = atlas.fences.cornerPost;
+    const urbanPropSprites = atlas.urbanProps;
+
+    let staticIdx = 0;
+
+    // Pending residential window bake jobs (packed into 1-2 shared 2048x2048 GPU sheets for 1-draw-call batching)
+    const pendingWindowBakes: Array<{
+      zIndex: number;
+      quads: WindowQuad2D[];
+      minX: number;
+      minY: number;
+      worldWidth: number;
+      worldHeight: number;
+    }> = [];
+
+    const attachStaticLightSprites = (ownerId: string, ownerZIndex: number) => {
+      const lt = lightById.get(ownerId);
+      if (!lt) return;
+      if (this.radialGlowTexture) {
+        const bulb = new Sprite(this.radialGlowTexture);
+        bulb.anchor.set(0.5, 0.5);
+        bulb.blendMode = 'add';
+        bulb.position.set(lt.bulbX, lt.bulbY);
+        const diameter = lt.bulbRadius * 2;
+        bulb.width = diameter;
+        bulb.height = diameter;
+        bulb.tint = lt.bulbTint;
+        bulb.zIndex = ownerZIndex + 0.2;
+        bulb.visible = false;
+        this.scene3DLayer.addChild(bulb);
+        this.staticLampBulbSprites.push({
+          sprite: bulb,
+          alphaScale: lt.kind === 'quickbox' ? 0.85 : 1.0,
+        });
+      }
+      if (lt.kind === 'streetLamp' && lt.beamWidth && lt.beamHeight && this.lampConeTexture) {
+        const beam = new Sprite(this.lampConeTexture);
+        beam.anchor.set(0.5, 0);
+        beam.blendMode = 'add';
+        beam.position.set(lt.bulbX, lt.bulbY);
+        beam.width = lt.beamWidth;
+        beam.height = lt.beamHeight;
+        beam.tint = 0xffdca0;
+        beam.zIndex = ownerZIndex + 0.2;
+        beam.visible = false;
+        this.scene3DLayer.addChild(beam);
+        this.staticLampBeamSprites.push(beam);
+      }
+    };
+
+    const addStaticSprite = (
+      sprite: Sprite,
+      uMin: number,
+      uMax: number,
+      vMin: number,
+      vMax: number,
+      minX: number,
+      maxX: number,
+      minY: number,
+      maxY: number
+    ): number => {
+      const zIndex = staticIdx * 10;
+      staticIdx += 1;
+      sprite.zIndex = zIndex;
+      sprite.tint = this.currentBuildingTintHex;
+      this.scene3DLayer.addChild(sprite);
+      this.staticSprites.push(sprite);
+      this.staticDepthItems.push({
+        uMin,
+        uMax,
+        vMin,
+        vMax,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        zIndex,
+      });
+      this.maxStaticZIndex = zIndex;
+      return zIndex;
+    };
+
+    const appendStaticEntry = (staticEntry: StaticScene3DItem) => {
+      if (staticEntry.kind === 'building') {
+        const { building: b, anchorX, anchorY } = staticEntry.item;
+        const meta = buildingSprites.get(b.id);
+        if (!meta) return;
+        const tex = getSubTexture(
+          meta.sheet,
+          meta.sheetIndex,
+          meta.sx,
+          meta.sy,
+          meta.sw,
+          meta.sh
+        );
+        if (!tex) return;
+        const sprite = new Sprite(tex);
+        sprite.x = anchorX + meta.offsetX;
+        sprite.y = anchorY + meta.offsetY;
+        sprite.width = meta.worldWidth;
+        sprite.height = meta.worldHeight;
+        const bZIndex = addStaticSprite(
+          sprite,
+          staticEntry.uMin,
+          staticEntry.uMax,
+          staticEntry.vMin,
+          staticEntry.vMax,
+          staticEntry.minX,
+          staticEntry.maxX,
+          staticEntry.minY,
+          staticEntry.maxY
+        );
+
+        const winQuads = collectResidentialLitWindows(b);
+        if (winQuads.length > 0) {
+          let wMinX = Infinity;
+          let wMaxX = -Infinity;
+          let wMinY = Infinity;
+          let wMaxY = -Infinity;
+          for (let q = 0; q < winQuads.length; q++) {
+            const wq = winQuads[q];
+            if (wq.x0 < wMinX) wMinX = wq.x0;
+            if (wq.x1 < wMinX) wMinX = wq.x1;
+            if (wq.x2 < wMinX) wMinX = wq.x2;
+            if (wq.x3 < wMinX) wMinX = wq.x3;
+            if (wq.x0 > wMaxX) wMaxX = wq.x0;
+            if (wq.x1 > wMaxX) wMaxX = wq.x1;
+            if (wq.x2 > wMaxX) wMaxX = wq.x2;
+            if (wq.x3 > wMaxX) wMaxX = wq.x3;
+            if (wq.y0 < wMinY) wMinY = wq.y0;
+            if (wq.y1 < wMinY) wMinY = wq.y1;
+            if (wq.y2 < wMinY) wMinY = wq.y2;
+            if (wq.y3 < wMinY) wMinY = wq.y3;
+            if (wq.y0 > wMaxY) wMaxY = wq.y0;
+            if (wq.y1 > wMaxY) wMaxY = wq.y1;
+            if (wq.y2 > wMaxY) wMaxY = wq.y2;
+            if (wq.y3 > wMaxY) wMaxY = wq.y3;
+          }
+          const minX = Math.floor(wMinX - WINDOW_GLOW_PAD);
+          const maxX = Math.ceil(wMaxX + WINDOW_GLOW_PAD);
+          const minY = Math.floor(wMinY - WINDOW_GLOW_PAD);
+          const maxY = Math.ceil(wMaxY + WINDOW_GLOW_PAD);
+          pendingWindowBakes.push({
+            zIndex: bZIndex + 0.1,
+            quads: winQuads,
+            minX,
+            minY,
+            worldWidth: Math.max(1, maxX - minX),
+            worldHeight: Math.max(1, maxY - minY),
+          });
+        }
+        return;
+      }
+
+      if (staticEntry.kind === 'fenceSegment') {
+        const meta = fenceSegments.get(staticEntry.id);
+        if (!meta) return;
+        const tex = getSubTexture(
+          meta.sheet,
+          meta.sheetIndex,
+          meta.sx,
+          meta.sy,
+          meta.sw,
+          meta.sh
+        );
+        if (!tex) return;
+        const sprite = new Sprite(tex);
+        sprite.x = meta.anchorX + meta.offsetX;
+        sprite.y = meta.anchorY + meta.offsetY;
+        sprite.width = meta.worldWidth;
+        sprite.height = meta.worldHeight;
+        addStaticSprite(
+          sprite,
+          staticEntry.uMin,
+          staticEntry.uMax,
+          staticEntry.vMin,
+          staticEntry.vMax,
+          staticEntry.minX,
+          staticEntry.maxX,
+          staticEntry.minY,
+          staticEntry.maxY
+        );
+        return;
+      }
+
+      if (staticEntry.kind === 'fencePost') {
+        const post = staticEntry.post;
+        const meta = post.isGatePost ? gatePostSprite : cornerPostSprite;
+        if (!meta) return;
+        const tex = getSubTexture(
+          meta.sheet,
+          meta.sheetIndex,
+          meta.sx,
+          meta.sy,
+          meta.sw,
+          meta.sh
+        );
+        if (!tex) return;
+        const postAnchorX = (post.prism.bLeft.x + post.prism.bRight.x) * 0.5;
+        const postAnchorY = (post.prism.bBack.y + post.prism.bFront.y) * 0.5;
+        const sprite = new Sprite(tex);
+        sprite.x = postAnchorX + meta.offsetX;
+        sprite.y = postAnchorY + meta.offsetY;
+        sprite.width = meta.worldWidth;
+        sprite.height = meta.worldHeight;
+        addStaticSprite(
+          sprite,
+          staticEntry.uMin,
+          staticEntry.uMax,
+          staticEntry.vMin,
+          staticEntry.vMax,
+          staticEntry.minX,
+          staticEntry.maxX,
+          staticEntry.minY,
+          staticEntry.maxY
+        );
+        return;
+      }
+
+      const meta = urbanPropSprites.get(staticEntry.prop.id);
+      if (!meta) return;
+      const tex = getSubTexture(
+        meta.sheet,
+        meta.sheetIndex,
+        meta.sx,
+        meta.sy,
+        meta.sw,
+        meta.sh
+      );
+      if (!tex) return;
+      const sprite = new Sprite(tex);
+      sprite.x = meta.anchorX + meta.offsetX;
+      sprite.y = meta.anchorY + meta.offsetY;
+      sprite.width = meta.worldWidth;
+      sprite.height = meta.worldHeight;
+      const propZIndex = addStaticSprite(
+        sprite,
+        staticEntry.uMin,
+        staticEntry.uMax,
+        staticEntry.vMin,
+        staticEntry.vMax,
+        staticEntry.minX,
+        staticEntry.maxX,
+        staticEntry.minY,
+        staticEntry.maxY
+      );
+      attachStaticLightSprites(staticEntry.prop.id, propZIndex);
+    };
+
+    if (qbEntities.length > 0) {
+      const interleaved = mergeEntitiesIntoBackToFrontOrder(
+        staticItems as StaticScene3DItem[],
+        qbEntities
+      );
+      for (let i = 0; i < interleaved.length; i++) {
+        const entry = interleaved[i];
+        if (entry.kind === 'entity') {
+          const qbBaked = bakedQuickBoxes.get(entry.entity.id);
+          if (!qbBaked) continue;
+          const sprite = new Sprite(qbBaked.texture);
+          sprite.x = qbBaked.drawX;
+          sprite.y = qbBaked.drawY;
+          sprite.width = qbBaked.worldWidth;
+          sprite.height = qbBaked.worldHeight;
+          const qbZIndex = addStaticSprite(
+            sprite,
+            entry.entity.uMin,
+            entry.entity.uMax,
+            entry.entity.vMin,
+            entry.entity.vMax,
+            qbBaked.drawX,
+            qbBaked.drawX + qbBaked.worldWidth,
+            qbBaked.drawY,
+            qbBaked.drawY + qbBaked.worldHeight
+          );
+          attachStaticLightSprites(entry.entity.id, qbZIndex);
+        } else {
+          appendStaticEntry(entry.item);
+        }
+      }
+    } else {
+      for (let i = 0; i < staticItems.length; i++) {
+        appendStaticEntry(staticItems[i]);
+      }
+    }
+
+    // 5. Shelf-pack all residential glowing window overlays into compact shared GPU atlas sheet(s)
+    //    and mount them in `scene3DLayer` at `buildingSprite.zIndex + 0.1` for 100% native Z-occlusion
+    if (pendingWindowBakes.length > 0) {
+      const sheets: Array<{
+        canvas: HTMLCanvasElement;
+        ctx: CanvasRenderingContext2D;
+        placed: Array<{
+          zIndex: number;
+          sx: number;
+          sy: number;
+          sw: number;
+          sh: number;
+          drawX: number;
+          drawY: number;
+        }>;
+      }> = [];
+
+      const createSheet = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = WINDOW_ATLAS_MAX_SIZE;
+        canvas.height = WINDOW_ATLAS_MAX_SIZE;
+        const ctx = canvas.getContext('2d')!;
+        const s = { canvas, ctx, placed: [] as typeof sheets[number]['placed'] };
+        sheets.push(s);
+        return s;
+      };
+
+      let curSheet = createSheet();
+      let cursorX = WINDOW_ATLAS_GUTTER;
+      let cursorY = WINDOW_ATLAS_GUTTER;
+      let rowHeight = 0;
+
+      for (let i = 0; i < pendingWindowBakes.length; i++) {
+        const job = pendingWindowBakes[i];
+        const sw = Math.min(WINDOW_ATLAS_MAX_SIZE - WINDOW_ATLAS_GUTTER * 2, job.worldWidth);
+        const sh = Math.min(WINDOW_ATLAS_MAX_SIZE - WINDOW_ATLAS_GUTTER * 2, job.worldHeight);
+
+        if (cursorX + sw + WINDOW_ATLAS_GUTTER > WINDOW_ATLAS_MAX_SIZE) {
+          cursorX = WINDOW_ATLAS_GUTTER;
+          cursorY += rowHeight + WINDOW_ATLAS_GUTTER;
+          rowHeight = 0;
+        }
+        if (cursorY + sh + WINDOW_ATLAS_GUTTER > WINDOW_ATLAS_MAX_SIZE) {
+          curSheet = createSheet();
+          cursorX = WINDOW_ATLAS_GUTTER;
+          cursorY = WINDOW_ATLAS_GUTTER;
+          rowHeight = 0;
+        }
+
+        const wCtx = curSheet.ctx;
+        wCtx.save();
+        wCtx.beginPath();
+        wCtx.rect(cursorX, cursorY, sw, sh);
+        wCtx.clip();
+        wCtx.translate(cursorX - job.minX, cursorY - job.minY);
+
+        for (let q = 0; q < job.quads.length; q++) {
+          const wq = job.quads[q];
+          wCtx.globalAlpha = wq.brightness;
+          wCtx.shadowBlur = wq.shadowBlur;
+          wCtx.shadowColor = wq.glowColor;
+          wCtx.fillStyle = wq.fillColor;
+          wCtx.beginPath();
+          wCtx.moveTo(wq.x0, wq.y0);
+          wCtx.lineTo(wq.x1, wq.y1);
+          wCtx.lineTo(wq.x2, wq.y2);
+          wCtx.lineTo(wq.x3, wq.y3);
+          wCtx.closePath();
+          wCtx.fill();
+        }
+        wCtx.restore();
+
+        curSheet.placed.push({
+          zIndex: job.zIndex,
+          sx: cursorX,
+          sy: cursorY,
+          sw,
+          sh,
+          drawX: job.minX,
+          drawY: job.minY,
+        });
+
+        cursorX += sw + WINDOW_ATLAS_GUTTER;
+        if (sh > rowHeight) rowHeight = sh;
+      }
+
+      for (let si = 0; si < sheets.length; si++) {
+        const s = sheets[si];
+        if (s.placed.length === 0) {
+          s.canvas.width = 0;
+          s.canvas.height = 0;
+          continue;
+        }
+        const source = new CanvasSource({
+          resource: s.canvas,
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          resolution: 1,
+          autoGenerateMipmaps: false,
+        });
+        this.ownedScene3DSources.push(source);
+        this.ownedWindowAtlasCanvases.push(s.canvas);
+
+        for (let pi = 0; pi < s.placed.length; pi++) {
+          const p = s.placed[pi];
+          const tex = new Texture({
+            source,
+            frame: new Rectangle(p.sx, p.sy, p.sw, p.sh),
+          });
+          this.ownedScene3DTextures.push(tex);
+
+          const sp = new Sprite(tex);
+          sp.blendMode = 'add';
+          sp.x = p.drawX;
+          sp.y = p.drawY;
+          sp.width = p.sw;
+          sp.height = p.sh;
+          sp.zIndex = p.zIndex;
+          sp.visible = false;
+          this.scene3DLayer.addChild(sp);
+          this.buildingWindowSprites.push(sp);
+        }
+      }
+    }
+
+    this.lastAppliedLampIntensityKey = -1;
+    this.lastAppliedWindowAlphaKey = -1;
+    this.currentScene3DKey = key;
+  }
+
+  /**
+   * Updates dynamic sun/moon shadows, ground-only `multiply` lightmap (strictly beneath 3D buildings),
+   * 3D building ambient tint, per-vehicle street-lamp illumination, and Z-occluded bulbs, cones & windows.
+   */
+  updateDayNightLighting(
+    gameMinutes: number,
+    activeCouriers: readonly PixiActiveCourierInput[],
+    _baseDepot: BaseDepotSpec,
+    viewBounds: WorldViewBounds,
+    vw: number,
+    vh: number,
+    camX: number,
+    camY: number,
+    effectiveZoom: number
+  ): void {
+    if (!this.isReady() || !this.app) return;
+
+    if (!this.lightingEnabled) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      return;
+    }
+
+    const state = computeDayNightLighting(gameMinutes);
+
+    // 1. Dynamic cast shadows (rebuilt strictly when quantized shadow vector/alpha changes)
+    this.rebuildDynamicShadows(state.shadowDx, state.shadowDy, state.shadowAlpha);
+
+    // 2. Apply smooth ambient tint to static 3D solids (buildings, props, parked vehicles)
+    this.applyBuildingAmbientTint(state.buildingAmbientTintHex);
+
+    // 3. Zero-cost fast path during full bright daylight
+    if (state.isFullDaylight) {
+      if (this.lightmapSprite) {
+        this.lightmapSprite.visible = false;
+      }
+      this.applyStaticLampLightVisibility(0);
+      this.applyBuildingWindowVisibility(0);
+      for (const slot of this.activeCourierPool.values()) {
+        if (slot.sprite.visible) {
+          slot.sprite.tint = 0xffffff;
+        }
+      }
+      for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+        this.vehicleBloomPool[i].visible = false;
+      }
+      return;
+    }
+
+    if (!this.lightmapRT || !this.lightmapSprite || !this.radialGlowTexture || !this.headlightConeTexture) {
+      return;
+    }
+
+    const nightInt = state.nightLightsIntensity;
+    this.applyStaticLampLightVisibility(nightInt);
+    this.applyBuildingWindowVisibility(state.warmWindowAlpha);
+
+    this.ensureLightmapSize(vw, vh);
+
+    let glowIdx = 0;
+    let coneIdx = 0;
+    let vehicleBloomIdx = 0;
+
+    const pushLightmapGlow = (
+      x: number,
+      y: number,
+      radiusX: number,
+      radiusY: number,
+      tint: number,
+      alpha: number
+    ) => {
+      if (alpha <= 0.01) return;
+      if (
+        x + radiusX < viewBounds.minX ||
+        x - radiusX > viewBounds.maxX ||
+        y + radiusY < viewBounds.minY ||
+        y - radiusY > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(
+        this.lightmapGlowPool,
+        this.lightmapScene,
+        this.radialGlowTexture!,
+        0.5,
+        0.5,
+        glowIdx++
+      );
+      sp.position.set(x, y);
+      sp.width = radiusX * 2;
+      sp.height = radiusY * 2;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.visible = true;
+    };
+
+    const pushVehicleBloom = (
+      x: number,
+      y: number,
+      radius: number,
+      tint: number,
+      alpha: number,
+      zIndex: number
+    ) => {
+      if (alpha <= 0.01) return;
+      if (
+        x + radius < viewBounds.minX ||
+        x - radius > viewBounds.maxX ||
+        y + radius < viewBounds.minY ||
+        y - radius > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(
+        this.vehicleBloomPool,
+        this.scene3DLayer,
+        this.radialGlowTexture!,
+        0.5,
+        0.5,
+        vehicleBloomIdx++
+      );
+      const diameter = radius * 2;
+      sp.position.set(x, y);
+      sp.width = diameter;
+      sp.height = diameter;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.zIndex = zIndex;
+      sp.visible = true;
+    };
+
+    const pushHeadlightCone = (
+      x: number,
+      y: number,
+      angle: number,
+      length: number,
+      width: number,
+      tint: number,
+      alpha: number
+    ) => {
+      if (alpha <= 0.01) return;
+      const cullR = length + 20;
+      if (
+        x + cullR < viewBounds.minX ||
+        x - cullR > viewBounds.maxX ||
+        y + cullR < viewBounds.minY ||
+        y - cullR > viewBounds.maxY
+      ) {
+        return;
+      }
+      const sp = this.getPooledSprite(
+        this.lightmapConePool,
+        this.lightmapScene,
+        this.headlightConeTexture!,
+        0.05,
+        0.5,
+        coneIdx++
+      );
+      sp.position.set(x, y);
+      sp.rotation = angle;
+      sp.width = length;
+      sp.height = width;
+      sp.tint = tint;
+      sp.alpha = alpha;
+      sp.visible = true;
+    };
+
+    const streetCoords = this.streetLampLightCoords;
+    const lampRadiusSq = 75 * 75;
+
+    // 4. Update per-vehicle tint (brightening smoothly under street lamps) + ground light pools & headlights
+    if (nightInt > 0.01) {
+      const bloomScale = 0.22 * nightInt;
+
+      // 4a. Ground-only elliptical light pools for physical static lights
+      const sceneLights = this.sceneStaticLights;
+      for (let i = 0; i < sceneLights.length; i++) {
+        const lt = sceneLights[i];
+        pushLightmapGlow(lt.x, lt.y, lt.radiusX, lt.radiusY, lt.tint, lt.alpha * nightInt);
+      }
+
+      // 4b. Active couriers: headlight cones on ground, Z-occluded headlight/taillight dots,
+      //     and dynamic vehicle tint brightening when passing within 75px of a street lamp
+      for (let i = 0; i < activeCouriers.length; i++) {
+        const c = activeCouriers[i];
+        const slot = this.activeCourierPool.get(c.slotIndex);
+        let courierZ = this.maxStaticZIndex + 10;
+
+        if (slot && slot.sprite.visible) {
+          courierZ = slot.sprite.zIndex;
+          let minDistSq = lampRadiusSq;
+          for (let li = 0; li < streetCoords.length; li++) {
+            const dx = c.x - streetCoords[li].x;
+            const dy = c.y - streetCoords[li].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < minDistSq) {
+              minDistSq = dSq;
+            }
+          }
+          if (minDistSq < lampRadiusSq) {
+            const factor = smoothstepUnit(75, 18, Math.sqrt(minDistSq)) * nightInt;
+            slot.sprite.tint = lerpTintHex(state.buildingAmbientTintHex, 0xfff2d6, factor);
+          } else {
+            slot.sprite.tint = state.buildingAmbientTintHex;
+          }
+        }
+
+        const cosA = Math.cos(c.angle);
+        const sinA = Math.sin(c.angle);
+        const isVan = c.vehicleType === 'van';
+        const isScooter = c.vehicleType === 'scooter';
+
+        const frontOff = isVan ? 11 : isScooter ? 6.5 : 5;
+        const rearOff = isVan ? 10 : isScooter ? 5.5 : 4.5;
+        const zOff = isVan ? 5.5 : 4.5;
+
+        const hx = c.x + cosA * frontOff;
+        const hy = c.y + sinA * frontOff - zOff;
+        const rx = c.x - cosA * rearOff;
+        const ry = c.y - sinA * rearOff - zOff;
+
+        const coneLen = isVan ? 104 : isScooter ? 72 : 48;
+        const coneW = isVan ? 58 : isScooter ? 40 : 28;
+        const coneAlpha = (isVan ? 0.98 : isScooter ? 0.88 : 0.72) * nightInt;
+
+        pushHeadlightCone(hx, hy, c.angle, coneLen, coneW, 0xfff4d6, coneAlpha);
+        const vehR = isVan ? 30 : 20;
+        pushLightmapGlow(c.x, c.y - 4, vehR, vehR * 0.65, 0xffe8ba, 0.48 * nightInt);
+
+        // Front headlight dot & red taillight bloom inside scene3DLayer (100% occluded behind buildings)
+        pushVehicleBloom(hx, hy, isVan ? 9.0 : 6.2, 0xfff8df, bloomScale * 1.4, courierZ + 0.2);
+        pushVehicleBloom(rx, ry, isVan ? 7.2 : 5.0, 0xff3b30, bloomScale * 1.25, courierZ + 0.2);
+      }
+    } else {
+      for (let i = 0; i < activeCouriers.length; i++) {
+        const slot = this.activeCourierPool.get(activeCouriers[i].slotIndex);
+        if (slot && slot.sprite.visible) {
+          slot.sprite.tint = state.buildingAmbientTintHex;
+        }
+      }
+    }
+
+    // Hide unused pooled sprites from previous frame
+    for (let i = glowIdx; i < this.lightmapGlowPool.length; i++) {
+      this.lightmapGlowPool[i].visible = false;
+    }
+    for (let i = coneIdx; i < this.lightmapConePool.length; i++) {
+      this.lightmapConePool[i].visible = false;
+    }
+    for (let i = vehicleBloomIdx; i < this.vehicleBloomPool.length; i++) {
+      this.vehicleBloomPool[i].visible = false;
+    }
+
+    // Transform offscreen lightmap scene at 1/4 screen scale synchronized with camera
+    this.lightmapScene.scale.set(effectiveZoom * LIGHTMAP_SCALE, effectiveZoom * LIGHTMAP_SCALE);
+    this.lightmapScene.position.set(
+      (vw * 0.5 - camX * effectiveZoom) * LIGHTMAP_SCALE,
+      (vh * 0.5 - camY * effectiveZoom) * LIGHTMAP_SCALE
+    );
+
+    this.reusableClearColor[0] = state.ambientR;
+    this.reusableClearColor[1] = state.ambientG;
+    this.reusableClearColor[2] = state.ambientB;
+    this.reusableClearColor[3] = 1;
+
+    this.app.renderer.render({
+      container: this.lightmapScene,
+      target: this.lightmapRT,
+      clear: true,
+      clearColor: this.reusableClearColor,
+    });
+
+    this.lightmapSprite.position.set(0, 0);
+    this.lightmapSprite.width = this.lightmapRtW / LIGHTMAP_SCALE;
+    this.lightmapSprite.height = this.lightmapRtH / LIGHTMAP_SCALE;
+    this.lightmapSprite.visible = true;
+  }
+
+  /**
+   * Renders the Base loading zone and active orange courier routes on `groundOverlayLayer`
+   * (strictly below `streetLabelsLayer`, `shadowLayer`, and `scene3DLayer`).
+   */
+  syncGroundOverlays(
+    loadingZone: BaseLoadingZoneSpec | null,
+    routes: readonly (readonly Point[])[],
+    invScale: number
+  ): void {
+    if (!this.isReady()) return;
+
+    const qInv = Math.round(invScale * 200);
+    let key = loadingZone
+      ? `lz:${loadingZone.uMin},${loadingZone.uMax},${loadingZone.vMin},${loadingZone.vMax}`
+      : 'lz:none';
+    if (routes.length > 0) {
+      key += `|s:${qInv}|r:`;
+      for (let i = 0; i < routes.length; i++) {
+        const r = routes[i];
+        const len = r.length;
+        if (len < 2) continue;
+        const first = r[0];
+        const mid = r[len >> 1];
+        const last = r[len - 1];
+        let checksum = 0;
+        for (let p = 0; p < len; p++) {
+          const pt = r[p];
+          checksum = (Math.imul(checksum, 31) + Math.round(pt.x) * 17 + Math.round(pt.y)) | 0;
+        }
+        key += `${len}:${Math.round(first.x)},${Math.round(first.y)}>${Math.round(mid.x)},${Math.round(mid.y)}>${Math.round(last.x)},${Math.round(last.y)}#${checksum};`;
+      }
+    }
+
+    if (key === this.lastGroundOverlayKey) {
+      return;
+    }
+    this.lastGroundOverlayKey = key;
+
+    const gfx = this.groundOverlayGfx;
+    gfx.clear();
+
+    if (loadingZone) {
+      const p0 = isoToCanvas(loadingZone.uMin, loadingZone.vMin);
+      const p1 = isoToCanvas(loadingZone.uMax, loadingZone.vMin);
+      const p2 = isoToCanvas(loadingZone.uMax, loadingZone.vMax);
+      const p3 = isoToCanvas(loadingZone.uMin, loadingZone.vMax);
+
+      gfx
+        .moveTo(p0.x, p0.y)
+        .lineTo(p1.x, p1.y)
+        .lineTo(p2.x, p2.y)
+        .lineTo(p3.x, p3.y)
+        .closePath()
+        .fill({ color: 0xf59e0b, alpha: 0.13 });
+
+      const borderPts = [p0, p1, p2, p3];
+      for (let e = 0; e < 4; e++) {
+        const a = borderPts[e];
+        const b = borderPts[(e + 1) & 3];
+        this.traceDashedSegment(gfx, a.x, a.y, b.x, b.y, 4, 3);
+      }
+      gfx.stroke({
+        color: 0xf59e0b,
+        alpha: 0.72,
+        width: 1.25,
+        cap: 'round',
+        join: 'round',
+      });
+
+      const dockIn0 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMin + 2.0);
+      const dockIn1 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMin + 2.0);
+      const dockIn2 = isoToCanvas(loadingZone.uMax - 0.6, loadingZone.vMax - 2.0);
+      const dockIn3 = isoToCanvas(loadingZone.uMax - 3.2, loadingZone.vMax - 2.0);
+      gfx
+        .moveTo(dockIn0.x, dockIn0.y)
+        .lineTo(dockIn1.x, dockIn1.y)
+        .lineTo(dockIn2.x, dockIn2.y)
+        .lineTo(dockIn3.x, dockIn3.y)
+        .closePath()
+        .fill({ color: 0xf97316, alpha: 0.34 });
+
+      const tip = isoToCanvas(loadingZone.stopU + 2.4, loadingZone.stopV);
+      const wingL = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV - 3.0);
+      const wingR = isoToCanvas(loadingZone.stopU - 1.6, loadingZone.stopV + 3.0);
+      gfx
+        .moveTo(wingL.x, wingL.y)
+        .lineTo(tip.x, tip.y)
+        .lineTo(wingR.x, wingR.y)
+        .stroke({
+          color: 0xfbbf24,
+          alpha: 0.78,
+          width: 1.35,
+          cap: 'round',
+          join: 'round',
+        });
+    }
+
+    let hasValidRoute = false;
+    for (let i = 0; i < routes.length; i++) {
+      if (routes[i].length >= 2) {
+        hasValidRoute = true;
+        break;
+      }
+    }
+
+    if (hasValidRoute) {
+      for (let i = 0; i < routes.length; i++) {
+        const route = routes[i];
+        if (route.length < 2) continue;
+        gfx.moveTo(route[0].x, route[0].y);
+        for (let p = 1; p < route.length; p++) {
+          gfx.lineTo(route[p].x, route[p].y);
+        }
+      }
+      gfx.stroke({
+        color: 0x0f172a,
+        alpha: 0.58,
+        width: 4.2 * invScale,
+        cap: 'round',
+        join: 'round',
+      });
+
+      for (let i = 0; i < routes.length; i++) {
+        const route = routes[i];
+        if (route.length < 2) continue;
+        gfx.moveTo(route[0].x, route[0].y);
+        for (let p = 1; p < route.length; p++) {
+          gfx.lineTo(route[p].x, route[p].y);
+        }
+      }
+      gfx.stroke({
+        color: 0xf97316,
+        alpha: 1,
+        width: 2.1 * invScale,
+        cap: 'round',
+        join: 'round',
+      });
+    }
+  }
+
+  /**
+   * Synchronizes all dynamic 3D entities (bike/scooter shelter, parked fleet vans, and active
+   * couriers) inside `scene3DLayer` using reusable offscreen-canvas GPU sprite pools and exact
+   * transitive isometric `zIndex` interleaving with buildings, fences, trees, and QuickBox lockers.
+   */
+  syncDynamicEntities(input: PixiDynamicEntitiesInput): void {
+    if (!this.isReady()) return;
+
+    const { rack, parkedBikeIndices, parkedScooters, parkedVans, activeCouriers, invScale } = input;
+    const spriteScale = Math.max(1, input.spriteScale);
+
+    // 1. Base bike & scooter shelter
+    if (rack !== this.cachedRackRef || rack.id !== this.cachedRackId) {
+      const r0 = isoToCanvas(rack.uMin, rack.vMin);
+      const r1 = isoToCanvas(rack.uMax, rack.vMin);
+      const r2 = isoToCanvas(rack.uMax, rack.vMax);
+      const r3 = isoToCanvas(rack.uMin, rack.vMax);
+      const minX = Math.floor(Math.min(r0.x, r1.x, r2.x, r3.x) - 14);
+      const maxX = Math.ceil(Math.max(r0.x, r1.x, r2.x, r3.x) + 14);
+      const minY = Math.floor(Math.min(r0.y, r1.y, r2.y, r3.y) - 26);
+      const maxY = Math.ceil(Math.max(r0.y, r1.y, r2.y, r3.y) + 10);
+      this.cachedRackRef = rack;
+      this.cachedRackId = rack.id;
+      this.cachedRackBounds = {
+        minX,
+        minY,
+        worldW: Math.max(1, maxX - minX),
+        worldH: Math.max(1, maxY - minY),
+      };
+    }
+
+    const {
+      minX: rackMinX,
+      minY: rackMinY,
+      worldW: rackWorldW,
+      worldH: rackWorldH,
+    } = this.cachedRackBounds;
+
+    const bikeKey = parkedBikeIndices.join(',');
+    const scooterKey = parkedScooters.map((s) => `${s.index}:${s.modelId}`).join(',');
+    const rackStateKey = `${rack.id}|${rackMinX},${rackMinY}|b:${bikeKey}|s:${scooterKey}|sc:${spriteScale}`;
+
+    this.bikeRackSlot = this.ensureDynamicSlot(
+      this.bikeRackSlot,
+      rackWorldW,
+      rackWorldH,
+      spriteScale
+    );
+    const rackSlot = this.bikeRackSlot;
+    if (rackSlot.lastStateKey !== rackStateKey) {
+      const rCtx = rackSlot.ctx;
+      rCtx.setTransform(1, 0, 0, 1, 0, 0);
+      rCtx.clearRect(0, 0, rackSlot.canvas.width, rackSlot.canvas.height);
+      rCtx.save();
+      rCtx.setTransform(
+        spriteScale,
+        0,
+        0,
+        spriteScale,
+        -rackMinX * spriteScale,
+        -rackMinY * spriteScale
+      );
+      drawBikeRackWithOptionalBike(rCtx, rack, parkedBikeIndices, parkedScooters);
+      rCtx.restore();
+      rackSlot.source.update();
+      rackSlot.sprite.x = rackMinX;
+      rackSlot.sprite.y = rackMinY;
+      rackSlot.sprite.width = rackWorldW;
+      rackSlot.sprite.height = rackWorldH;
+      rackSlot.lastStateKey = rackStateKey;
+      rackSlot.lastScene3DKey = null;
+    }
+    if (rackSlot.lastScene3DKey !== this.currentScene3DKey) {
+      rackSlot.sprite.zIndex = this.computeDynamicZIndex(rack);
+      rackSlot.lastScene3DKey = this.currentScene3DKey;
+    }
+    rackSlot.sprite.visible = true;
+
+    // 2. Parked fleet vans on Base stalls P1–P8
+    const activeParkedIndices = this.reusableActiveParkedIndices;
+    activeParkedIndices.clear();
+
+    for (let i = 0; i < parkedVans.length; i++) {
+      const van = parkedVans[i];
+      activeParkedIndices.add(van.vanIndex);
+
+      const existing = this.parkedVanPool.get(van.vanIndex) ?? null;
+      const slot = this.ensureDynamicSlot(
+        existing,
+        PARKED_VAN_WORLD_W,
+        PARKED_VAN_WORLD_H,
+        spriteScale
+      );
+      if (slot !== existing) {
+        this.parkedVanPool.set(van.vanIndex, slot);
+      }
+
+      const vanStateKey = `${van.vanIndex}|${Math.round(van.x * 10)},${Math.round(van.y * 10)}|${Math.round(van.angle * 100)}|${van.condition}|${van.tier}|${spriteScale}`;
+      if (slot.lastStateKey !== vanStateKey) {
+        const vCtx = slot.ctx;
+        vCtx.setTransform(1, 0, 0, 1, 0, 0);
+        vCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+        vCtx.save();
+        vCtx.setTransform(spriteScale, 0, 0, spriteScale, 0, 0);
+        drawIsometricDeliveryVan(vCtx, {
+          x: PARKED_VAN_ORIGIN_X,
+          y: PARKED_VAN_ORIGIN_Y,
+          angle: van.angle,
+          wheelPhase: 0,
+          condition: van.condition,
+          tier: van.tier,
+        });
+        vCtx.restore();
+        slot.source.update();
+        slot.sprite.x = van.x - PARKED_VAN_ORIGIN_X;
+        slot.sprite.y = van.y - PARKED_VAN_ORIGIN_Y;
+        slot.sprite.width = PARKED_VAN_WORLD_W;
+        slot.sprite.height = PARKED_VAN_WORLD_H;
+        slot.lastStateKey = vanStateKey;
+        slot.lastScene3DKey = null;
+      }
+      if (slot.lastScene3DKey !== this.currentScene3DKey) {
+        slot.sprite.zIndex = this.computeDynamicZIndex({
+          uMin: van.u - 5.0,
+          uMax: van.u + 5.0,
+          vMin: van.v - 9.6,
+          vMax: van.v + 9.6,
+        });
+        slot.lastScene3DKey = this.currentScene3DKey;
+      }
+      slot.sprite.visible = true;
+    }
+
+    for (const [vanIndex, slot] of this.parkedVanPool.entries()) {
+      if (!activeParkedIndices.has(vanIndex)) {
+        slot.sprite.visible = false;
+      }
+    }
+
+    // 3. Active couriers on route (<= 6 slots)
+    const visibleCourierSlots = this.reusableVisibleCourierSlots;
+    visibleCourierSlots.clear();
+    const qInv = Math.round(invScale * 100);
+
+    for (let i = 0; i < activeCouriers.length; i++) {
+      const c = activeCouriers[i];
+      visibleCourierSlots.add(c.slotIndex);
+
+      const existing = this.activeCourierPool.get(c.slotIndex) ?? null;
+      const slot = this.ensureDynamicSlot(
+        existing,
+        ACTIVE_COURIER_WORLD_W,
+        ACTIVE_COURIER_WORLD_H,
+        spriteScale
+      );
+      if (slot !== existing) {
+        this.activeCourierPool.set(c.slotIndex, slot);
+      }
+
+      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 100)}|${Math.round(c.wheelPhase * 20)}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.cargoCount}/${c.cargoCapacity}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${qInv}|${spriteScale}`;
+      if (slot.lastStateKey !== courierStateKey) {
+        const cCtx = slot.ctx;
+        cCtx.setTransform(1, 0, 0, 1, 0, 0);
+        cCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+        cCtx.save();
+        cCtx.setTransform(
+          spriteScale,
+          0,
+          0,
+          spriteScale,
+          (ACTIVE_COURIER_ORIGIN_X - c.x) * spriteScale,
+          (ACTIVE_COURIER_ORIGIN_Y - c.y) * spriteScale
+        );
+        if (c.vehicleType === 'van') {
+          drawIsometricDeliveryVan(cCtx, {
+            x: c.x,
+            y: c.y,
+            angle: c.angle,
+            wheelPhase: c.wheelPhase,
+            isDelivering: c.isDelivering,
+            condition: c.condition ?? 'used',
+            tier: c.tier ?? 'standard',
+            courierSlotIndex: c.slotIndex,
+            cargoCount: c.cargoCount,
+            cargoCapacity: c.cargoCapacity,
+            invScale,
+          });
+        } else if (c.vehicleType === 'scooter') {
+          drawIsometricScooter(cCtx, {
+            x: c.x,
+            y: c.y,
+            angle: c.angle,
+            withRider: c.withRider,
+            wheelPhase: c.wheelPhase,
+            modelId: c.scooterModelId ?? 'scooter_city',
+            isDelivering: c.isDelivering,
+            courierSlotIndex: c.slotIndex,
+            cargoCount: c.cargoCount,
+            cargoCapacity: c.cargoCapacity,
+            invScale,
+          });
+        } else {
+          drawIsometricBicycle(cCtx, {
+            x: c.x,
+            y: c.y,
+            angle: c.angle,
+            withRider: c.withRider,
+            wheelPhase: c.wheelPhase,
+            isDelivering: c.isDelivering,
+            courierSlotIndex: c.slotIndex,
+            cargoCount: c.cargoCount,
+            cargoCapacity: c.cargoCapacity,
+            invScale,
+          });
+        }
+        cCtx.restore();
+        slot.source.update();
+        slot.lastStateKey = courierStateKey;
+      }
+
+      slot.sprite.x = c.x - ACTIVE_COURIER_ORIGIN_X;
+      slot.sprite.y = c.y - ACTIVE_COURIER_ORIGIN_Y;
+      slot.sprite.width = ACTIVE_COURIER_WORLD_W;
+      slot.sprite.height = ACTIVE_COURIER_WORLD_H;
+      slot.sprite.zIndex = this.computeDynamicZIndex({
+        uMin: c.uMin,
+        uMax: c.uMax,
+        vMin: c.vMin,
+        vMax: c.vMax,
+      });
+      slot.sprite.visible = true;
+    }
+
+    for (const [slotIndex, slot] of this.activeCourierPool.entries()) {
+      if (!visibleCourierSlots.has(slotIndex)) {
+        slot.sprite.visible = false;
+      }
+    }
+  }
+
+  /**
+   * Hides GPU ground overlays, street labels, lighting, and dynamic 3D entity sprites (2D footprint mode).
+   */
+  clearDynamicAndOverlays(): void {
+    if (this.lastGroundOverlayKey !== null) {
+      this.groundOverlayGfx.clear();
+      this.lastGroundOverlayKey = null;
+    }
+    this.streetLabelsLayer.visible = false;
+    this.setLightingEnabled(false);
+    if (this.bikeRackSlot) {
+      this.bikeRackSlot.sprite.visible = false;
+    }
+    for (const slot of this.parkedVanPool.values()) {
+      slot.sprite.visible = false;
+    }
+    for (const slot of this.activeCourierPool.values()) {
+      slot.sprite.visible = false;
+    }
+  }
+
+  /**
+   * Resizes the WebGL renderer and quarter-resolution lightmap only when viewport or DPR changes.
+   */
+  resize(width: number, height: number, resolution: number): void {
+    const safeW = Math.max(1, Math.round(width));
+    const safeH = Math.max(1, Math.round(height));
+    const safeRes = Math.max(1, resolution);
+
+    if (
+      safeW === this.lastWidth &&
+      safeH === this.lastHeight &&
+      Math.abs(safeRes - this.lastResolution) < 1e-4
+    ) {
+      return;
+    }
+
+    this.lastWidth = safeW;
+    this.lastHeight = safeH;
+    this.lastResolution = safeRes;
+
+    if (!this.isReady() || !this.app) return;
+
+    this.app.renderer.resolution = safeRes;
+    this.app.renderer.resize(safeW, safeH);
+    this.ensureLightmapSize(safeW, safeH);
+  }
+
+  /**
+   * Synchronizes the world container transform 1:1 with the 2D camera math and renders one WebGL frame.
+   */
+  renderFrame(
+    vw: number,
+    vh: number,
+    camX: number,
+    camY: number,
+    effectiveZoom: number
+  ): void {
+    if (!this.isReady() || !this.app) return;
+
+    const worldPosX = vw * 0.5 - camX * effectiveZoom;
+    const worldPosY = vh * 0.5 - camY * effectiveZoom;
+    this.groundStageContainer.scale.set(effectiveZoom, effectiveZoom);
+    this.groundStageContainer.position.set(worldPosX, worldPosY);
+    this.foregroundWorldContainer.scale.set(effectiveZoom, effectiveZoom);
+    this.foregroundWorldContainer.position.set(worldPosX, worldPosY);
+    this.app.render();
+  }
+
+  /**
+   * Releases all GPU textures, RenderTexture lightmaps, street labels, dynamic pools, and WebGL renderer.
+   */
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.ready = false;
+    this.initializing = false;
+    this.pendingGroundBuffer = null;
+    this.currentGroundKey = null;
+    this.pendingScene3D = null;
+    this.currentScene3DKey = null;
+    this.lastGroundOverlayKey = null;
+    this.lastShadowKey = null;
+
+    this.clearGroundLayer();
+    this.clearStreetLabelsLayer();
+    this.clearScene3DLayers();
+    this.clearDynamicPool();
+    this.destroyLightingResources();
+
+    const overlayChildren = this.groundOverlayLayer.removeChildren();
+    for (let i = 0; i < overlayChildren.length; i++) {
+      overlayChildren[i].destroy({ children: true, context: true });
+    }
+
+    const shadowChildren = this.shadowLayer.removeChildren();
+    for (let i = 0; i < shadowChildren.length; i++) {
+      shadowChildren[i].destroy({ children: true, context: true });
+    }
+
+    if (this.app) {
+      const app = this.app;
+      this.app = null;
+      const view = app.canvas;
+      try {
+        app.destroy(
+          { removeView: true },
+          { children: true, texture: true, textureSource: true }
+        );
+      } catch {
+        if (view && view.parentNode) {
+          view.parentNode.removeChild(view);
+        }
+      }
+    } else if (this.hostEl) {
+      while (this.hostEl.firstChild) {
+        this.hostEl.removeChild(this.hostEl.firstChild);
+      }
+    }
+
+    this.hostEl = null;
+  }
+
+  /**
+   * Rebuilds all sun/moon cast shadows in 1 batched GPU Graphics object strictly when the
+   * quantized shadow vector or opacity actually changes (0 ms cost on stationary/most frames).
+   */
+  private rebuildDynamicShadows(shadowDx: number, shadowDy: number, shadowAlpha: number): void {
+    const qDx = Math.round(shadowDx * 25);
+    const qDy = Math.round(shadowDy * 25);
+    const qAlpha = Math.round(shadowAlpha * 100);
+    const key = `${qDx}|${qDy}|${qAlpha}|${this.currentScene3DKey ?? ''}`;
+    if (key === this.lastShadowKey) return;
+    this.lastShadowKey = key;
+
+    const gfx = this.shadowGfx;
+    gfx.clear();
+    if (shadowAlpha <= 0.004 || this.shadowCasters.length === 0) {
+      return;
+    }
+
+    const casters = this.shadowCasters;
+    for (let i = 0; i < casters.length; i++) {
+      const c = casters[i];
+      let ox = shadowDx * c.height;
+      let oy = shadowDy * c.height;
+      const len = Math.hypot(ox, oy);
+      if (len > MAX_DYNAMIC_SHADOW_LEN) {
+        const s = MAX_DYNAMIC_SHADOW_LEN / len;
+        ox *= s;
+        oy *= s;
+      }
+
+      if (c.kind === 'quad') {
+        // Exact convex 6-gon shadow footprint across all 360° light directions (zero self-overlap)
+        const duS = ox * 0.5 + oy;
+        const dvS = ox * 0.5 - oy;
+        if (duS >= 0 && dvS >= 0) {
+          // Shadow leans right / right-down: bLeft -> bBack -> T(bBack) -> T(bRight) -> T(bFront) -> bFront
+          gfx
+            .moveTo(c.bx3, c.by3)
+            .lineTo(c.bx0, c.by0)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx2, c.by2)
+            .closePath();
+        } else if (duS >= 0 && dvS < 0) {
+          // Shadow leans down (midday / early afternoon): bBack -> bRight -> T(bRight) -> T(bFront) -> T(bLeft) -> bLeft
+          gfx
+            .moveTo(c.bx0, c.by0)
+            .lineTo(c.bx1, c.by1)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx3, c.by3)
+            .closePath();
+        } else if (duS < 0 && dvS < 0) {
+          // Shadow leans left / left-down (late afternoon): bRight -> bFront -> T(bFront) -> T(bLeft) -> T(bBack) -> bBack
+          gfx
+            .moveTo(c.bx1, c.by1)
+            .lineTo(c.bx2, c.by2)
+            .lineTo(c.bx2 + ox, c.by2 + oy)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx0, c.by0)
+            .closePath();
+        } else {
+          // Shadow leans up: bFront -> bLeft -> T(bLeft) -> T(bBack) -> T(bRight) -> bRight
+          gfx
+            .moveTo(c.bx2, c.by2)
+            .lineTo(c.bx3, c.by3)
+            .lineTo(c.bx3 + ox, c.by3 + oy)
+            .lineTo(c.bx0 + ox, c.by0 + oy)
+            .lineTo(c.bx1 + ox, c.by1 + oy)
+            .lineTo(c.bx1, c.by1)
+            .closePath();
+        }
+      } else if (c.kind === 'segment') {
+        gfx
+          .moveTo(c.x1, c.y1)
+          .lineTo(c.x2, c.y2)
+          .lineTo(c.x2 + ox, c.y2 + oy)
+          .lineTo(c.x1 + ox, c.y1 + oy)
+          .closePath();
+      } else {
+        gfx.ellipse(
+          c.cx + ox * 0.52,
+          c.cy + oy * 0.52,
+          c.rx + Math.abs(ox) * 0.26,
+          c.ry + Math.abs(oy) * 0.22
+        );
+      }
+    }
+
+    gfx.fill({ color: 0x0f172a, alpha: shadowAlpha });
+  }
+
+  private initLightingResources(vw: number, vh: number): void {
+    // 1. 128x128 natural soft radial glow texture (no harsh white center disc)
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = 128;
+    glowCanvas.height = 128;
+    const gCtx = glowCanvas.getContext('2d');
+    if (gCtx) {
+      const grad = gCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.88)');
+      grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.52)');
+      grad.addColorStop(0.58, 'rgba(255, 255, 255, 0.18)');
+      grad.addColorStop(0.85, 'rgba(255, 255, 255, 0.03)');
+      grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+      gCtx.fillStyle = grad;
+      gCtx.fillRect(0, 0, 128, 128);
+    }
+    this.radialGlowCanvas = glowCanvas;
+    this.radialGlowTexture = new Texture({
+      source: new CanvasSource({
+        resource: glowCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 2. 128x64 smooth directional headlight cone texture pointing +x (anchor 0.05, 0.5)
+    const coneCanvas = document.createElement('canvas');
+    coneCanvas.width = 128;
+    coneCanvas.height = 64;
+    const cCtx = coneCanvas.getContext('2d');
+    if (cCtx) {
+      const img = cCtx.createImageData(128, 64);
+      const data = img.data;
+      for (let py = 0; py < 64; py++) {
+        const dy = Math.abs((py - 31.5) / 30);
+        for (let px = 0; px < 128; px++) {
+          const dx = (px - 6) / 118;
+          let intensity = 0;
+          if (dx > -0.04 && dx < 1.0) {
+            const halfCone = 0.14 + 0.86 * Math.pow(Math.max(0, dx), 0.72);
+            const angular = 1 - smoothstepUnit(0.18, 1.0, dy / halfCone);
+            const dist = Math.pow(1 - clamp01(dx), 1.45) * smoothstepUnit(-0.04, 0.05, dx);
+            intensity = clamp01(angular * dist);
+          }
+          const idx = (py * 128 + px) * 4;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+          data[idx + 3] = Math.round(intensity * 255);
+        }
+      }
+      cCtx.putImageData(img, 0, 0);
+    }
+    this.headlightConeCanvas = coneCanvas;
+    this.headlightConeTexture = new Texture({
+      source: new CanvasSource({
+        resource: coneCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 3. 64x96 soft downward volumetric street-lamp beam cone (anchor 0.5, 0 at luminaire)
+    const lampConeCanvas = document.createElement('canvas');
+    lampConeCanvas.width = 64;
+    lampConeCanvas.height = 96;
+    const lcCtx = lampConeCanvas.getContext('2d');
+    if (lcCtx) {
+      const img = lcCtx.createImageData(64, 96);
+      const data = img.data;
+      for (let py = 0; py < 96; py++) {
+        const v = py / 95;
+        const halfW = 0.14 + 0.82 * v;
+        const vertical = smoothstepUnit(0.0, 0.08, v) * Math.pow(1 - v, 0.85);
+        for (let px = 0; px < 64; px++) {
+          const dx = Math.abs((px - 31.5) / 31.5);
+          const lateral = 1 - smoothstepUnit(0.22, 1.0, dx / halfW);
+          const intensity = clamp01(lateral * vertical);
+          const idx = (py * 64 + px) * 4;
+          data[idx] = 255;
+          data[idx + 1] = 255;
+          data[idx + 2] = 255;
+          data[idx + 3] = Math.round(intensity * 255);
+        }
+      }
+      lcCtx.putImageData(img, 0, 0);
+    }
+    this.lampConeCanvas = lampConeCanvas;
+    this.lampConeTexture = new Texture({
+      source: new CanvasSource({
+        resource: lampConeCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 4. Quarter-resolution dynamic RenderTexture + screen-space multiply overlay sprite
+    const rtW = Math.max(1, Math.ceil(vw * LIGHTMAP_SCALE));
+    const rtH = Math.max(1, Math.ceil(vh * LIGHTMAP_SCALE));
+    this.lightmapRtW = rtW;
+    this.lightmapRtH = rtH;
+    this.lightmapRT = RenderTexture.create({
+      width: rtW,
+      height: rtH,
+      resolution: 1,
+      dynamic: true,
+      scaleMode: 'linear',
+      addressMode: 'clamp-to-edge',
+    });
+
+    const lmSprite = new Sprite(this.lightmapRT);
+    lmSprite.blendMode = 'multiply';
+    lmSprite.position.set(0, 0);
+    lmSprite.width = rtW / LIGHTMAP_SCALE;
+    lmSprite.height = rtH / LIGHTMAP_SCALE;
+    lmSprite.visible = false;
+    this.lightmapSprite = lmSprite;
+  }
+
+  private ensureLightmapSize(vw: number, vh: number): void {
+    const rtW = Math.max(1, Math.ceil(vw * LIGHTMAP_SCALE));
+    const rtH = Math.max(1, Math.ceil(vh * LIGHTMAP_SCALE));
+    if (this.lightmapRT && (rtW !== this.lightmapRtW || rtH !== this.lightmapRtH)) {
+      this.lightmapRT.resize(rtW, rtH, 1);
+      this.lightmapRtW = rtW;
+      this.lightmapRtH = rtH;
+    }
+    if (this.lightmapSprite) {
+      this.lightmapSprite.width = this.lightmapRtW / LIGHTMAP_SCALE;
+      this.lightmapSprite.height = this.lightmapRtH / LIGHTMAP_SCALE;
+    }
+  }
+
+  private getPooledSprite(
+    pool: Sprite[],
+    parent: Container,
+    texture: Texture,
+    anchorX: number,
+    anchorY: number,
+    index: number
+  ): Sprite {
+    if (index < pool.length) {
+      return pool[index];
+    }
+    const sp = new Sprite(texture);
+    sp.anchor.set(anchorX, anchorY);
+    sp.blendMode = 'add';
+    sp.visible = false;
+    parent.addChild(sp);
+    pool.push(sp);
+    return sp;
+  }
+
+  private applyBuildingAmbientTint(tintHex: number): void {
+    if (tintHex === this.currentBuildingTintHex) return;
+    this.currentBuildingTintHex = tintHex;
+
+    for (let i = 0; i < this.staticSprites.length; i++) {
+      this.staticSprites[i].tint = tintHex;
+    }
+    if (this.bikeRackSlot) {
+      this.bikeRackSlot.sprite.tint = tintHex;
+    }
+    for (const slot of this.parkedVanPool.values()) {
+      slot.sprite.tint = tintHex;
+    }
+  }
+
+  private applyStaticLampLightVisibility(nightIntensity: number): void {
+    const key = nightIntensity <= 0.01 ? 0 : Math.round(nightIntensity * 200);
+    if (key === this.lastAppliedLampIntensityKey) return;
+    this.lastAppliedLampIntensityKey = key;
+
+    const visible = key > 0;
+    const bulbBaseAlpha = 0.22 * nightIntensity;
+    for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
+      const entry = this.staticLampBulbSprites[i];
+      entry.sprite.visible = visible;
+      if (visible) {
+        entry.sprite.alpha = bulbBaseAlpha * entry.alphaScale;
+      }
+    }
+
+    const beamAlpha = 0.08 * nightIntensity;
+    for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
+      const beam = this.staticLampBeamSprites[i];
+      beam.visible = visible;
+      if (visible) {
+        beam.alpha = beamAlpha;
+      }
+    }
+  }
+
+  private applyBuildingWindowVisibility(warmWindowAlpha: number): void {
+    const key = warmWindowAlpha <= 0.01 ? 0 : Math.round(warmWindowAlpha * 200);
+    if (key === this.lastAppliedWindowAlphaKey) return;
+    this.lastAppliedWindowAlphaKey = key;
+
+    const visible = key > 0;
+    for (let i = 0; i < this.buildingWindowSprites.length; i++) {
+      const sp = this.buildingWindowSprites[i];
+      sp.visible = visible;
+      if (visible) {
+        sp.alpha = warmWindowAlpha;
+      }
+    }
+  }
+
+  private destroyLightingResources(): void {
+    this.lightmapScene.destroy({ children: true, texture: false, textureSource: false });
+    this.lightmapGlowPool = [];
+    this.lightmapConePool = [];
+
+    for (let i = 0; i < this.vehicleBloomPool.length; i++) {
+      const sp = this.vehicleBloomPool[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.vehicleBloomPool = [];
+
+    if (this.lightmapSprite) {
+      if (this.lightmapSprite.parent) {
+        this.lightmapSprite.parent.removeChild(this.lightmapSprite);
+      }
+      this.lightmapSprite.destroy({ texture: false, textureSource: false });
+      this.lightmapSprite = null;
+    }
+
+    if (this.lightmapRT) {
+      this.lightmapRT.destroy(true);
+      this.lightmapRT = null;
+    }
+
+    if (this.radialGlowTexture) {
+      this.radialGlowTexture.destroy(true);
+      this.radialGlowTexture = null;
+    }
+    if (this.radialGlowCanvas) {
+      this.radialGlowCanvas.width = 0;
+      this.radialGlowCanvas.height = 0;
+      this.radialGlowCanvas = null;
+    }
+
+    if (this.headlightConeTexture) {
+      this.headlightConeTexture.destroy(true);
+      this.headlightConeTexture = null;
+    }
+    if (this.headlightConeCanvas) {
+      this.headlightConeCanvas.width = 0;
+      this.headlightConeCanvas.height = 0;
+      this.headlightConeCanvas = null;
+    }
+
+    if (this.lampConeTexture) {
+      this.lampConeTexture.destroy(true);
+      this.lampConeTexture = null;
+    }
+    if (this.lampConeCanvas) {
+      this.lampConeCanvas.width = 0;
+      this.lampConeCanvas.height = 0;
+      this.lampConeCanvas = null;
+    }
+  }
+
+  /**
+   * Computes exact transitive zIndex for a dynamic entity relative to nearby static objects.
+   */
+  private computeDynamicZIndex(box: {
+    uMin: number;
+    uMax: number;
+    vMin: number;
+    vMax: number;
+  }): number {
+    const eMinX = ISO_ORIGIN_X + box.uMin + box.vMin - ENTITY_OCCLUDER_MARGIN_X;
+    const eMaxX = ISO_ORIGIN_X + box.uMax + box.vMax + ENTITY_OCCLUDER_MARGIN_X;
+    const eMinY = ISO_ORIGIN_Y + (box.uMin - box.vMax) * 0.5 - ENTITY_OCCLUDER_MARGIN_TOP;
+    const eMaxY = ISO_ORIGIN_Y + (box.uMax - box.vMin) * 0.5 + ENTITY_OCCLUDER_MARGIN_BOTTOM;
+
+    const nearby = this.reusableNearbyStatic;
+    const front = this.reusableFrontStatic;
+    nearby.length = 0;
+    front.length = 0;
+
+    let minFrontZIndex = Infinity;
+    const items = this.staticDepthItems;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (
+        item.maxX < eMinX ||
+        item.minX > eMaxX ||
+        item.maxY < eMinY ||
+        item.minY > eMaxY
+      ) {
+        continue;
+      }
+      if (isIsoBoxBehind(box, item)) {
+        front.push(item);
+        if (item.zIndex < minFrontZIndex) {
+          minFrontZIndex = item.zIndex;
+        }
+      } else {
+        nearby.push(item);
+      }
+    }
+
+    if (front.length > 0 && nearby.length > 0) {
+      let added = true;
+      while (added) {
+        added = false;
+        for (let ni = 0; ni < nearby.length; ni++) {
+          const cand = nearby[ni];
+          if (cand.zIndex >= minFrontZIndex && front.includes(cand)) continue;
+          let occludesFront = false;
+          for (let fi = 0; fi < front.length; fi++) {
+            if (isIsoBoxBehind(front[fi], cand)) {
+              occludesFront = true;
+              break;
+            }
+          }
+          if (occludesFront && !front.includes(cand)) {
+            front.push(cand);
+            if (cand.zIndex < minFrontZIndex) {
+              minFrontZIndex = cand.zIndex;
+            }
+            added = true;
+          }
+        }
+      }
+    }
+
+    const isoDepth = box.uMin + box.uMax - (box.vMin + box.vMax);
+    const depthTie = 0.5 + Math.max(-0.45, Math.min(0.45, isoDepth / 9000));
+
+    if (minFrontZIndex < Infinity) {
+      return minFrontZIndex - 2 + depthTie;
+    }
+    return this.maxStaticZIndex + 10 + depthTie;
+  }
+
+  private ensureDynamicSlot(
+    existing: DynamicSpriteSlot | null,
+    worldWidth: number,
+    worldHeight: number,
+    scale: number
+  ): DynamicSpriteSlot {
+    if (
+      existing &&
+      existing.worldWidth === worldWidth &&
+      existing.worldHeight === worldHeight &&
+      Math.abs(existing.scale - scale) < 1e-4
+    ) {
+      return existing;
+    }
+
+    if (existing) {
+      this.destroyDynamicSlot(existing);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(worldWidth * scale));
+    canvas.height = Math.max(1, Math.ceil(worldHeight * scale));
+    const ctx = canvas.getContext('2d')!;
+    const source = new CanvasSource({
+      resource: canvas,
+      scaleMode: 'linear',
+      addressMode: 'clamp-to-edge',
+      resolution: 1,
+      autoGenerateMipmaps: false,
+    });
+    const texture = new Texture({ source });
+    const sprite = new Sprite(texture);
+    sprite.width = worldWidth;
+    sprite.height = worldHeight;
+    sprite.tint = this.currentBuildingTintHex;
+    sprite.visible = false;
+    this.scene3DLayer.addChild(sprite);
+
+    return {
+      canvas,
+      ctx,
+      source,
+      texture,
+      sprite,
+      worldWidth,
+      worldHeight,
+      scale,
+      lastStateKey: null,
+      lastScene3DKey: null,
+    };
+  }
+
+  private destroyDynamicSlot(slot: DynamicSpriteSlot): void {
+    if (slot.sprite.parent) {
+      slot.sprite.parent.removeChild(slot.sprite);
+    }
+    slot.sprite.destroy({ texture: true, textureSource: true });
+    slot.canvas.width = 0;
+    slot.canvas.height = 0;
+  }
+
+  private clearDynamicPool(): void {
+    if (this.bikeRackSlot) {
+      this.destroyDynamicSlot(this.bikeRackSlot);
+      this.bikeRackSlot = null;
+    }
+    this.cachedRackRef = null;
+    this.cachedRackId = null;
+    for (const slot of this.parkedVanPool.values()) {
+      this.destroyDynamicSlot(slot);
+    }
+    this.parkedVanPool.clear();
+    for (const slot of this.activeCourierPool.values()) {
+      this.destroyDynamicSlot(slot);
+    }
+    this.activeCourierPool.clear();
+  }
+
+  private clearStreetLabelsLayer(): void {
+    const children = this.streetLabelsLayer.removeChildren();
+    for (let i = 0; i < children.length; i++) {
+      children[i].destroy({ children: true, texture: true, textureSource: true });
+    }
+    this.streetLabelSprites = [];
+    for (let i = 0; i < this.ownedStreetLabelCanvases.length; i++) {
+      this.ownedStreetLabelCanvases[i].width = 0;
+      this.ownedStreetLabelCanvases[i].height = 0;
+    }
+    this.ownedStreetLabelCanvases = [];
+    this.currentStreetLabelsLanguage = null;
+    this.lastStreetLabelsInvScaleKey = -1;
+  }
+
+  private traceDashedSegment(
+    gfx: Graphics,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    dashLen: number,
+    gapLen: number
+  ): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const total = Math.hypot(dx, dy);
+    if (total < 1e-4) return;
+    const ux = dx / total;
+    const uy = dy / total;
+    let dist = 0;
+    while (dist < total) {
+      const segEnd = Math.min(total, dist + dashLen);
+      gfx.moveTo(x0 + ux * dist, y0 + uy * dist);
+      gfx.lineTo(x0 + ux * segEnd, y0 + uy * segEnd);
+      dist = segEnd + gapLen;
+    }
+  }
+
+  private clearGroundLayer(): void {
+    const children = this.groundLayer.removeChildren();
+    for (let i = 0; i < children.length; i++) {
+      children[i].destroy({ children: true, texture: true, textureSource: true });
+    }
+  }
+
+  private clearScene3DLayers(): void {
+    // 1. Reset dynamic shadow descriptors & clear shadow graphic (keep reusable shadowGfx mounted)
+    this.shadowGfx.clear();
+    this.shadowCasters = [];
+    this.sceneStaticLights = [];
+    this.streetLampLightCoords = [];
+    this.lastShadowKey = null;
+    this.lastAppliedLampIntensityKey = -1;
+    this.lastAppliedWindowAlphaKey = -1;
+
+    // 2. Remove & destroy ONLY static sprites + in-scene lamp bulbs/beams & glowing window sprites
+    for (let i = 0; i < this.staticSprites.length; i++) {
+      const sp = this.staticSprites[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ children: true, texture: false, textureSource: false });
+    }
+    this.staticSprites = [];
+    this.staticDepthItems = [];
+    this.maxStaticZIndex = 0;
+
+    for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
+      const sp = this.staticLampBulbSprites[i].sprite;
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.staticLampBulbSprites = [];
+
+    for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
+      const sp = this.staticLampBeamSprites[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.staticLampBeamSprites = [];
+
+    for (let i = 0; i < this.buildingWindowSprites.length; i++) {
+      const sp = this.buildingWindowSprites[i];
+      if (sp.parent) {
+        sp.parent.removeChild(sp);
+      }
+      sp.destroy({ texture: false, textureSource: false });
+    }
+    this.buildingWindowSprites = [];
+
+    // 3. Destroy each cached sub-texture & QuickBox/window texture once (without destroying shared source)
+    for (let i = 0; i < this.ownedScene3DTextures.length; i++) {
+      this.ownedScene3DTextures[i].destroy(false);
+    }
+    this.ownedScene3DTextures = [];
+
+    // 4. Destroy each uploaded GPU TextureSource (atlas sheets, window sheets & QuickBox sources) once
+    for (let i = 0; i < this.ownedScene3DSources.length; i++) {
+      this.ownedScene3DSources[i].destroy();
+    }
+    this.ownedScene3DSources = [];
+
+    // 5. Release offscreen QuickBox & window atlas 2D canvas backing stores
+    for (let i = 0; i < this.ownedQuickBoxCanvases.length; i++) {
+      this.ownedQuickBoxCanvases[i].width = 0;
+      this.ownedQuickBoxCanvases[i].height = 0;
+    }
+    this.ownedQuickBoxCanvases = [];
+
+    for (let i = 0; i < this.ownedWindowAtlasCanvases.length; i++) {
+      this.ownedWindowAtlasCanvases[i].width = 0;
+      this.ownedWindowAtlasCanvases[i].height = 0;
+    }
+    this.ownedWindowAtlasCanvases = [];
+  }
+}

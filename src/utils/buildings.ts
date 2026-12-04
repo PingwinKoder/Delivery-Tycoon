@@ -1714,6 +1714,24 @@ export type UrbanProp3D =
       maxX: number;
       minY: number;
       maxY: number;
+    }
+  | {
+      propKind: 'streetLamp';
+      id: string;
+      u: number;
+      v: number;
+      height: number;
+      armDirU: number;
+      armDirV: number;
+      isAvenue: boolean;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
     };
 
 export type StaticScene3DItem =
@@ -7502,6 +7520,356 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         quadrantIndex: upIdx % 4,
         treeSize: 'normal',
       });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2K. FIZYCZNE LATARNIE ULICZNE 3D NA CHODNIKACH, RONDACH I PRZY STREFIE BAZY
+  //     Deterministic sidewalk poles with overhanging arms pointing toward asphalt
+  // ---------------------------------------------------------------------------
+  {
+    const makeStreetLampProp = (
+      u: number,
+      v: number,
+      height: number,
+      rawArmDirU: number,
+      rawArmDirV: number,
+      isAvenue: boolean
+    ): Extract<UrbanProp3D, { propKind: 'streetLamp' }> => {
+      const len = Math.hypot(rawArmDirU, rawArmDirV) || 1;
+      const armDirU = Math.round((rawArmDirU / len) * 1000) / 1000;
+      const armDirV = Math.round((rawArmDirV / len) * 1000) / 1000;
+      const armReach = isAvenue ? 11 : 9.5;
+      const basePt = isoToCanvas(u, v);
+      const tipGround = isoToCanvas(u + armDirU * armReach, v + armDirV * armReach);
+      const ru = round1(u);
+      const rv = round1(v);
+      return {
+        propKind: 'streetLamp',
+        id: `prop_street_lamp_${++propSeq}`,
+        u: ru,
+        v: rv,
+        height,
+        armDirU,
+        armDirV,
+        isAvenue,
+        uMin: round1(ru - 1.1),
+        uMax: round1(ru + 1.1),
+        vMin: round1(rv - 1.1),
+        vMax: round1(rv + 1.1),
+        minX: Math.min(basePt.x, tipGround.x) - 10,
+        maxX: Math.max(basePt.x, tipGround.x) + 12,
+        minY: Math.min(basePt.y, tipGround.y) - height - 10,
+        maxY: Math.max(basePt.y, tipGround.y) + 6,
+      };
+    };
+
+    // Derive street intersections directly from U_STREETS x V_STREETS (zero circular imports)
+    const streetIntersections: Array<{ u: number; v: number }> = [];
+    for (let ui = 0; ui < U_STREETS.length; ui++) {
+      const us = U_STREETS[ui];
+      for (let vi = 0; vi < V_STREETS.length; vi++) {
+        const vs = V_STREETS[vi];
+        if (streetCoversValue(us, vs.coord, 12) && streetCoversValue(vs, us.coord, 12)) {
+          streetIntersections.push({ u: us.coord, v: vs.coord });
+        }
+      }
+    }
+
+    // Gas station price pylon anchors (kept synchronized with GAS_STATION_PRICE_PYLONS)
+    const gasStationPylons: ReadonlyArray<{ u: number; v: number }> = [
+      { u: -936, v: 414 },
+      { u: 164, v: -686 },
+    ];
+
+    // Max Tier 4 Base building bounds so warehouse upgrades never collide with Base yard lamps
+    const baseMaxBuilding = getBaseBuildingSpec(4);
+
+    // Pre-extract existing prop anchor points & fence segments for O(N) exclusion checks
+    const existingPropPoints: Array<{ u: number; v: number }> = [];
+    const existingFenceSegments: Array<{ u1: number; v1: number; u2: number; v2: number }> = [];
+    for (let i = 0; i < urbanProps.length; i++) {
+      const ep = urbanProps[i];
+      if (ep.propKind === 'parkFenceSegment' || ep.propKind === 'sportsMeshFenceSegment') {
+        existingFenceSegments.push({ u1: ep.u1, v1: ep.v1, u2: ep.u2, v2: ep.v2 });
+      } else {
+        existingPropPoints.push({ u: ep.u, v: ep.v });
+      }
+    }
+
+    const placedStreetLamps: Array<{ u: number; v: number }> = [];
+
+    const pointInRect = (
+      u: number,
+      v: number,
+      rect: { uMin: number; uMax: number; vMin: number; vMax: number },
+      pad: number
+    ): boolean =>
+      u >= rect.uMin - pad &&
+      u <= rect.uMax + pad &&
+      v >= rect.vMin - pad &&
+      v <= rect.vMax + pad;
+
+    const pointToSegDist = (
+      u: number,
+      v: number,
+      u1: number,
+      v1: number,
+      u2: number,
+      v2: number
+    ): number => {
+      const du = u2 - u1;
+      const dv = v2 - v1;
+      const lenSq = du * du + dv * dv;
+      if (lenSq < 1e-6) return Math.hypot(u - u1, v - v1);
+      const t = Math.max(0, Math.min(1, ((u - u1) * du + (v - v1) * dv) / lenSq));
+      return Math.hypot(u - (u1 + t * du), v - (v1 + t * dv));
+    };
+
+    const canPlaceStreetLamp = (
+      u: number,
+      v: number,
+      opts?: {
+        ignoreStreetId?: string;
+        allowRoundaboutRim?: boolean;
+        skipIntersectionCheck?: boolean;
+        minLampSpacing?: number;
+      }
+    ): boolean => {
+      const screenPt = isoToCanvas(u, v);
+      if (!isPointInsideMap(screenPt, 22)) return false;
+
+      // 1. Roundabouts clearance
+      for (let i = 0; i < ROUNDABOUTS.length; i++) {
+        const rb = ROUNDABOUTS[i];
+        const d = Math.hypot(u - rb.u, v - rb.v);
+        if (opts?.allowRoundaboutRim) {
+          if (d < rb.outerAsphaltRadius + 2.0) return false;
+        } else if (d < rb.outerSidewalkRadius + 18) {
+          return false;
+        }
+      }
+
+      // 2. Street intersections & crosswalks clearance (±44u)
+      if (!opts?.skipIntersectionCheck) {
+        for (let i = 0; i < streetIntersections.length; i++) {
+          const ix = streetIntersections[i];
+          if (Math.abs(u - ix.u) < 44 && Math.abs(v - ix.v) < 44) {
+            return false;
+          }
+        }
+      }
+
+      // 3. Other public streets asphalt clearance
+      for (let i = 0; i < ALL_STREETS.length; i++) {
+        const st = ALL_STREETS[i];
+        if (opts?.ignoreStreetId && st.id === opts.ignoreStreetId) continue;
+        const perp = st.axis === 'u' ? u : v;
+        const along = st.axis === 'u' ? v : u;
+        if (Math.abs(perp - st.coord) < st.asphaltWidth * 0.5 + 6.5 && streetCoversValue(st, along, 10)) {
+          return false;
+        }
+      }
+
+      // 4. Residential access road mouths & corridors
+      for (let i = 0; i < RESIDENTIAL_ACCESS_ROADS.length; i++) {
+        const ar = RESIDENTIAL_ACCESS_ROADS[i];
+        const perp = ar.axis === 'u' ? u : v;
+        const along = ar.axis === 'u' ? v : u;
+        const arMin = Math.min(ar.startCoord, ar.endCoord);
+        const arMax = Math.max(ar.startCoord, ar.endCoord);
+        if (
+          Math.abs(perp - ar.coord) < ar.asphaltWidth * 0.5 + 8.5 &&
+          along >= arMin - 12 &&
+          along <= arMax + 12
+        ) {
+          return false;
+        }
+      }
+
+      // 5. Buildings (including max Tier 4 Base footprint)
+      if (pointInRect(u, v, baseMaxBuilding, 3.5)) return false;
+      for (let i = 0; i < raw.length; i++) {
+        if (pointInRect(u, v, raw[i], 4.5)) return false;
+      }
+
+      // 6. House yard fences
+      for (let i = 0; i < houseYards.length; i++) {
+        if (pointInRect(u, v, houseYards[i], 4.0)) return false;
+      }
+
+      // 7. Parking lots & parking driveways
+      for (let i = 0; i < parkingLots.length; i++) {
+        const lot = parkingLots[i];
+        if (pointInRect(u, v, lot, 3.5)) return false;
+        if (pointInRect(u, v, lot.accessDriveway, 7.5)) return false;
+      }
+
+      // 8. Dedicated delivery zones & driveways
+      for (let i = 0; i < deliveryZones.length; i++) {
+        const dz = deliveryZones[i];
+        if (pointInRect(u, v, dz.bay, 4.0)) return false;
+        if (pointInRect(u, v, dz.driveway, 7.5)) return false;
+      }
+
+      // 9. Service facilities (mechanic & gas stations) yards & driveways
+      for (let i = 0; i < serviceFacilities.length; i++) {
+        const sf = serviceFacilities[i];
+        if (pointInRect(u, v, sf.yard, 4.0)) return false;
+        if (pointInRect(u, v, sf.driveway, 8.0)) return false;
+      }
+
+      // 10. Bus station entry & exit driveways
+      if (pointInRect(u, v, BUS_STATION.entryDriveway, 8.0)) return false;
+      if (pointInRect(u, v, BUS_STATION.exitDriveway, 8.0)) return false;
+
+      // 11. Garage driveways
+      for (let i = 0; i < garageDriveways.length; i++) {
+        if (pointInRect(u, v, garageDriveways[i], 6.0)) return false;
+      }
+
+      // 12. QuickBox parcel locker slots & courier bays/driveways
+      for (let i = 0; i < parcelLockerSlots.length; i++) {
+        const slot = parcelLockerSlots[i];
+        if (pointInRect(u, v, slot, 5.5)) return false;
+        if (pointInRect(u, v, slot.driveway, 7.5)) return false;
+      }
+
+      // 13. Base driveway mouth & corridor (unless placing dedicated Base yard lamps)
+      if (!opts?.skipIntersectionCheck) {
+        if (
+          u >= -6 &&
+          u <= BASE_DEPOT.u + 16 &&
+          Math.abs(v - BASE_DEPOT.exitV) < BASE_DEPOT.drivewayAsphaltWidth * 0.5 + 8.5
+        ) {
+          return false;
+        }
+      }
+
+      // 14. Gas station price pylons
+      for (let i = 0; i < gasStationPylons.length; i++) {
+        const p = gasStationPylons[i];
+        if (Math.hypot(u - p.u, v - p.v) < 18) return false;
+      }
+
+      // 15. Existing urban props (trees, benches, park lamps, gazebos, etc. — min 14u clearance)
+      for (let i = 0; i < existingPropPoints.length; i++) {
+        const ep = existingPropPoints[i];
+        if (Math.hypot(u - ep.u, v - ep.v) < 14) return false;
+      }
+      for (let i = 0; i < existingFenceSegments.length; i++) {
+        const fs = existingFenceSegments[i];
+        if (pointToSegDist(u, v, fs.u1, fs.v1, fs.u2, fs.v2) < 5.5) return false;
+      }
+
+      // 16. Spacing between street lamps themselves
+      const minSpacing = opts?.minLampSpacing ?? 40;
+      for (let i = 0; i < placedStreetLamps.length; i++) {
+        const lp = placedStreetLamps[i];
+        if (Math.hypot(u - lp.u, v - lp.v) < minSpacing) return false;
+      }
+
+      return true;
+    };
+
+    const pushStreetLamp = (
+      u: number,
+      v: number,
+      height: number,
+      armDirU: number,
+      armDirV: number,
+      isAvenue: boolean
+    ) => {
+      placedStreetLamps.push({ u, v });
+      urbanProps.push(makeStreetLampProp(u, v, height, armDirU, armDirV, isAvenue));
+    };
+
+    // Pass A: Schematic global-axis rhythm along U_STREETS & V_STREETS
+    //   - Avenues: alternating every 70u globally (140u per sidewalk side)
+    //   - Local streets: alternating every 140u globally
+    //   - Obstacle avoidance: try 0, -16, +16 along sidewalk before skipping a slot
+    const streetList = [...U_STREETS, ...V_STREETS];
+    const alongNudges: readonly number[] = [0, -16, 16];
+    for (let si = 0; si < streetList.length; si++) {
+      const street = streetList[si];
+      const isAvenue = street.kind === 'avenue';
+      const step = isAvenue ? 70 : 140;
+      const height = isAvenue ? 24 : 20;
+      const sideOffset = street.asphaltWidth * 0.5 + 3.2;
+
+      for (let sp = 0; sp < street.spans.length; sp++) {
+        const [sMin, sMax] = street.spans[sp];
+        const startSlot = Math.ceil(sMin / step);
+        const endSlot = Math.floor(sMax / step);
+
+        for (let slot = startSlot; slot <= endSlot; slot++) {
+          const baseAlong = slot * step;
+          const sideSign: 1 | -1 = (slot & 1) === 0 ? 1 : -1;
+          const armDirU = street.axis === 'u' ? -sideSign : 0;
+          const armDirV = street.axis === 'v' ? -sideSign : 0;
+
+          for (let ni = 0; ni < alongNudges.length; ni++) {
+            const along = baseAlong + alongNudges[ni];
+            if (along < sMin + 12 || along > sMax - 12) continue;
+
+            const u = street.axis === 'u' ? street.coord + sideSign * sideOffset : along;
+            const v = street.axis === 'u' ? along : street.coord + sideSign * sideOffset;
+            if (!canPlaceStreetLamp(u, v, { ignoreStreetId: street.id })) continue;
+
+            pushStreetLamp(u, v, height, armDirU, armDirV, isAvenue);
+            break;
+          }
+        }
+      }
+    }
+
+    // Pass B: Exactly 4 symmetrical lamps on the outer sidewalk rim of each roundabout
+    const roundaboutAngles = [
+      Math.PI * 0.25,
+      Math.PI * 0.75,
+      Math.PI * 1.25,
+      Math.PI * 1.75,
+    ];
+    for (let ri = 0; ri < ROUNDABOUTS.length; ri++) {
+      const rb = ROUNDABOUTS[ri];
+      const rDist = rb.outerAsphaltRadius + 3.6;
+      for (let k = 0; k < roundaboutAngles.length; k++) {
+        const a = roundaboutAngles[k];
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        const u = rb.u + cosA * rDist;
+        const v = rb.v + sinA * rDist;
+        if (!canPlaceStreetLamp(u, v, { allowRoundaboutRim: true, skipIntersectionCheck: true })) {
+          continue;
+        }
+        pushStreetLamp(u, v, 24, -cosA, -sinA, true);
+      }
+    }
+
+    // Pass C: 2 physical Base yard lamps framing the loading zone & driveway approach
+    // (positioned beside the Base front corner & driveway edge — never in empty concrete or vehicle paths)
+    const baseYardLampSpecs: ReadonlyArray<{
+      u: number;
+      v: number;
+      armDirU: number;
+      armDirV: number;
+      height: number;
+    }> = [
+      // Lamp beside the +v edge of the loading zone, shining directly onto loadingZone (stopU ~ 200, stopV = -935)
+      { u: 200, v: -910, armDirU: 0, armDirV: -1, height: 22 },
+      // Lamp beside the -v edge of the Base driveway entrance, shining onto driveway & loading approach
+      { u: 166, v: -955, armDirU: 0, armDirV: 1, height: 22 },
+    ];
+    for (let bi = 0; bi < baseYardLampSpecs.length; bi++) {
+      const spec = baseYardLampSpecs[bi];
+      if (
+        canPlaceStreetLamp(spec.u, spec.v, {
+          skipIntersectionCheck: true,
+          minLampSpacing: 28,
+        })
+      ) {
+        pushStreetLamp(spec.u, spec.v, spec.height, spec.armDirU, spec.armDirV, false);
+      }
     }
   }
 

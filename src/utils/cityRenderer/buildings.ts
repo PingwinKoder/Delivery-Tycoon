@@ -56,6 +56,17 @@ import type {
   WorldViewBounds,
 } from './types';
 
+export type { StaticScene3DItem } from '../buildings';
+export { mergeEntitiesIntoBackToFrontOrder } from '../buildings';
+
+/**
+ * Returns the cached, topologically back-to-front sorted static 3D scene items
+ * (buildings, yard fences, fence posts, and urban/park props) for GPU scene syncing.
+ */
+export function getSortedStaticSceneItems(buildings: Building[]): readonly StaticScene3DItem[] {
+  return getStaticScene3DOrder(buildings);
+}
+
 /**
  * Draws clean, flat 2D isometric building footprints with semi-transparent color-coded fills
  * and crisp outlines (used when "Podstawy budynków" mode is active).
@@ -8948,14 +8959,177 @@ function drawParkGazebo3D(
 }
 
 /**
+ * Renders a cartoon 3D roadside street lamp with a stepped sidewalk plinth, slender tapered
+ * dark-steel pole (`#334155` / `#64748b`), gently arched cantilever arm overhanging the roadway,
+ * and a modern dark-graphite cobra-head luminaire with warm diffuser glass (`#fef3c7`).
+ */
+function drawStreetLamp3D(
+  ctx: CanvasRenderingContext2D,
+  prop: Extract<UrbanProp3D, { propKind: 'streetLamp' }>,
+  invScale: number
+) {
+  const basePt = isoToCanvas(prop.u, prop.v);
+  const armReach = prop.isAvenue ? 10 : 8.5;
+  const armGroundPt = isoToCanvas(
+    prop.u + prop.armDirU * armReach,
+    prop.v + prop.armDirV * armReach
+  );
+  const h = prop.height;
+  const poleHalfBottom = prop.isAvenue ? 1.25 : 1.05;
+  const poleHalfTop = prop.isAvenue ? 0.8 : 0.7;
+  const plinthH = prop.isAvenue ? 3.2 : 2.6;
+  const poleTopY = basePt.y - h + 2.2;
+  const armTipX = armGroundPt.x;
+  const armTipY = armGroundPt.y - h;
+  const armCtrlX = basePt.x + (armTipX - basePt.x) * 0.42;
+  const armCtrlY = Math.min(poleTopY, armTipY) - 2.6;
+
+  ctx.save();
+
+  // 1. Subtle contact shadow directly beneath sidewalk plinth
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(basePt.x, basePt.y + 0.3, prop.isAvenue ? 3.0 : 2.6, 1.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Stepped sidewalk pedestal / plinth
+  const plinthRx = prop.isAvenue ? 2.15 : 1.85;
+  const plinthRy = prop.isAvenue ? 1.1 : 0.95;
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.85 * invScale;
+  ctx.beginPath();
+  ctx.ellipse(basePt.x, basePt.y, plinthRx, plinthRy, 0, 0, Math.PI);
+  ctx.lineTo(basePt.x - plinthRx * 0.78, basePt.y - plinthH);
+  ctx.lineTo(basePt.x + plinthRx * 0.78, basePt.y - plinthH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath();
+  ctx.ellipse(basePt.x, basePt.y - plinthH, plinthRx * 0.78, plinthRy * 0.78, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 3. Slender tapered steel pole (#334155 body, #64748b sunlit edge, #1e293b outline)
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.85 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(basePt.x - poleHalfBottom, basePt.y - plinthH + 0.4);
+  ctx.lineTo(basePt.x + poleHalfBottom, basePt.y - plinthH + 0.4);
+  ctx.lineTo(basePt.x + poleHalfTop, poleTopY);
+  ctx.lineTo(basePt.x - poleHalfTop, poleTopY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle lighter steel highlight along left side of pole
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 0.7 * invScale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(basePt.x - poleHalfBottom * 0.42, basePt.y - plinthH - 0.2);
+  ctx.lineTo(basePt.x - poleHalfTop * 0.36, poleTopY + 0.6);
+  ctx.stroke();
+
+  // 4. Gently arched cantilever arm extending over the roadway
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = (prop.isAvenue ? 2.6 : 2.3) * invScale;
+  ctx.beginPath();
+  ctx.moveTo(basePt.x, poleTopY + 0.5);
+  ctx.quadraticCurveTo(armCtrlX, armCtrlY, armTipX, armTipY);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = (prop.isAvenue ? 1.3 : 1.15) * invScale;
+  ctx.beginPath();
+  ctx.moveTo(basePt.x, poleTopY + 0.5);
+  ctx.quadraticCurveTo(armCtrlX, armCtrlY, armTipX, armTipY);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.5 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(basePt.x, poleTopY - 0.1);
+  ctx.quadraticCurveTo(armCtrlX, armCtrlY - 0.45, armTipX, armTipY - 0.35);
+  ctx.stroke();
+
+  // 5. Modern cobra-head luminaire fixture (warm diffuser underside + dark-graphite hood)
+  const dx = armGroundPt.x - basePt.x;
+  const dy = armGroundPt.y - basePt.y;
+  const dLen = Math.hypot(dx, dy) || 1;
+  const ux = dx / dLen;
+  const uy = dy / dLen;
+  const headX = armTipX + ux * 0.9;
+  const headY = armTipY + uy * 0.5;
+  const tilt = Math.atan2(uy * 0.4, Math.abs(ux) + 0.5) * (ux < 0 ? -1 : 1);
+
+  const hoodRx = prop.isAvenue ? 3.8 : 3.2;
+  const hoodRy = prop.isAvenue ? 1.65 : 1.45;
+  const lensRx = prop.isAvenue ? 2.9 : 2.45;
+  const lensRy = prop.isAvenue ? 1.25 : 1.05;
+
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(tilt);
+
+  // Warm diffuser glass underneath
+  ctx.fillStyle = '#fef3c7';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.75 * invScale;
+  ctx.beginPath();
+  ctx.ellipse(0, 0.85, lensRx, lensRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Bright warm filament center
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  ctx.ellipse(0, 0.9, lensRx * 0.58, lensRy * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark-graphite upper hood
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.95 * invScale;
+  ctx.beginPath();
+  ctx.ellipse(0, -0.25, hoodRx, hoodRy, 0, Math.PI, Math.PI * 2);
+  ctx.quadraticCurveTo(hoodRx * 0.55, 0.8, 0, 0.65);
+  ctx.quadraticCurveTo(-hoodRx * 0.55, 0.8, -hoodRx, -0.25);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp metallic hood highlight
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 0.65 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(-hoodRx * 0.55, -hoodRy * 0.58);
+  ctx.quadraticCurveTo(0, -hoodRy * 0.95, hoodRx * 0.5, -hoodRy * 0.52);
+  ctx.stroke();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+/**
  * Renders pre-sorted 3D urban props (park fountain, black wrought-iron park fence,
- * trees, benches, park gazebo, and park street lamps) in exact isometric Painter's Algorithm order.
+ * trees, benches, park gazebo, park lamps, and roadside street lamps) in exact isometric Painter's Algorithm order.
  */
 function drawUrbanProp3D(
   ctx: CanvasRenderingContext2D,
   prop: UrbanProp3D,
   invScale: number
 ) {
+  if (prop.propKind === 'streetLamp') {
+    drawStreetLamp3D(ctx, prop, invScale);
+    return;
+  }
+
   if (prop.propKind === 'parkGazebo') {
     drawParkGazebo3D(ctx, prop, invScale);
     return;
@@ -10987,6 +11161,8 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `pergola:${Math.round(prop.width)}:${Math.round(prop.depth)}`;
     case 'parkGazebo':
       return `parkGazebo|${Math.round(prop.radius)}|${Math.round(prop.height)}`;
+    case 'streetLamp':
+      return `streetLamp|${Math.round(prop.armDirU * 10)}|${Math.round(prop.armDirV * 10)}|${prop.isAvenue ? 1 : 0}|${Math.round(prop.height)}`;
   }
 }
 
@@ -11063,6 +11239,16 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + rx + 6);
     minY = Math.min(minY, anchor.y - prop.height - 18);
     maxY = Math.max(maxY, anchor.y + ry + 6);
+  } else if (prop.propKind === 'streetLamp') {
+    const armReach = prop.isAvenue ? 10 : 8.5;
+    const tipGround = isoToCanvas(
+      prop.u + prop.armDirU * armReach,
+      prop.v + prop.armDirV * armReach
+    );
+    minX = Math.min(minX, anchor.x - 10, tipGround.x - 10);
+    maxX = Math.max(maxX, anchor.x + 12, tipGround.x + 12);
+    minY = Math.min(minY, anchor.y - prop.height - 10, tipGround.y - prop.height - 10);
+    maxY = Math.max(maxY, anchor.y + 8, tipGround.y + 6);
   }
 
   minX = Math.floor(minX);
@@ -11773,7 +11959,7 @@ function drawStaticSceneEntry(
   }
 }
 
-function isIsoBoxBehind(
+export function isIsoBoxBehind(
   a: { uMin: number; uMax: number; vMin: number; vMax: number },
   b: { uMin: number; uMax: number; vMin: number; vMax: number },
   eps = 1e-3
@@ -11970,7 +12156,7 @@ export function buildStaticScene3DBuffer(
  */
 export function renderBuildings3DFromTileBuffer(
   ctx: CanvasRenderingContext2D,
-  sceneBuffer: StaticScene3DBuffer,
+  sceneBuffer: StaticScene3DBuffer | null,
   buildings: Building[],
   selectedId: string | null,
   hoveredId: string | null,
@@ -11979,55 +12165,59 @@ export function renderBuildings3DFromTileBuffer(
   entities: DepthSortedEntity[] = [],
   spriteCache?: BuildingSpriteCache | null,
   fenceSpriteCache?: FenceSpriteCache | null,
-  urbanPropSpriteMap?: Map<string, FenceSprite> | null
+  urbanPropSpriteMap?: Map<string, FenceSprite> | null,
+  skipStaticTileBlit = false
 ) {
-  const clampedMinX = Math.max(0, viewBounds.minX);
-  const clampedMaxX = Math.min(sceneBuffer.worldWidth, viewBounds.maxX);
-  const clampedMinY = Math.max(0, viewBounds.minY);
-  const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
+  // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total).
+  //    Skipped when PixiJS WebGL renders the static 3D scene on the underlying GPU canvas.
+  if (sceneBuffer && !skipStaticTileBlit) {
+    const clampedMinX = Math.max(0, viewBounds.minX);
+    const clampedMaxX = Math.min(sceneBuffer.worldWidth, viewBounds.maxX);
+    const clampedMinY = Math.max(0, viewBounds.minY);
+    const clampedMaxY = Math.min(sceneBuffer.worldHeight, viewBounds.maxY);
 
-  // 1. Blit only visible pre-baked static 3D tiles (typically 2–6 drawImage calls total)
-  // Snap shared edges to identical integer screen pixels and sample inside the 2px bleed border
-  // so bilinear GPU filtering never pulls transparent (0,0,0,0) edge texels.
-  if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
-    const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
-    const colEnd = Math.min(
-      sceneBuffer.cols - 1,
-      Math.floor((clampedMaxX - 1e-6) / sceneBuffer.tileWorldStep)
-    );
-    const rowStart = Math.max(0, Math.floor(clampedMinY / sceneBuffer.tileWorldStep));
-    const rowEnd = Math.min(
-      sceneBuffer.rows - 1,
-      Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
-    );
+    // Snap shared edges to identical integer screen pixels and sample inside the 2px bleed border
+    // so bilinear GPU filtering never pulls transparent (0,0,0,0) edge texels.
+    if (clampedMaxX > clampedMinX && clampedMaxY > clampedMinY) {
+      const colStart = Math.max(0, Math.floor(clampedMinX / sceneBuffer.tileWorldStep));
+      const colEnd = Math.min(
+        sceneBuffer.cols - 1,
+        Math.floor((clampedMaxX - 1e-6) / sceneBuffer.tileWorldStep)
+      );
+      const rowStart = Math.max(0, Math.floor(clampedMinY / sceneBuffer.tileWorldStep));
+      const rowEnd = Math.min(
+        sceneBuffer.rows - 1,
+        Math.floor((clampedMaxY - 1e-6) / sceneBuffer.tileWorldStep)
+      );
 
-    const padPx = sceneBuffer.padPx ?? 0;
-    const m = ctx.getTransform();
-    const a = m.a;
-    const d = m.d;
-    const e = m.e;
-    const f = m.f;
+      const padPx = sceneBuffer.padPx ?? 0;
+      const m = ctx.getTransform();
+      const a = m.a;
+      const d = m.d;
+      const e = m.e;
+      const f = m.f;
 
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (let row = rowStart; row <= rowEnd; row++) {
-      for (let col = colStart; col <= colEnd; col++) {
-        const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
-        if (!tile) continue;
-        const sw = tile.canvas.width - padPx * 2;
-        const sh = tile.canvas.height - padPx * 2;
-        if (sw <= 0 || sh <= 0) continue;
-        const dx0 = Math.round(tile.worldX * a + e);
-        const dy0 = Math.round(tile.worldY * d + f);
-        const dx1 = Math.round((tile.worldX + tile.worldWidth) * a + e);
-        const dy1 = Math.round((tile.worldY + tile.worldHeight) * d + f);
-        const dw = dx1 - dx0;
-        const dh = dy1 - dy0;
-        if (dw <= 0 || dh <= 0) continue;
-        ctx.drawImage(tile.canvas, padPx, padPx, sw, sh, dx0, dy0, dw, dh);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (let row = rowStart; row <= rowEnd; row++) {
+        for (let col = colStart; col <= colEnd; col++) {
+          const tile = sceneBuffer.tiles[row * sceneBuffer.cols + col];
+          if (!tile) continue;
+          const sw = tile.canvas.width - padPx * 2;
+          const sh = tile.canvas.height - padPx * 2;
+          if (sw <= 0 || sh <= 0) continue;
+          const dx0 = Math.round(tile.worldX * a + e);
+          const dy0 = Math.round(tile.worldY * d + f);
+          const dx1 = Math.round((tile.worldX + tile.worldWidth) * a + e);
+          const dy1 = Math.round((tile.worldY + tile.worldHeight) * d + f);
+          const dw = dx1 - dx0;
+          const dh = dy1 - dy0;
+          if (dw <= 0 || dh <= 0) continue;
+          ctx.drawImage(tile.canvas, padPx, padPx, sw, sh, dx0, dy0, dw, dh);
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   const invScale = 1 / Math.sqrt(zoom);
@@ -12144,9 +12334,21 @@ export function renderBuildings3DFromTileBuffer(
         }
 
         if (entityOccluders.length > 0) {
+          const m = ctx.getTransform();
+          const scaleX = m.a || 1;
+          const scaleY = m.d || 1;
+          const sx0 = Math.floor(eBox.minX * scaleX + m.e);
+          const sy0 = Math.floor(eBox.minY * scaleY + m.f);
+          const sx1 = Math.ceil(eBox.maxX * scaleX + m.e);
+          const sy1 = Math.ceil(eBox.maxY * scaleY + m.f);
+          const clipX = (sx0 - m.e) / scaleX;
+          const clipY = (sy0 - m.f) / scaleY;
+          const clipW = (sx1 - sx0) / scaleX;
+          const clipH = (sy1 - sy0) / scaleY;
+
           ctx.save();
           ctx.beginPath();
-          ctx.rect(eBox.minX, eBox.minY, eBox.maxX - eBox.minX, eBox.maxY - eBox.minY);
+          ctx.rect(clipX, clipY, clipW, clipH);
           ctx.clip();
           for (let oi = 0; oi < entityOccluders.length; oi++) {
             drawStaticSceneEntry(
