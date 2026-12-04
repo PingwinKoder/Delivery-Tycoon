@@ -918,14 +918,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedGpuParkedOutKey = '';
     let cachedGpuParkedVans: PixiParkedVanInput[] = [];
 
+    let cachedIsMobileOrTouch = false;
+
     const updateCanvasSize = () => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
-      const isMobileOrTouch =
+      cachedIsMobileOrTouch =
         window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      cachedDynamicSpriteScale = isMobileOrTouch ? 1.5 : 2.0;
-      const maxDpr = isMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
+      cachedDynamicSpriteScale = cachedIsMobileOrTouch ? 1.5 : 2.0;
+      const maxDpr = cachedIsMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
       const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), maxDpr);
 
       canvas.width = Math.round(width * dpr);
@@ -1023,11 +1025,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         footprintOnly: isFootprintOnly,
       } = propsRef.current;
 
-      const isMobileOrTouch =
-        window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      const groundScale = isMobileOrTouch ? 1.25 : STATIC_GROUND_BUFFER_SCALE;
-      const atlasScale = isMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
-      const scene3DScale = isMobileOrTouch ? 1.25 : 2.0;
+      const groundScale = cachedIsMobileOrTouch ? 1.25 : STATIC_GROUND_BUFFER_SCALE;
+      const atlasScale = cachedIsMobileOrTouch ? 1.5 : BUILDING_SPRITE_SCALE;
+      const scene3DScale = cachedIsMobileOrTouch ? 1.25 : 2.0;
 
       syncQuickBoxStaticCache();
       const quickBoxKey = cachedQuickBoxKey;
@@ -2345,10 +2345,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (activeArrowKeys.has('ArrowUp')) reusableArrowInput.y -= 1;
         if (activeArrowKeys.has('ArrowDown')) reusableArrowInput.y += 1;
       }
-
-      // Ensure static caches before starting the intro clock so any warehouse/parking rebuild
-      // during load never eats into the 2.5s fly-in duration
-      ensureStaticCaches();
 
       // Compute rendered camera transform & synchronized fog veil purely via refs (zero React setState during animation):
       // 1) Armed or running 2.5s easeOutCubic fly-in from panoramic overview to Base (fog 1 -> 0)
