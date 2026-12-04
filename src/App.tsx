@@ -465,6 +465,9 @@ export function App() {
       ? document.readyState === 'complete' && document.styleSheets.length > 0
       : false
   );
+  const [fontsReady, setFontsReady] = useState<boolean>(() =>
+    typeof document === 'undefined' || !('fonts' in document)
+  );
   const splashProgressRef = useRef<number>(15);
   const [sessionEpoch, setSessionEpoch] = useState<number>(0);
 
@@ -561,7 +564,7 @@ export function App() {
 
   const handleAtlasReady = useCallback(() => {
     setAtlasReady(true);
-    updateSplashProgress(75);
+    updateSplashProgress(65);
   }, [updateSplashProgress]);
 
   const handleMapReady = useCallback(() => {
@@ -573,8 +576,30 @@ export function App() {
     setSaveSlots(getAllSaveSlots());
     setSettings(loadGameSettings());
     setStartDataReady(true);
-    updateSplashProgress(40);
+    updateSplashProgress(35);
   }, [updateSplashProgress]);
+
+  // Wait for web fonts (or 1200ms offline safety cap) before dismissing the splash screen
+  useEffect(() => {
+    if (fontsReady) return;
+    let cancelled = false;
+    const finish = () => {
+      if (!cancelled) {
+        setFontsReady(true);
+      }
+    };
+    const fallbackTimer = window.setTimeout(finish, 1200);
+    const fontSet = typeof document !== 'undefined' ? document.fonts : undefined;
+    if (fontSet && fontSet.ready) {
+      void fontSet.ready.then(finish, finish);
+    } else {
+      finish();
+    }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [fontsReady]);
 
   // Confirm document & stylesheets have fully loaded before revealing UI
   useEffect(() => {
@@ -611,13 +636,19 @@ export function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Keep the HTML splash screen visible until saves/settings, sprite atlas, first full map frame,
-  // and document stylesheets are all ready, then hold 100% briefly before fading out cleanly
+  // Keep the HTML splash screen visible until saves/settings, sprite atlas, WebGL + first 4 stable
+  // frames, stylesheets, and fonts are all ready, then hold 100% for 600ms before fading out cleanly
   useEffect(() => {
-    if (atlasReady && !mapReady) {
-      updateSplashProgress(75);
+    if (startDataReady && !atlasReady) {
+      updateSplashProgress(35);
     }
-    if (!mapReady || !startDataReady || !stylesReady) return;
+    if (atlasReady && !mapReady) {
+      updateSplashProgress(65);
+    }
+    if ((rendererMode === 'webgl' || (atlasReady && stylesReady)) && !mapReady) {
+      updateSplashProgress(85);
+    }
+    if (!mapReady || !startDataReady || !stylesReady || !fontsReady) return;
     updateSplashProgress(100);
 
     const splash = document.getElementById('app-splash');
@@ -636,7 +667,7 @@ export function App() {
           }, 440);
         });
       });
-    }, 350);
+    }, 600);
 
     return () => {
       window.clearTimeout(holdTimer);
@@ -644,7 +675,7 @@ export function App() {
       if (raf2 !== null) window.cancelAnimationFrame(raf2);
       if (removeTimer !== null) window.clearTimeout(removeTimer);
     };
-  }, [atlasReady, mapReady, startDataReady, stylesReady, updateSplashProgress]);
+  }, [atlasReady, fontsReady, mapReady, rendererMode, startDataReady, stylesReady, updateSplashProgress]);
 
   const handleIntroFlyInComplete = useCallback(() => {
     setStartScreenMounted(false);

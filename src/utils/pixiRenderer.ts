@@ -69,6 +69,14 @@ const VIEWPORT_CULL_MOVE_THRESHOLD = 8;
 const GROUND_CULL_MARGIN = 64;
 const STATIC_3D_CULL_MARGIN = 96;
 
+// Precomputed unit 8-gon vertices for lightweight round cast shadows (~60% fewer vertices than ellipses)
+const SHADOW_OCTAGON_COS: readonly number[] = Array.from({ length: 8 }, (_, k) =>
+  Math.cos(((k + 0.5) * Math.PI) / 4)
+);
+const SHADOW_OCTAGON_SIN: readonly number[] = Array.from({ length: 8 }, (_, k) =>
+  Math.sin(((k + 0.5) * Math.PI) / 4)
+);
+
 export interface PixiQuickBoxItem {
   id: string;
   slot: ParcelLockerSlot;
@@ -217,6 +225,20 @@ interface StaticLightPoint {
 interface StaticBulbSpriteEntry {
   sprite: Sprite;
   alphaScale: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  inViewport: boolean;
+}
+
+interface CullableNightSpriteEntry {
+  sprite: Sprite;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  inViewport: boolean;
 }
 
 interface WindowQuad2D {
@@ -601,11 +623,13 @@ export class PixiCityStage {
   private sceneStaticLights: StaticLightPoint[] = [];
   private streetLampLightCoords: Array<{ x: number; y: number }> = [];
   private staticLampBulbSprites: StaticBulbSpriteEntry[] = [];
-  private staticLampBeamSprites: Sprite[] = [];
-  private buildingWindowSprites: Sprite[] = [];
+  private staticLampBeamSprites: CullableNightSpriteEntry[] = [];
+  private buildingWindowSprites: CullableNightSpriteEntry[] = [];
   private ownedWindowAtlasCanvases: HTMLCanvasElement[] = [];
 
   private currentBuildingTintHex = 0xffffff;
+  private lampsNightVisible = false;
+  private windowsNightVisible = false;
   private lastAppliedLampIntensityKey = -1;
   private lastAppliedWindowAlphaKey = -1;
 
@@ -1452,6 +1476,11 @@ export class PixiCityStage {
         this.staticLampBulbSprites.push({
           sprite: bulb,
           alphaScale: lt.kind === 'quickbox' ? 0.85 : 1.0,
+          minX: lt.bulbX - lt.bulbRadius,
+          maxX: lt.bulbX + lt.bulbRadius,
+          minY: lt.bulbY - lt.bulbRadius,
+          maxY: lt.bulbY + lt.bulbRadius,
+          inViewport: true,
         });
       }
       if (lt.kind === 'streetLamp' && lt.beamWidth && lt.beamHeight && this.lampConeTexture) {
@@ -1465,7 +1494,15 @@ export class PixiCityStage {
         beam.zIndex = ownerZIndex + 0.2;
         beam.visible = false;
         this.scene3DLayer.addChild(beam);
-        this.staticLampBeamSprites.push(beam);
+        const halfBeamW = lt.beamWidth * 0.5;
+        this.staticLampBeamSprites.push({
+          sprite: beam,
+          minX: lt.bulbX - halfBeamW,
+          maxX: lt.bulbX + halfBeamW,
+          minY: lt.bulbY,
+          maxY: lt.bulbY + lt.beamHeight,
+          inViewport: true,
+        });
       }
     };
 
@@ -1846,7 +1883,14 @@ export class PixiCityStage {
           sp.zIndex = p.zIndex;
           sp.visible = false;
           this.scene3DLayer.addChild(sp);
-          this.buildingWindowSprites.push(sp);
+          this.buildingWindowSprites.push({
+            sprite: sp,
+            minX: p.drawX,
+            maxX: p.drawX + p.sw,
+            minY: p.drawY,
+            maxY: p.drawY + p.sh,
+            inViewport: true,
+          });
         }
       }
     }
@@ -2442,7 +2486,7 @@ export class PixiCityStage {
         this.activeCourierPool.set(c.slotIndex, slot);
       }
 
-      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 100)}|${Math.round(c.wheelPhase * 20)}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.cargoCount}/${c.cargoCapacity}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${qInv}|${spriteScale}`;
+      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 28)}|${Math.floor(c.wheelPhase * 5) & 7}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.cargoCount}/${c.cargoCapacity}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${qInv}|${spriteScale}`;
       if (slot.lastStateKey !== courierStateKey) {
         const cCtx = slot.ctx;
         cCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2632,6 +2676,42 @@ export class PixiCityStage {
         sp.visible = visible;
       }
     }
+
+    // Frustum culling for in-scene additive night sprites (bulbs, lamp cones & glowing windows)
+    const lampsActive = this.lampsNightVisible;
+    const bulbs = this.staticLampBulbSprites;
+    for (let i = 0; i < bulbs.length; i++) {
+      const e = bulbs[i];
+      const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
+      e.inViewport = inView;
+      const vis = lampsActive && inView;
+      if (e.sprite.visible !== vis) {
+        e.sprite.visible = vis;
+      }
+    }
+
+    const beams = this.staticLampBeamSprites;
+    for (let i = 0; i < beams.length; i++) {
+      const e = beams[i];
+      const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
+      e.inViewport = inView;
+      const vis = lampsActive && inView;
+      if (e.sprite.visible !== vis) {
+        e.sprite.visible = vis;
+      }
+    }
+
+    const windowsActive = this.windowsNightVisible;
+    const windows = this.buildingWindowSprites;
+    for (let i = 0; i < windows.length; i++) {
+      const e = windows[i];
+      const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
+      e.inViewport = inView;
+      const vis = windowsActive && inView;
+      if (e.sprite.visible !== vis) {
+        e.sprite.visible = vis;
+      }
+    }
   }
 
   /**
@@ -2711,21 +2791,27 @@ export class PixiCityStage {
 
   /**
    * Rebuilds all sun/moon cast shadows in 1 batched GPU Graphics object strictly when the
-   * quantized shadow vector or opacity actually changes (0 ms cost on stationary/most frames).
+   * quantized shadow direction vector changes. Opacity changes at dawn/dusk update `shadowGfx.alpha`
+   * directly at 0 ms cost (zero retriangulation). Round casters use lightweight 8-gons.
    */
   private rebuildDynamicShadows(shadowDx: number, shadowDy: number, shadowAlpha: number): void {
-    const qDx = Math.round(shadowDx * 25);
-    const qDy = Math.round(shadowDy * 25);
-    const qAlpha = Math.round(shadowAlpha * 100);
-    const key = `${qDx}|${qDy}|${qAlpha}|${this.currentScene3DKey ?? ''}`;
+    const gfx = this.shadowGfx;
+    const shouldShow = shadowAlpha > 0.004 && this.shadowCasters.length > 0;
+    if (gfx.visible !== shouldShow) {
+      gfx.visible = shouldShow;
+    }
+    if (!shouldShow) {
+      return;
+    }
+    gfx.alpha = shadowAlpha;
+
+    const qDx = Math.round(shadowDx * 14);
+    const qDy = Math.round(shadowDy * 14);
+    const key = `${qDx}|${qDy}|${this.currentScene3DKey ?? ''}`;
     if (key === this.lastShadowKey) return;
     this.lastShadowKey = key;
 
-    const gfx = this.shadowGfx;
     gfx.clear();
-    if (shadowAlpha <= 0.004 || this.shadowCasters.length === 0) {
-      return;
-    }
 
     const casters = this.shadowCasters;
     for (let i = 0; i < casters.length; i++) {
@@ -2792,16 +2878,20 @@ export class PixiCityStage {
           .lineTo(c.x1 + ox, c.y1 + oy)
           .closePath();
       } else {
-        gfx.ellipse(
-          c.cx + ox * 0.52,
-          c.cy + oy * 0.52,
-          c.rx + Math.abs(ox) * 0.26,
-          c.ry + Math.abs(oy) * 0.22
-        );
+        // Lightweight smoothed 8-gon for trees, posts, lamps & round props (>60% fewer vertices than ellipse)
+        const cx = c.cx + ox * 0.52;
+        const cy = c.cy + oy * 0.52;
+        const rx = c.rx + Math.abs(ox) * 0.26;
+        const ry = c.ry + Math.abs(oy) * 0.22;
+        gfx.moveTo(cx + SHADOW_OCTAGON_COS[0] * rx, cy + SHADOW_OCTAGON_SIN[0] * ry);
+        for (let k = 1; k < 8; k++) {
+          gfx.lineTo(cx + SHADOW_OCTAGON_COS[k] * rx, cy + SHADOW_OCTAGON_SIN[k] * ry);
+        }
+        gfx.closePath();
       }
     }
 
-    gfx.fill({ color: 0x0f172a, alpha: shadowAlpha });
+    gfx.fill({ color: 0x0f172a, alpha: 1 });
   }
 
   private initLightingResources(vw: number, vh: number): void {
@@ -2984,10 +3074,11 @@ export class PixiCityStage {
     this.lastAppliedLampIntensityKey = key;
 
     const visible = key > 0;
+    this.lampsNightVisible = visible;
     const bulbBaseAlpha = 0.22 * nightIntensity;
     for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
       const entry = this.staticLampBulbSprites[i];
-      entry.sprite.visible = visible;
+      entry.sprite.visible = visible && entry.inViewport;
       if (visible) {
         entry.sprite.alpha = bulbBaseAlpha * entry.alphaScale;
       }
@@ -2995,10 +3086,10 @@ export class PixiCityStage {
 
     const beamAlpha = 0.08 * nightIntensity;
     for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
-      const beam = this.staticLampBeamSprites[i];
-      beam.visible = visible;
+      const entry = this.staticLampBeamSprites[i];
+      entry.sprite.visible = visible && entry.inViewport;
       if (visible) {
-        beam.alpha = beamAlpha;
+        entry.sprite.alpha = beamAlpha;
       }
     }
   }
@@ -3009,11 +3100,12 @@ export class PixiCityStage {
     this.lastAppliedWindowAlphaKey = key;
 
     const visible = key > 0;
+    this.windowsNightVisible = visible;
     for (let i = 0; i < this.buildingWindowSprites.length; i++) {
-      const sp = this.buildingWindowSprites[i];
-      sp.visible = visible;
+      const entry = this.buildingWindowSprites[i];
+      entry.sprite.visible = visible && entry.inViewport;
       if (visible) {
-        sp.alpha = warmWindowAlpha;
+        entry.sprite.alpha = warmWindowAlpha;
       }
     }
   }
@@ -3309,6 +3401,8 @@ export class PixiCityStage {
     this.staticSpatialGrid.clear();
     this.spatialVisitStamp = 0;
     this.hasLastCullBounds = false;
+    this.lampsNightVisible = false;
+    this.windowsNightVisible = false;
     this.lastShadowKey = null;
     this.lastAppliedLampIntensityKey = -1;
     this.lastAppliedWindowAlphaKey = -1;
@@ -3335,7 +3429,7 @@ export class PixiCityStage {
     this.staticLampBulbSprites = [];
 
     for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
-      const sp = this.staticLampBeamSprites[i];
+      const sp = this.staticLampBeamSprites[i].sprite;
       if (sp.parent) {
         sp.parent.removeChild(sp);
       }
@@ -3344,7 +3438,7 @@ export class PixiCityStage {
     this.staticLampBeamSprites = [];
 
     for (let i = 0; i < this.buildingWindowSprites.length; i++) {
-      const sp = this.buildingWindowSprites[i];
+      const sp = this.buildingWindowSprites[i].sprite;
       if (sp.parent) {
         sp.parent.removeChild(sp);
       }

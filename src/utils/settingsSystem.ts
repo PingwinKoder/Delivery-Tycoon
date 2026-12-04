@@ -111,18 +111,13 @@ let wasInRequestedFullscreen = false;
 let fullscreenListenerAttached = false;
 
 /**
- * Requests browser fullscreen with visible system navigation UI (`navigationUI: 'show'`) on
- * touchscreen devices when NOT already running as an installed standalone PWA and unless the
- * user has already manually exited fullscreen during the current session.
+ * Requests immersive browser fullscreen (`navigationUI: 'hide'`) on touchscreen devices
+ * (including already-installed PWAs so status/nav bars hide cleanly while edge swipes remain native)
+ * unless the user has already manually exited fullscreen during the current session.
  */
 export function requestMobileFullscreen(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (!window.matchMedia('(pointer: coarse)').matches) return;
-
-  const isStandalonePwa =
-    window.matchMedia('(display-mode: standalone)').matches ||
-    Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-  if (isStandalonePwa) return;
   if (userManuallyExitedFullscreen || document.fullscreenElement) return;
 
   const root = document.documentElement;
@@ -141,7 +136,7 @@ export function requestMobileFullscreen(): void {
   }
 
   try {
-    const req = root.requestFullscreen({ navigationUI: 'show' });
+    const req = root.requestFullscreen({ navigationUI: 'hide' });
     if (req && typeof req.catch === 'function') {
       req.catch(() => {
         try {

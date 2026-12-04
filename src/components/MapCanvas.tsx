@@ -225,7 +225,8 @@ interface MapCanvasProps {
 
 const MAP_SIZE: Size = { width: MAP_WIDTH, height: MAP_HEIGHT };
 const FPS_SAMPLE_WINDOW_MS = 500;
-const MAX_MOBILE_CANVAS_DPR = 1.65;
+const MAX_MOBILE_CANVAS_DPR = 1.55;
+const MAX_MOBILE_OVERLAY_2D_DPR = 1.25;
 const MAX_DESKTOP_CANVAS_DPR = 2;
 const EDGE_GESTURE_TOP_PX = 32;
 const EDGE_GESTURE_SIDE_PX = 24;
@@ -929,16 +930,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       const height = Math.max(1, Math.round(rect.height));
       cachedIsMobileOrTouch =
         window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024;
-      cachedDynamicSpriteScale = 2.0;
-      const maxDpr = cachedIsMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
-      const dpr = Math.min(Math.max(1, window.devicePixelRatio || 1), maxDpr);
+      cachedDynamicSpriteScale = cachedIsMobileOrTouch ? 1.5 : 2.0;
+      const rawDpr = Math.max(1, window.devicePixelRatio || 1);
+      const pixiMaxDpr = cachedIsMobileOrTouch ? MAX_MOBILE_CANVAS_DPR : MAX_DESKTOP_CANVAS_DPR;
+      const overlayMaxDpr = cachedIsMobileOrTouch
+        ? MAX_MOBILE_OVERLAY_2D_DPR
+        : MAX_DESKTOP_CANVAS_DPR;
+      const pixiDpr = Math.min(rawDpr, pixiMaxDpr);
+      const overlayDpr = Math.min(rawDpr, overlayMaxDpr);
 
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      canvas.width = Math.round(width * overlayDpr);
+      canvas.height = Math.round(height * overlayDpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       viewportRef.current = { width, height };
-      pixiStage.resize(width, height, dpr);
+      pixiStage.resize(width, height, pixiDpr);
 
       if (!initializedCameraRef.current) {
         const curBaseNode = propsRef.current.baseNode;
@@ -966,7 +972,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         );
       }
 
-      return { width, height, dpr };
+      return { width, height, dpr: pixiDpr };
     };
 
     let cachedQuickBoxesRef: OrderEconomyState['quickBoxes'] | undefined = undefined;
@@ -3124,12 +3130,21 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         propsRef.current.onOutroFlyOutComplete?.();
       }
 
-      if (!hasNotifiedMapReady) {
-        hasNotifiedMapReady = true;
-        mapReadyRafId = requestAnimationFrame(() => {
-          mapReadyRafId = null;
-          propsRef.current.onMapReady?.();
-        });
+      if (
+        !hasNotifiedMapReady &&
+        pixiInitSettled &&
+        groundBufferRef.current !== null &&
+        sceneSpriteAtlasRef.current !== null &&
+        (!pixiStage.isReady() || pixiActive)
+      ) {
+        settledFramesRendered += 1;
+        if (settledFramesRendered >= 4) {
+          hasNotifiedMapReady = true;
+          mapReadyRafId = requestAnimationFrame(() => {
+            mapReadyRafId = null;
+            propsRef.current.onMapReady?.();
+          });
+        }
       }
 
       rafId = requestAnimationFrame(drawScene);
@@ -3137,6 +3152,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
     let hasNotifiedAtlasReady = false;
     let hasNotifiedMapReady = false;
+    let pixiInitSettled = false;
+    let settledFramesRendered = 0;
     let mapReadyRafId: number | null = null;
 
     const initialMetrics = updateCanvasSize();
@@ -3157,7 +3174,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             }
             ensureStaticCaches();
           }
+          pixiInitSettled = true;
+        })
+        .catch(() => {
+          if (pixiStageRef.current === pixiStage) {
+            ensureStaticCaches();
+          }
+          pixiInitSettled = true;
         });
+    } else {
+      pixiInitSettled = true;
     }
     ensureStaticCaches();
     const resizeObserver = new ResizeObserver(updateCanvasSize);
