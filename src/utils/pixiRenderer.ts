@@ -215,12 +215,15 @@ interface WindowQuad2D {
   y2: number;
   x3: number;
   y3: number;
-  warmTint: string;
+  fillColor: string;
+  glowColor: string;
+  brightness: number;
+  shadowBlur: number;
 }
 
 const WINDOW_ATLAS_MAX_SIZE = 2048;
 const WINDOW_ATLAS_GUTTER = 2;
-const WINDOW_GLOW_PAD = 12;
+const WINDOW_GLOW_PAD = 8;
 
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -261,6 +264,70 @@ function hashWindowCell(buildingHash: number, wall: number, col: number, floor: 
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+function resolveWindowLightStyle(
+  cellHash: number,
+  allowCoolTv: boolean,
+  isStairwell = false
+): { fillColor: string; glowColor: string; brightness: number; shadowBlur: number } {
+  const tempRoll = (cellHash >>> 8) % 100;
+  const brightRoll = (cellHash >>> 16) % 100;
+
+  if (isStairwell) {
+    const brightness = 0.42 + (brightRoll / 99) * 0.24;
+    const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+    return {
+      fillColor: tempRoll < 55 ? '#fde68a' : '#fef3c7',
+      glowColor: tempRoll < 55 ? 'rgba(253, 230, 138, 0.42)' : 'rgba(254, 243, 199, 0.38)',
+      brightness,
+      shadowBlur: 2.5 + normB * 1.6,
+    };
+  }
+
+  // Cool blue TV screen glow (~10% of lit apartment block windows) at restrained brightness (0.40..0.58)
+  if (allowCoolTv && tempRoll >= 90) {
+    const brightness = 0.4 + (brightRoll / 99) * 0.18;
+    const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+    return {
+      fillColor: (cellHash & 1) === 0 ? '#7dd3fc' : '#93c5fd',
+      glowColor: 'rgba(125, 211, 252, 0.35)',
+      brightness,
+      shadowBlur: 2.5 + normB * 2.0,
+    };
+  }
+
+  // 4 warm interior color temperatures (2400K amber -> 2700K honey -> 3000K cream -> 3800K warm white)
+  let fillColor: string;
+  let glowColor: string;
+  if (tempRoll < 25) {
+    fillColor = '#f59e0b';
+    glowColor = 'rgba(245, 158, 11, 0.55)';
+  } else if (tempRoll < 55) {
+    fillColor = '#fbbf24';
+    glowColor = 'rgba(251, 191, 36, 0.50)';
+  } else if (tempRoll < 75) {
+    fillColor = '#fde68a';
+    glowColor = 'rgba(253, 230, 138, 0.45)';
+  } else {
+    fillColor = '#fef3c7';
+    glowColor = 'rgba(254, 243, 199, 0.40)';
+  }
+
+  // Varied per-window brightness (dim lamp 0.38..0.55, medium room 0.60..0.78, rare bright 0.82..0.95)
+  let brightness: number;
+  if (brightRoll < 40) {
+    brightness = 0.38 + (brightRoll / 39) * 0.17;
+  } else if (brightRoll < 82) {
+    brightness = 0.6 + ((brightRoll - 40) / 41) * 0.18;
+  } else {
+    brightness = 0.82 + ((brightRoll - 82) / 17) * 0.13;
+  }
+
+  const normB = clamp01((brightness - 0.38) / (0.95 - 0.38));
+  const shadowBlur = 2.5 + normB * 2.0;
+
+  return { fillColor, glowColor, brightness, shadowBlur };
+}
+
 /**
  * Generates deterministic isometric illuminated window pane quads aligned to the real
  * floor & column layout of residential houses (`dom`) and apartment blocks (`blok_*`).
@@ -289,12 +356,22 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
     return { x: pt.x, y: pt.y - z };
   };
 
-  const pushPane = (onRight: boolean, f0: number, f1: number, z0: number, z1: number, warmTint: string) => {
+  const pushPane = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    cellHash: number,
+    allowCoolTv: boolean,
+    isStairwell = false
+  ) => {
     if (f1 <= f0 + 0.01 || z1 <= z0 + 1.2) return;
     const p0 = wallPt(onRight, f0, z0);
     const p1 = wallPt(onRight, f1, z0);
     const p2 = wallPt(onRight, f1, z1);
     const p3 = wallPt(onRight, f0, z1);
+    const style = resolveWindowLightStyle(cellHash, allowCoolTv, isStairwell);
     quads.push({
       x0: p0.x,
       y0: p0.y,
@@ -304,7 +381,10 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
       y2: p2.y,
       x3: p3.x,
       y3: p3.y,
-      warmTint,
+      fillColor: style.fillColor,
+      glowColor: style.glowColor,
+      brightness: style.brightness,
+      shadowBlur: style.shadowBlur,
     });
   };
 
@@ -335,8 +415,8 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
       const ch = hashWindowCell(bHash, c.onRight ? 1 : 0, c.col, c.fl);
-      if (ch % 100 < 30) {
-        pushPane(c.onRight, c.f0, c.f1, c.z0, c.z1, ch % 3 === 0 ? '#ffdfa0' : '#ffe6a3');
+      if (ch % 100 < 24) {
+        pushPane(c.onRight, c.f0, c.f1, c.z0, c.z1, ch, false);
       }
     }
     return quads;
@@ -369,10 +449,10 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
       const stW1 = bf1 - baySpan * 0.31;
       for (let fl = 0; fl < floors - 1; fl++) {
         const ch = hashWindowCell(bHash, 2, bay, fl);
-        if (ch % 100 >= 32) continue;
+        if (ch % 100 >= 26) continue;
         const wz0 = (fl + 0.54) * floorH + 2.7;
         const wz1 = Math.min(h - topCorniceH - 2.7, wz0 + floorH * 0.48);
-        pushPane(frontOnRight, stW0, stW1, wz0, wz1, '#fde68a');
+        pushPane(frontOnRight, stW0, stW1, wz0, wz1, ch, false, true);
       }
       continue;
     }
@@ -384,15 +464,14 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
 
     for (let fl = 0; fl < floors; fl++) {
       const ch = hashWindowCell(bHash, frontOnRight ? 1 : 0, bay, fl);
-      if (ch % 100 >= 28) continue;
+      if (ch % 100 >= 23) continue;
 
       const flBase = fl * floorH;
-      const warmTint = ch % 4 === 0 ? '#ffd88a' : '#ffe6a3';
 
       if (fl === 0) {
         const wF0 = bf0 + baySpan * 0.19;
         const wF1 = bf1 - baySpan * 0.19;
-        pushPane(frontOnRight, wF0, wF1, plinthH + 2.9, floorH - 3.9, warmTint);
+        pushPane(frontOnRight, wF0, wF1, plinthH + 2.9, floorH - 3.9, ch, true);
       } else {
         const hasLoggiaHere =
           isBalconyBay && !((variant === 4 || variant === 5) && fl === floors - 1 && bay % 2 === 1);
@@ -400,12 +479,12 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
           // Sit strictly above the balcony balustrade so lit glass never bleeds over the railing
           const wF0 = bf0 + baySpan * 0.19;
           const wF1 = bf1 - baySpan * 0.19;
-          pushPane(frontOnRight, wF0, wF1, flBase + 7.5, flBase + floorH - 4.7, warmTint);
+          pushPane(frontOnRight, wF0, wF1, flBase + 7.5, flBase + floorH - 4.7, ch, true);
         } else {
           const wF0 = bf0 + baySpan * 0.17;
           const wF1 = bf1 - baySpan * 0.17;
           const wZ0 = variant >= 6 ? flBase + 3.2 : flBase + 5.6;
-          pushPane(frontOnRight, wF0, wF1, wZ0, flBase + floorH - 3.7, warmTint);
+          pushPane(frontOnRight, wF0, wF1, wZ0, flBase + floorH - 3.7, ch, true);
         }
       }
     }
@@ -427,9 +506,9 @@ function collectResidentialLitWindows(b: Building): WindowQuad2D[] {
     const wZ1 = flBase + floorH - 3.8;
     for (let col = 0; col < sideIntervals.length; col++) {
       const ch = hashWindowCell(bHash, sideOnRight ? 3 : 4, col, fl);
-      if (ch % 100 >= 24) continue;
+      if (ch % 100 >= 19) continue;
       const [sf0, sf1] = sideIntervals[col];
-      pushPane(sideOnRight, sf0, sf1, wZ0, wZ1, ch % 3 === 0 ? '#ffd88a' : '#ffe6a3');
+      pushPane(sideOnRight, sf0, sf1, wZ0, wZ1, ch, true);
     }
   }
 
@@ -1655,26 +1734,13 @@ export class PixiCityStage {
         wCtx.rect(cursorX, cursorY, sw, sh);
         wCtx.clip();
         wCtx.translate(cursorX - job.minX, cursorY - job.minY);
-        wCtx.shadowBlur = 7;
-        wCtx.shadowColor = 'rgba(255, 190, 90, 0.85)';
 
         for (let q = 0; q < job.quads.length; q++) {
           const wq = job.quads[q];
-          wCtx.fillStyle = wq.warmTint;
-          wCtx.beginPath();
-          wCtx.moveTo(wq.x0, wq.y0);
-          wCtx.lineTo(wq.x1, wq.y1);
-          wCtx.lineTo(wq.x2, wq.y2);
-          wCtx.lineTo(wq.x3, wq.y3);
-          wCtx.closePath();
-          wCtx.fill();
-        }
-
-        // Crisp bright inner pane core without double blur
-        wCtx.shadowBlur = 0;
-        wCtx.fillStyle = 'rgba(255, 251, 230, 0.52)';
-        for (let q = 0; q < job.quads.length; q++) {
-          const wq = job.quads[q];
+          wCtx.globalAlpha = wq.brightness;
+          wCtx.shadowBlur = wq.shadowBlur;
+          wCtx.shadowColor = wq.glowColor;
+          wCtx.fillStyle = wq.fillColor;
           wCtx.beginPath();
           wCtx.moveTo(wq.x0, wq.y0);
           wCtx.lineTo(wq.x1, wq.y1);

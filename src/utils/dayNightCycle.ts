@@ -168,18 +168,19 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
   }
 
   // 4. Warm building windows intensity:
-  //    Glows warmly through evening (18:45..23:30), softens slightly late at night (01:00..04:30), fades by 07:00
+  //    Peaks at 0.54 in the evening (18:45..23:30) so additive window sprites never clip to harsh white,
+  //    softens smoothly through late night (0.30..0.44), and fades cleanly from 0.44 to 0 at dawn (05:30..07:00).
   let warmWindowAlpha: number;
   if (minuteInDay >= 1125 && minuteInDay <= 1215) {
-    warmWindowAlpha = smoothstep(1125, 1215, minuteInDay);
+    warmWindowAlpha = 0.54 * smoothstep(1125, 1215, minuteInDay);
   } else if (minuteInDay > 1215 && minuteInDay <= 1440) {
-    warmWindowAlpha = 1 - 0.18 * smoothstep(1350, 1440, minuteInDay);
+    warmWindowAlpha = 0.54 - 0.10 * smoothstep(1410, 1440, minuteInDay);
   } else if (minuteInDay < 330) {
-    // Late-night residential calm (most people sleeping around 02:30, waking near 05:00)
+    // Late-night residential calm (0.44 -> 0.30 around 02:30 -> 0.44 by 05:30)
     const sleepDip = smoothstep(30, 150, minuteInDay) * (1 - smoothstep(240, 330, minuteInDay));
-    warmWindowAlpha = 0.82 - 0.34 * sleepDip;
+    warmWindowAlpha = 0.44 - 0.14 * sleepDip;
   } else if (minuteInDay <= 420) {
-    warmWindowAlpha = 0.82 * (1 - smoothstep(330, 420, minuteInDay));
+    warmWindowAlpha = 0.44 * (1 - smoothstep(330, 420, minuteInDay));
   } else {
     warmWindowAlpha = 0;
   }
