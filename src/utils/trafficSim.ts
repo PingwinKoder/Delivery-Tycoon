@@ -14,13 +14,15 @@ export type NpcCarBodyType = 'hatchback' | 'sedan' | 'suv' | 'kombi';
 
 export interface NpcTrafficObstacle {
   id: string;
+  /** Optional numeric ID for fast NPC tie-breaking without string parsing */
+  numericId?: number;
   x: number;
   y: number;
   angle: number;
   priority: 'courier' | 'bus' | 'npc';
   /** Large vehicle (van or city bus) requiring slightly larger following clearance */
   isLarge?: boolean;
-  /** True when vehicle is parked/off-lane (delivering, depot bay, bus dwell) */
+  /** True when vehicle is parked/off-lane (delivering, depot bay, bus dwell/waiting_merge) */
   isOffLane?: boolean;
   /** True when a city bus is actively merging back onto the lane out of a bay */
   isMergingOut?: boolean;
@@ -231,11 +233,11 @@ const CURATED_LOOP_TEMPLATES: ReadonlyArray<{
     laneIndex: 0,
     waypoints: ['n_u_7_v_3', 'n_u_7_v_4', 'n_u_8_v_4', 'n_u_8_v_3'],
   },
-  // 19. East Industrial Local Loop (al. Przemysłowa + ul. Rzemieślnicza + al. Północna + ul. Słoneczna)
+  // 19. East Industrial Local Loop (al. Północna -> ul. Rzemieślnicza -> al. Główna -> Rondo Wschodnie -> al. Przemysłowa)
   {
     id: 'east_industrial_loop',
     laneIndex: 0,
-    waypoints: ['n_u_2_v_6', 'n_u_2_v_7', 'n_u_5_v_7', 'n_u_5_v_6', 'r2_0'],
+    waypoints: ['n_u_2_v_6', 'n_u_2_v_7', 'n_u_4_v_7', 'r2_4', 'n_u_3_v_6'],
   },
   // 20. North-West to South-East Diagonal Express (al. Północna -> al. Dworcowa -> R3 -> al. Południowa -> R1)
   {
@@ -294,8 +296,20 @@ export function computeNpcCarIsoBounds(x: number, y: number, angle: number): {
 }
 
 /**
- * Filters out internal Base depot / private access road stubs so NPC traffic strictly
- * uses public avenues, roundabouts, and local streets.
+ * Returns true if an edge is an internal residential house-access alley connecting
+ * the two endpoints (`_a` <-> `_b`) of the same `n_acc_*` stub road.
+ */
+function isInternalAccessRoadEdge(a: string, b: string): boolean {
+  if (!a.startsWith('n_acc_') || !b.startsWith('n_acc_')) return false;
+  const rootA = a.endsWith('_a') || a.endsWith('_b') ? a.slice(0, -2) : '';
+  const rootB = b.endsWith('_a') || b.endsWith('_b') ? b.slice(0, -2) : '';
+  return rootA.length > 0 && rootA === rootB;
+}
+
+/**
+ * Filters out the Base depot node and internal residential house-access alley edges
+ * (`n_acc_<id>_a <-> n_acc_<id>_b`) while preserving T-junction nodes attached to main streets,
+ * so NPC traffic strictly uses public avenues, roundabouts, and local streets.
  */
 function buildPublicRoadGraph(graph: RoadGraph): {
   publicGraph: RoadGraph;
@@ -307,7 +321,7 @@ function buildPublicRoadGraph(graph: RoadGraph): {
 
   for (let i = 0; i < graph.nodes.length; i++) {
     const n = graph.nodes[i];
-    if (n.id === 'base' || n.kind === 'base' || n.id.startsWith('n_ar_')) {
+    if (n.id === 'base' || n.kind === 'base') {
       excludedIds.add(n.id);
       continue;
     }
@@ -316,7 +330,10 @@ function buildPublicRoadGraph(graph: RoadGraph): {
   }
 
   const publicEdges = graph.edges.filter(
-    (e) => !excludedIds.has(e[0]) && !excludedIds.has(e[1])
+    (e) =>
+      !excludedIds.has(e[0]) &&
+      !excludedIds.has(e[1]) &&
+      !isInternalAccessRoadEdge(e[0], e[1])
   );
 
   return {
@@ -845,6 +862,11 @@ export function rebuildNpcTrafficRoutes(state: NpcTrafficState, graph: RoadGraph
 }
 
 /**
+ * Reusable scratch obstacle buffer cleared each tick to avoid per-frame allocations.
+ */
+const reusableAllObstacles: NpcTrafficObstacle[] = [];
+
+/**
  * Checks whether an NPC car approaching a roundabout entry must yield to any vehicle
  * circulating on the CCW roundabout ring from its left within 52 world units.
  */
@@ -852,7 +874,11 @@ function checkRoundaboutYield(
   car: NpcCarEntity,
   allObstacles: readonly NpcTrafficObstacle[],
   ignoreNpcYield: boolean
-): { mustYield: boolean; blockedByHigherPriority: boolean } {
+): {
+  mustYield: boolean;
+  blockedByHigherPriority: boolean;
+  blockingNpcId: number | null;
+} {
   // Compute car's unit heading vector in isometric (u, v) space
   const fx = Math.cos(car.angle);
   const fy = Math.sin(car.angle);
@@ -878,6 +904,7 @@ function checkRoundaboutYield(
     const carTheta = Math.atan2(dv, du);
     let blockedByHigherPriority = false;
     let blockedByAny = false;
+    let blockingNpcId: number | null = null;
 
     for (let i = 0; i < allObstacles.length; i++) {
       const obs = allObstacles[i];
@@ -906,15 +933,19 @@ function checkRoundaboutYield(
           blockedByHigherPriority = true;
           break;
         }
+        const obsNum = obs.numericId ?? 999;
+        if (blockingNpcId === null || obsNum < blockingNpcId) {
+          blockingNpcId = obsNum;
+        }
       }
     }
 
     if (blockedByAny) {
-      return { mustYield: true, blockedByHigherPriority };
+      return { mustYield: true, blockedByHigherPriority, blockingNpcId };
     }
   }
 
-  return { mustYield: false, blockedByHigherPriority: false };
+  return { mustYield: false, blockedByHigherPriority: false, blockingNpcId: null };
 }
 
 export function stepNpcTrafficState(
@@ -1044,8 +1075,9 @@ export function stepNpcTrafficState(
 
   if (simDt <= 0) return;
 
-  // Build combined traffic obstacle snapshot (couriers + buses + active NPC cars)
-  const allObstacles: NpcTrafficObstacle[] = [];
+  // Build combined traffic obstacle snapshot in reusable scratch array (zero per-frame array allocs)
+  const allObstacles = reusableAllObstacles;
+  allObstacles.length = 0;
   for (let i = 0; i < externalVehicles.length; i++) {
     allObstacles.push(externalVehicles[i]);
   }
@@ -1054,6 +1086,7 @@ export function stepNpcTrafficState(
     if (!c.active) continue;
     allObstacles.push({
       id: c.id,
+      numericId: c.numericId,
       x: c.x,
       y: c.y,
       angle: c.angle,
@@ -1089,9 +1122,11 @@ export function stepNpcTrafficState(
     }
 
     const cruiseSpeed = currentSample.baseSpeed * car.speedMultiplier;
-    let speedFactor = 1;
-    let blockedByHigherPriority = false;
-    let blockedByNpcId: number | null = null;
+    let followSpeedFactor = 1;
+    let blockedBySameLaneFollow = false;
+    let blockedByCrossingOrRoundabout = false;
+    let crossingBlockedByHigherPriority = false;
+    let crossingBlockedByNpcId: number | null = null;
 
     const fwdX = Math.cos(car.angle);
     const fwdY = Math.sin(car.angle);
@@ -1103,88 +1138,89 @@ export function stepNpcTrafficState(
       car.deadlockReleaseTimer > 0
     );
     if (rbCheck.mustYield) {
-      speedFactor = 0;
+      blockedByCrossingOrRoundabout = true;
       if (rbCheck.blockedByHigherPriority) {
-        blockedByHigherPriority = true;
+        crossingBlockedByHigherPriority = true;
       } else {
-        blockedByNpcId = 9999;
+        crossingBlockedByNpcId = rbCheck.blockingNpcId;
       }
     }
 
-    // 2. Forward following distance, crossing priority & exiting bus courtesy
-    if (speedFactor > 0) {
-      for (let j = 0; j < allObstacles.length; j++) {
-        const obs = allObstacles[j];
-        if (obs.isOffLane || obs.id === car.id) continue;
+    // 2. Forward following distance (Case A — ALWAYS enforced even during deadlockReleaseTimer),
+    //    crossing priority (Case B), and courtesy yield to buses actively exiting recessed bays
+    for (let j = 0; j < allObstacles.length; j++) {
+      const obs = allObstacles[j];
+      if (obs.isOffLane || obs.id === car.id) continue;
 
-        const dx = obs.x - car.x;
-        const dy = obs.y - car.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= 0.5 || dist > 44) continue;
+      const dx = obs.x - car.x;
+      const dy = obs.y - car.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 0.5 || dist > 44) continue;
 
-        const fwdDot = (dx * fwdX + dy * fwdY) / dist;
-        const lateral = Math.abs(-dx * fwdY + dy * fwdX);
+      const fwdDot = (dx * fwdX + dy * fwdY) / dist;
+      const lateral = Math.abs(-dx * fwdY + dy * fwdX);
 
-        // Give way politely to a city bus that is already pulling out of a recessed bay
-        if (obs.priority === 'bus' && obs.isMergingOut && dist < 42 && fwdDot > 0.55 && lateral < 16) {
-          speedFactor = 0;
-          blockedByHigherPriority = true;
-          break;
+      // Give way politely to a city bus that is already pulling out of a recessed bay
+      if (obs.priority === 'bus' && obs.isMergingOut && dist < 42 && fwdDot > 0.55 && lateral < 16) {
+        blockedByCrossingOrRoundabout = true;
+        crossingBlockedByHigherPriority = true;
+      }
+
+      const triggerDist = obs.isLarge ? FOLLOW_DIST_LARGE : FOLLOW_DIST_CAR;
+      if (dist >= triggerDist) continue;
+      if (fwdDot <= 0.78) continue;
+
+      const maxLateral = obs.isLarge ? FOLLOW_LATERAL_LARGE : FOLLOW_LATERAL_CAR;
+      if (lateral > maxLateral) continue;
+
+      const headingDot = fwdX * Math.cos(obs.angle) + fwdY * Math.sin(obs.angle);
+
+      // Case A: Same direction following in lane (never overridden by deadlockReleaseTimer)
+      if (headingDot > 0.45) {
+        const stopDist = obs.isLarge ? FOLLOW_STOP_LARGE : FOLLOW_STOP_CAR;
+        const f = clamp((dist - stopDist) / (triggerDist - stopDist), 0, 1);
+        if (f < followSpeedFactor) {
+          followSpeedFactor = f;
         }
-
-        const triggerDist = obs.isLarge ? FOLLOW_DIST_LARGE : FOLLOW_DIST_CAR;
-        if (dist >= triggerDist) continue;
-        if (fwdDot <= 0.78) continue;
-
-        const maxLateral = obs.isLarge ? FOLLOW_LATERAL_LARGE : FOLLOW_LATERAL_CAR;
-        if (lateral > maxLateral) continue;
-
-        const headingDot = fwdX * Math.cos(obs.angle) + fwdY * Math.sin(obs.angle);
-
-        // Case A: Same direction following in lane
-        if (headingDot > 0.45) {
-          const stopDist = obs.isLarge ? FOLLOW_STOP_LARGE : FOLLOW_STOP_CAR;
-          const f = clamp((dist - stopDist) / (triggerDist - stopDist), 0, 1);
-          if (f < speedFactor) {
-            speedFactor = f;
-            if (obs.priority !== 'npc') {
-              blockedByHigherPriority = true;
-            } else {
-              const otherNum = Number(obs.id.replace('npc_car_', '')) || 999;
-              blockedByNpcId = otherNum;
-            }
-          }
-          continue;
+        if (f < 0.08) {
+          blockedBySameLaneFollow = true;
         }
+        continue;
+      }
 
-        // Case B: Crossing vehicle directly ahead inside an intersection
-        if (headingDot > -0.65 && dist < (obs.isLarge ? 32 : 26)) {
-          if (obs.priority !== 'npc') {
-            // Couriers and city buses always have priority at intersections
-            speedFactor = 0;
-            blockedByHigherPriority = true;
-            break;
-          } else if (car.deadlockReleaseTimer <= 0) {
-            const otherNum = Number(obs.id.replace('npc_car_', '')) || 999;
-            // Yield to other NPC car if it is closer to center / crossing right in front of us
-            speedFactor = 0;
-            blockedByNpcId = otherNum;
+      // Case B: Crossing vehicle directly ahead inside an intersection
+      if (headingDot > -0.65 && dist < (obs.isLarge ? 32 : 26)) {
+        if (obs.priority !== 'npc') {
+          // Couriers and city buses always have priority at intersections
+          blockedByCrossingOrRoundabout = true;
+          crossingBlockedByHigherPriority = true;
+        } else if (car.deadlockReleaseTimer <= 0) {
+          blockedByCrossingOrRoundabout = true;
+          const otherNum = obs.numericId ?? 999;
+          if (crossingBlockedByNpcId === null || otherNum < crossingBlockedByNpcId) {
+            crossingBlockedByNpcId = otherNum;
           }
         }
       }
     }
 
-    // 3. Anti-deadlock tie-breaker between mutually blocked NPC cars (> 2.2s -> lower id moves first)
-    if (speedFactor < 0.08 && !blockedByHigherPriority && blockedByNpcId !== null) {
+    // 3. Combine speed constraints & apply anti-deadlock STRICTLY to crossing/roundabout mutual yields
+    let speedFactor = blockedByCrossingOrRoundabout ? 0 : followSpeedFactor;
+    if (
+      blockedByCrossingOrRoundabout &&
+      !blockedBySameLaneFollow &&
+      !crossingBlockedByHigherPriority &&
+      crossingBlockedByNpcId !== null
+    ) {
       car.blockedTimer += simDt;
       if (car.blockedTimer >= DEADLOCK_TIMEOUT_SEC) {
-        if (car.numericId < blockedByNpcId || car.blockedTimer >= DEADLOCK_TIMEOUT_SEC + 1.4) {
+        if (car.numericId < crossingBlockedByNpcId || car.blockedTimer >= DEADLOCK_TIMEOUT_SEC + 1.4) {
           car.deadlockReleaseTimer = DEADLOCK_RELEASE_SEC;
           car.blockedTimer = 0;
-          speedFactor = 0.75;
+          speedFactor = Math.min(followSpeedFactor, 0.75);
         }
       }
-    } else if (car.speed > 10) {
+    } else if (car.speed > 10 || !blockedByCrossingOrRoundabout) {
       car.blockedTimer = Math.max(0, car.blockedTimer - simDt * 2.2);
     }
 

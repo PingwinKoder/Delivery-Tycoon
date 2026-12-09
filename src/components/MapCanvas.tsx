@@ -1826,6 +1826,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
     const reusableArrowInput: ArrowInputVector = { x: 0, y: 0 };
     const reusableViewBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    const reusableBusObstacles: BusTrafficVehicleObstacle[] = [];
+    const reusableNpcObstacles: NpcTrafficObstacle[] = [];
     let cachedIdleDepot: BaseDepotSpec | null = null;
     let cachedIdleBikesCount = -1;
     let cachedIdleOwnedScooters: ReturnType<typeof getOwnedScooters> | undefined = undefined;
@@ -2345,8 +2347,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       }
 
       // Step municipal city buses (Lines 101 & 102) with active courier + NPC car awareness
-      const activeCourierObstaclesForBus: BusTrafficVehicleObstacle[] = [];
-      const externalObstaclesForNpc: NpcTrafficObstacle[] = [];
+      reusableBusObstacles.length = 0;
+      reusableNpcObstacles.length = 0;
       for (const slotIndex of COURIER_SLOT_INDICES) {
         const entry = fleet[slotIndex];
         if (!entry || !entry.inRoute || !entry.courier.active || entry.courier.phase === 'idle') {
@@ -2354,14 +2356,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
         const c = entry.courier;
         const isOffLane = c.phase === 'delivering' || c.missionKind === 'park_rack';
-        activeCourierObstaclesForBus.push({
+        reusableBusObstacles.push({
           id: `courier_${slotIndex}`,
           x: c.x,
           y: c.y,
           angle: c.angle,
           isOffLane,
         });
-        externalObstaclesForNpc.push({
+        reusableNpcObstacles.push({
           id: `courier_${slotIndex}`,
           x: c.x,
           y: c.y,
@@ -2377,7 +2379,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         for (let i = 0; i < npcCarsList.length; i++) {
           const car = npcCarsList[i];
           if (!car.active) continue;
-          activeCourierObstaclesForBus.push({
+          reusableBusObstacles.push({
             id: car.id,
             x: car.x,
             y: car.y,
@@ -2393,20 +2395,23 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           propsRef.current.graph,
           simDt,
           currentGameMinutes,
-          activeCourierObstaclesForBus,
+          reusableBusObstacles,
           Boolean(propsRef.current.overviewMode),
           now * 0.001
         );
         for (let i = 0; i < cityBusesRef.current.buses.length; i++) {
           const bus = cityBusesRef.current.buses[i];
-          externalObstaclesForNpc.push({
+          reusableNpcObstacles.push({
             id: bus.id,
             x: bus.x,
             y: bus.y,
             angle: bus.angle,
             priority: 'bus',
             isLarge: true,
-            isOffLane: bus.phase === 'parked_depot' || bus.phase === 'dwelling_stop',
+            isOffLane:
+              bus.phase === 'parked_depot' ||
+              bus.phase === 'dwelling_stop' ||
+              bus.phase === 'waiting_merge',
             isMergingOut: bus.phase === 'exiting_bay',
           });
         }
@@ -2414,12 +2419,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
       // Step civilian NPC car traffic (11 cars on mobile/<=60 FPS cap, 14 cars on desktop)
       if (npcTrafficRef.current) {
-        const isMobileViewport =
-          typeof window !== 'undefined' &&
-          (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024);
         const curMaxFps = propsRef.current.maxFps;
         const maxActiveNpcCars =
-          isMobileViewport || (curMaxFps !== 'unlimited' && curMaxFps <= 60) ? 11 : 14;
+          cachedIsMobileOrTouch || (curMaxFps !== 'unlimited' && curMaxFps <= 60) ? 11 : 14;
         const validViewBounds =
           reusableViewBounds.maxX > reusableViewBounds.minX ? reusableViewBounds : null;
         stepNpcTrafficState(
@@ -2427,7 +2429,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           propsRef.current.graph,
           simDt,
           currentGameMinutes,
-          externalObstaclesForNpc,
+          reusableNpcObstacles,
           {
             overviewMode: Boolean(propsRef.current.overviewMode),
             maxActiveCars: maxActiveNpcCars,
@@ -2670,16 +2672,24 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
+      const { width: vw, height: vh } = viewportRef.current;
+      const effectiveZoom = renderEffectiveZoom;
+      const halfViewW = vw / (2 * effectiveZoom) + 60;
+      const halfViewH = vh / (2 * effectiveZoom) + 60;
+      reusableViewBounds.minX = renderCamX - halfViewW;
+      reusableViewBounds.maxX = renderCamX + halfViewW;
+      reusableViewBounds.minY = renderCamY - halfViewH;
+      reusableViewBounds.maxY = renderCamY + halfViewH;
+      const viewBounds = reusableViewBounds;
+
       stepFleetSimulation(rawDt, now);
       const fleet = couriersFleetRef.current;
 
       // Ensure static ground buffer & individual building sprites are built (rebuilt only on static state changes)
       ensureStaticCaches();
 
-      const { width: vw, height: vh } = viewportRef.current;
       const dprX = canvas.width / Math.max(1, vw);
       const dprY = canvas.height / Math.max(1, vh);
-      const effectiveZoom = renderEffectiveZoom;
       const {
         baseNode: curBaseNode,
         buildings: curBuildings,
@@ -2770,14 +2780,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           }
         }
       };
-
-      const halfViewW = vw / (2 * effectiveZoom) + 60;
-      const halfViewH = vh / (2 * effectiveZoom) + 60;
-      reusableViewBounds.minX = renderCamX - halfViewW;
-      reusableViewBounds.maxX = renderCamX + halfViewW;
-      reusableViewBounds.minY = renderCamY - halfViewH;
-      reusableViewBounds.maxY = renderCamY + halfViewH;
-      const viewBounds = reusableViewBounds;
 
       const curBikesCount = propsRef.current.bikesCount;
       const curVansCount = propsRef.current.vansCount;

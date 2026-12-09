@@ -2453,10 +2453,10 @@ export class PixiCityStage {
 
         const cosA = Math.cos(car.angle);
         const sinA = Math.sin(car.angle);
-        const hx = car.x + cosA * 9.5;
-        const hy = car.y + sinA * 9.5 - 3.6;
-        const rx = car.x - cosA * 9.2;
-        const ry = car.y - sinA * 9.2 - 3.6;
+        const hx = car.x + cosA * 7.6;
+        const hy = car.y + sinA * 7.6 - 3.6;
+        const rx = car.x - cosA * 7.4;
+        const ry = car.y - sinA * 7.4 - 3.6;
 
         pushHeadlightCone(hx, hy, car.angle, 74, 42, 0xfff4d6, 0.78 * nightInt);
         pushVehicleBloom(hx, hy, 7.2, 0xfff4d6, bloomScale * 1.25, carZ + 0.2);
