@@ -42,9 +42,16 @@ import {
   stepCityBusFleet,
 } from '../utils/busSim';
 import {
+  type NpcTrafficObstacle,
+  type NpcTrafficState,
+  createInitialNpcTrafficState,
+  stepNpcTrafficState,
+} from '../utils/trafficSim';
+import {
   PixiCityStage,
   type PixiActiveCourierInput,
   type PixiCityBusInput,
+  type PixiNpcCarInput,
   type PixiParkedVanInput,
   type PixiQuickBoxItem,
 } from '../utils/pixiRenderer';
@@ -59,6 +66,7 @@ import {
   drawIsometricBicycle,
   drawIsometricCityBus,
   drawIsometricDeliveryVan,
+  drawIsometricNpcCar,
   drawIsometricScooter,
   drawQuickBoxActiveLocker,
   drawQuickBoxConstructionSite,
@@ -418,6 +426,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
       gameMinutes: gameMinutesRef?.current,
     });
   }
+  const npcTrafficRef = useRef<NpcTrafficState | null>(null);
+  if (npcTrafficRef.current === null) {
+    npcTrafficRef.current = createInitialNpcTrafficState(graph, {
+      overviewMode: Boolean(overviewMode),
+      gameMinutes: gameMinutesRef?.current,
+    });
+  }
   const courierAtBaseReportedRef = useRef<boolean>(true);
   const reportedAtBaseBySlotRef = useRef<Record<number, boolean>>({
     1: true,
@@ -606,6 +621,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     const eco = propsRef.current.economyStateRef?.current;
     couriersFleetRef.current = createInitialCourierFleet(eco?.couriers, eco);
     cityBusesRef.current = createInitialCityBusFleet(propsRef.current.graph, {
+      overviewMode: Boolean(propsRef.current.overviewMode),
+      gameMinutes: propsRef.current.gameMinutesRef?.current,
+    });
+    npcTrafficRef.current = createInitialNpcTrafficState(propsRef.current.graph, {
       overviewMode: Boolean(propsRef.current.overviewMode),
       gameMinutes: propsRef.current.gameMinutesRef?.current,
     });
@@ -2325,31 +2344,95 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
-      // Step municipal city buses (Lines 101 & 102) with active courier traffic awareness
-      if (cityBusesRef.current) {
-        const activeCourierObstacles: BusTrafficVehicleObstacle[] = [];
-        for (const slotIndex of COURIER_SLOT_INDICES) {
-          const entry = fleet[slotIndex];
-          if (!entry || !entry.inRoute || !entry.courier.active || entry.courier.phase === 'idle') {
-            continue;
-          }
-          const c = entry.courier;
-          activeCourierObstacles.push({
-            id: `courier_${slotIndex}`,
-            x: c.x,
-            y: c.y,
-            angle: c.angle,
-            isOffLane: c.phase === 'delivering' || c.missionKind === 'park_rack',
+      // Step municipal city buses (Lines 101 & 102) with active courier + NPC car awareness
+      const activeCourierObstaclesForBus: BusTrafficVehicleObstacle[] = [];
+      const externalObstaclesForNpc: NpcTrafficObstacle[] = [];
+      for (const slotIndex of COURIER_SLOT_INDICES) {
+        const entry = fleet[slotIndex];
+        if (!entry || !entry.inRoute || !entry.courier.active || entry.courier.phase === 'idle') {
+          continue;
+        }
+        const c = entry.courier;
+        const isOffLane = c.phase === 'delivering' || c.missionKind === 'park_rack';
+        activeCourierObstaclesForBus.push({
+          id: `courier_${slotIndex}`,
+          x: c.x,
+          y: c.y,
+          angle: c.angle,
+          isOffLane,
+        });
+        externalObstaclesForNpc.push({
+          id: `courier_${slotIndex}`,
+          x: c.x,
+          y: c.y,
+          angle: c.angle,
+          priority: 'courier',
+          isLarge: c.vehicleType === 'van',
+          isOffLane,
+        });
+      }
+
+      if (npcTrafficRef.current) {
+        const npcCarsList = npcTrafficRef.current.cars;
+        for (let i = 0; i < npcCarsList.length; i++) {
+          const car = npcCarsList[i];
+          if (!car.active) continue;
+          activeCourierObstaclesForBus.push({
+            id: car.id,
+            x: car.x,
+            y: car.y,
+            angle: car.angle,
+            isOffLane: false,
           });
         }
+      }
+
+      if (cityBusesRef.current) {
         stepCityBusFleet(
           cityBusesRef.current,
           propsRef.current.graph,
           simDt,
           currentGameMinutes,
-          activeCourierObstacles,
+          activeCourierObstaclesForBus,
           Boolean(propsRef.current.overviewMode),
           now * 0.001
+        );
+        for (let i = 0; i < cityBusesRef.current.buses.length; i++) {
+          const bus = cityBusesRef.current.buses[i];
+          externalObstaclesForNpc.push({
+            id: bus.id,
+            x: bus.x,
+            y: bus.y,
+            angle: bus.angle,
+            priority: 'bus',
+            isLarge: true,
+            isOffLane: bus.phase === 'parked_depot' || bus.phase === 'dwelling_stop',
+            isMergingOut: bus.phase === 'exiting_bay',
+          });
+        }
+      }
+
+      // Step civilian NPC car traffic (11 cars on mobile/<=60 FPS cap, 14 cars on desktop)
+      if (npcTrafficRef.current) {
+        const isMobileViewport =
+          typeof window !== 'undefined' &&
+          (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 1024);
+        const curMaxFps = propsRef.current.maxFps;
+        const maxActiveNpcCars =
+          isMobileViewport || (curMaxFps !== 'unlimited' && curMaxFps <= 60) ? 11 : 14;
+        const validViewBounds =
+          reusableViewBounds.maxX > reusableViewBounds.minX ? reusableViewBounds : null;
+        stepNpcTrafficState(
+          npcTrafficRef.current,
+          propsRef.current.graph,
+          simDt,
+          currentGameMinutes,
+          externalObstaclesForNpc,
+          {
+            overviewMode: Boolean(propsRef.current.overviewMode),
+            maxActiveCars: maxActiveNpcCars,
+            viewBounds: validViewBounds,
+          }
         );
       }
 
@@ -2879,6 +2962,30 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             });
           }
         }
+        if (npcTrafficRef.current) {
+          const npcCarsList = npcTrafficRef.current.cars;
+          for (let i = 0; i < npcCarsList.length; i++) {
+            const car = npcCarsList[i];
+            if (!car.active) continue;
+            if (
+              car.x < viewBounds.minX - 60 ||
+              car.x > viewBounds.maxX + 60 ||
+              car.y < viewBounds.minY - 60 ||
+              car.y > viewBounds.maxY + 60
+            ) {
+              continue;
+            }
+            drawIsometricNpcCar(ctx, {
+              x: car.x,
+              y: car.y,
+              angle: car.angle,
+              wheelPhase: car.wheelPhase,
+              bodyType: car.bodyType,
+              colorHex: car.colorHex,
+              isBraking: car.isBraking,
+            });
+          }
+        }
         if (streetNamesVisible) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
         }
@@ -3025,6 +3132,29 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           }
         }
 
+        const npcCarsForGpu: PixiNpcCarInput[] = [];
+        if (npcTrafficRef.current) {
+          const npcCarsList = npcTrafficRef.current.cars;
+          for (let i = 0; i < npcCarsList.length; i++) {
+            const car = npcCarsList[i];
+            if (!car.active) continue;
+            npcCarsForGpu.push({
+              id: car.id,
+              bodyType: car.bodyType,
+              colorHex: car.colorHex,
+              x: car.x,
+              y: car.y,
+              uMin: car.uMin,
+              uMax: car.uMax,
+              vMin: car.vMin,
+              vMax: car.vMax,
+              angle: car.angle,
+              wheelPhase: car.wheelPhase,
+              isBraking: car.isBraking,
+            });
+          }
+        }
+
         pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
         pixiStage.syncStreetLabels(
           streetNamesVisible && !isOverview,
@@ -3039,6 +3169,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           parkedVans: cachedGpuParkedVans,
           activeCouriers: activeCouriersForGpu,
           buses: busesForGpu,
+          npcCars: npcCarsForGpu,
+          viewBounds,
           invScale,
           spriteScale: cachedDynamicSpriteScale,
         });
@@ -3053,7 +3185,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           renderCamX,
           renderCamY,
           effectiveZoom,
-          busesForGpu
+          busesForGpu,
+          npcCarsForGpu
         );
         pixiStage.updateViewportCulling(viewBounds);
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
@@ -3167,6 +3300,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
                   interiorLightsOn,
                   leftBlinkerOn: bus.leftBlinkerLit,
                   isStopped: bus.isStopped,
+                }),
+            });
+          }
+        }
+
+        if (npcTrafficRef.current) {
+          const npcCarsList = npcTrafficRef.current.cars;
+          for (let i = 0; i < npcCarsList.length; i++) {
+            const car = npcCarsList[i];
+            if (!car.active) continue;
+            if (
+              car.x < viewBounds.minX - 72 ||
+              car.x > viewBounds.maxX + 72 ||
+              car.y < viewBounds.minY - 72 ||
+              car.y > viewBounds.maxY + 72
+            ) {
+              continue;
+            }
+            depthEntities.push({
+              id: car.id,
+              uMin: car.uMin,
+              uMax: car.uMax,
+              vMin: car.vMin,
+              vMax: car.vMax,
+              draw: (drawCtx) =>
+                drawIsometricNpcCar(drawCtx, {
+                  x: car.x,
+                  y: car.y,
+                  angle: car.angle,
+                  wheelPhase: car.wheelPhase,
+                  bodyType: car.bodyType,
+                  colorHex: car.colorHex,
+                  isBraking: car.isBraking,
                 }),
             });
           }

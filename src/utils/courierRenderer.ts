@@ -13,6 +13,25 @@ export const DEFAULT_SCOOTER_SCALE = 0.62;
 export const DEFAULT_VAN_SCALE = 1.0;
 /** Orthographic isometric scale for full-size city buses */
 export const DEFAULT_CITY_BUS_SCALE = 1.0;
+/** Orthographic isometric scale for civilian NPC passenger cars */
+export const DEFAULT_NPC_CAR_SCALE = 1.0;
+
+export interface NpcCarRenderOptions {
+  x: number;
+  y: number;
+  /** World-canvas heading angle in radians (Math.atan2(dy, dx)) */
+  angle: number;
+  /** Wheel rotation phase in radians */
+  wheelPhase: number;
+  /** Passenger car silhouette variant */
+  bodyType: 'hatchback' | 'sedan' | 'suv' | 'kombi';
+  /** Base paint color in hex (e.g. '#cbd5e1', '#1e3a8a') */
+  colorHex: string;
+  /** True when braking/halted so rear brake lights glow brighter */
+  isBraking?: boolean;
+  /** Scale multiplier (defaults to DEFAULT_NPC_CAR_SCALE) */
+  scale?: number;
+}
 
 export interface CityBusRenderOptions {
   x: number;
@@ -1907,6 +1926,537 @@ export function drawIsometricCityBus(
   // 5. Near-side wheels cleanly seated inside wheel arches
   drawWheel(-7.9, nearSideSign, true);
   drawWheel(7.9, nearSideSign, true);
+
+  ctx.restore();
+}
+
+function shadePaintHex(hex: string, factor: number): string {
+  const cleaned = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (cleaned.length !== 6) return hex;
+  const num = parseInt(cleaned, 16);
+  if (Number.isNaN(num)) return hex;
+  const r0 = (num >> 16) & 0xff;
+  const g0 = (num >> 8) & 0xff;
+  const b0 = num & 0xff;
+  const adjust = (c: number) =>
+    factor >= 0
+      ? Math.min(255, Math.round(c + (255 - c) * factor))
+      : Math.max(0, Math.round(c * (1 + factor)));
+  const r = adjust(r0).toString(16).padStart(2, '0');
+  const g = adjust(g0).toString(16).padStart(2, '0');
+  const b = adjust(b0).toString(16).padStart(2, '0');
+  return `#${r}${g}${b}`;
+}
+
+/**
+ * Renders a crisp cartoon-illustrated 3D orthographic isometric civilian NPC passenger car
+ * (`hatchback`, `sedan`, `kombi`, or `suv`) with sharp `#1e293b` contours, SW/SE directional
+ * shading, reflective front/rear/side glass, roof pillars, mirrors, rotating wheels, headlights,
+ * and red taillights.
+ */
+export function drawIsometricNpcCar(
+  ctx: CanvasRenderingContext2D,
+  opts: NpcCarRenderOptions
+) {
+  const {
+    x,
+    y,
+    angle,
+    wheelPhase,
+    bodyType,
+    colorHex,
+    isBraking = false,
+    scale = DEFAULT_NPC_CAR_SCALE,
+  } = opts;
+
+  const { fwdX, fwdY, sideX, sideY } = buildExactIsoGroundBasis(angle);
+  const s = scale;
+
+  const pt = (fwd: number, side: number, up: number): Vec2 => ({
+    x: x + (fwd * fwdX + side * sideX) * s,
+    y: y + (fwd * fwdY + side * sideY) * s - up * s,
+  });
+
+  const fillPoly = (
+    pts: readonly Vec2[],
+    fill: string,
+    stroke?: string,
+    lineWidth = 1.05 * s
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  };
+
+  // Distinct silhouette geometry per civilian car class (compact: ~16.5 length x 8.0 width)
+  const isSuv = bodyType === 'suv';
+  const isKombi = bodyType === 'kombi';
+  const isSedan = bodyType === 'sedan';
+
+  const rearL = bodyType === 'hatchback' ? -7.85 : -8.25;
+  const frontL = bodyType === 'hatchback' ? 7.85 : 8.25;
+  const halfW = isSuv ? 4.15 : 4.0;
+  const cabinHalfW = halfW - (isSuv ? 0.35 : 0.45);
+
+  const zChassis = isSuv ? 1.95 : 1.4;
+  const zHood = isSuv ? 4.35 : isKombi ? 3.6 : 3.5;
+  const zBelt = isSuv ? 4.75 : isKombi ? 4.05 : 3.9;
+  const zRoof = isSuv ? 7.55 : isKombi ? 7.2 : 6.4;
+
+  const hoodL = isSuv ? 4.4 : isSedan ? 4.1 : 4.35;
+  const windTopL = isSuv ? 2.25 : 1.85;
+  const roofRearL = isSedan ? -3.35 : bodyType === 'hatchback' ? -5.35 : isSuv ? -6.55 : -6.75;
+  const trunkL = isSedan ? -5.55 : bodyType === 'hatchback' ? -7.55 : -7.95;
+
+  // Derived SW/SE directional paint shades from base paint hex
+  const paintRoof = shadePaintHex(colorHex, 0.14);
+  const paintLit = colorHex;
+  const paintHood = shadePaintHex(colorHex, 0.06);
+  const paintShade = shadePaintHex(colorHex, -0.18);
+  const paintRear = shadePaintHex(colorHex, -0.24);
+  const glassLit = '#2b4c73';
+  const glassShade = '#1d3654';
+  const bumperFill = isSuv ? '#1e293b' : '#334155';
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Soft grounded contact shadow underneath chassis
+  fillPoly(
+    [
+      pt(rearL - 0.65, -halfW - 0.55, 0),
+      pt(frontL + 0.65, -halfW - 0.55, 0),
+      pt(frontL + 0.65, halfW + 0.55, 0),
+      pt(rearL - 0.65, halfW + 0.55, 0),
+    ],
+    'rgba(15, 23, 42, 0.26)'
+  );
+
+  // Determine viewer-facing faces
+  const frontCenter = pt(frontL, 0, zBelt);
+  const rearCenter = pt(rearL, 0, zBelt);
+  const leftSideCenter = pt(0, -halfW, zBelt);
+  const rightSideCenter = pt(0, halfW, zBelt);
+
+  const frontFacingViewer = frontCenter.y >= rearCenter.y;
+  const nearSideSign: -1 | 1 = rightSideCenter.y >= leftSideCenter.y ? 1 : -1;
+  const farSideSign: -1 | 1 = nearSideSign === 1 ? -1 : 1;
+
+  const isSideSunlit = (sideSign: -1 | 1): boolean => {
+    const nx = sideSign * sideX;
+    const ny = sideSign * sideY;
+    return nx * -0.65 + ny * 0.76 >= 0;
+  };
+  const isFrontSunlit = fwdX * -0.65 + fwdY * 0.76 >= 0;
+
+  // Wheel helper with animated rotating hub/spokes
+  const wheelAxleFront = frontL - 2.95;
+  const wheelAxleRear = rearL + 2.95;
+  const wheelRx = (isSuv ? 1.95 : 1.7) * s;
+  const wheelRy = (isSuv ? 1.8 : 1.55) * s;
+  const wheelZ = isSuv ? 1.95 : 1.55;
+
+  const drawWheel = (axleL: number, sideSign: -1 | 1, isNear: boolean) => {
+    const sideCoord = sideSign * (halfW - 0.08);
+    const center = pt(axleL, sideCoord, wheelZ);
+
+    if (isNear && isSuv) {
+      // Chunkier dark SUV wheel arch flare
+      fillPoly(
+        [
+          pt(axleL - 2.35, sideCoord, zChassis - 0.1),
+          pt(axleL - 1.8, sideCoord, zChassis + 1.6),
+          pt(axleL + 1.8, sideCoord, zChassis + 1.6),
+          pt(axleL + 2.35, sideCoord, zChassis - 0.1),
+        ],
+        '#0f172a'
+      );
+    }
+
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, wheelRx, wheelRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.lineWidth = 0.9 * s;
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+
+    // Alloy wheel rim
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, wheelRx * 0.56, wheelRy * 0.56, 0, 0, Math.PI * 2);
+    ctx.fillStyle = isNear ? '#cbd5e1' : '#94a3b8';
+    ctx.fill();
+
+    if (isNear) {
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 0.6 * s;
+      for (let k = 0; k < 2; k++) {
+        const a = wheelPhase + (k * Math.PI) / 2;
+        const dx = Math.cos(a) * wheelRx * 0.45;
+        const dy = Math.sin(a) * wheelRy * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(center.x - dx, center.y - dy);
+        ctx.lineTo(center.x + dx, center.y + dy);
+        ctx.stroke();
+      }
+    }
+  };
+
+  // Far-side wheels first
+  drawWheel(wheelAxleRear, farSideSign, false);
+  drawWheel(wheelAxleFront, farSideSign, false);
+
+  const drawSideFace = (sideSign: -1 | 1) => {
+    const sideCoord = sideSign * halfW;
+    const cabCoord = sideSign * cabinHalfW;
+    const lit = isSideSunlit(sideSign);
+    const bodyFill = lit ? paintLit : paintShade;
+    const winFill = lit ? glassLit : glassShade;
+
+    // 1. Lower car body profile
+    const lowerPts = [
+      pt(rearL, sideCoord, zChassis),
+      pt(frontL, sideCoord, zChassis),
+      pt(frontL, sideCoord, zHood),
+      pt(hoodL, sideCoord, zBelt),
+      pt(trunkL, sideCoord, zBelt),
+      pt(rearL, sideCoord, zHood + 0.15),
+    ];
+    fillPoly(lowerPts, bodyFill, '#1e293b', 1.05 * s);
+
+    // Lower sill trim / SUV dark cladding
+    fillPoly(
+      [
+        pt(rearL + 0.15, sideCoord, zChassis),
+        pt(frontL - 0.15, sideCoord, zChassis),
+        pt(frontL - 0.15, sideCoord, zChassis + (isSuv ? 1.05 : 0.65)),
+        pt(rearL + 0.15, sideCoord, zChassis + (isSuv ? 1.05 : 0.65)),
+      ],
+      bumperFill
+    );
+
+    // 2. Greenhouse / cabin upper side wall
+    const greenhousePts = [
+      pt(trunkL, sideCoord, zBelt),
+      pt(hoodL, sideCoord, zBelt),
+      pt(windTopL, cabCoord, zRoof),
+      pt(roofRearL, cabCoord, zRoof),
+    ];
+    fillPoly(greenhousePts, bodyFill, '#1e293b', 1.0 * s);
+
+    // 3. Side window inset (with front + rear door glazing, plus cargo quarter glass on kombi/suv)
+    const winPts = [
+      pt(trunkL + 0.55, sideCoord * 0.99, zBelt + 0.25),
+      pt(hoodL - 0.55, sideCoord * 0.99, zBelt + 0.25),
+      pt(windTopL - 0.2, cabCoord, zRoof - 0.42),
+      pt(roofRearL + 0.35, cabCoord, zRoof - 0.42),
+    ];
+    fillPoly(winPts, winFill, '#0f172a', 0.75 * s);
+
+    // Roof pillars (B-pillar on all cars, plus C-pillar dividing cargo quarter glass on kombi & SUV)
+    const drawPillar = (lBot: number, lTop: number, width = 0.85 * s) => {
+      const a = pt(lBot, sideCoord * 0.99, zBelt + 0.22);
+      const b = pt(lTop, cabCoord, zRoof - 0.38);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+    drawPillar(-0.3, -0.45, 0.95 * s);
+    if (isKombi || isSuv) {
+      drawPillar(-4.1, -4.3, 0.95 * s);
+    }
+
+    // Subtle door seam & side body crease
+    const doorBot = pt(-0.3, sideCoord, zChassis + 0.8);
+    const doorTop = pt(-0.3, sideCoord, zBelt - 0.1);
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.36)';
+    ctx.lineWidth = 0.7 * s;
+    ctx.beginPath();
+    ctx.moveTo(doorBot.x, doorBot.y);
+    ctx.lineTo(doorTop.x, doorTop.y);
+    ctx.stroke();
+  };
+
+  const drawFrontFace = () => {
+    const noseFill = isFrontSunlit ? paintLit : paintShade;
+    // Lower front nose & grille
+    fillPoly(
+      [
+        pt(frontL, -halfW, zChassis),
+        pt(frontL, halfW, zChassis),
+        pt(frontL, halfW, zHood),
+        pt(frontL, -halfW, zHood),
+      ],
+      noseFill,
+      '#1e293b',
+      1.05 * s
+    );
+
+    // Front bumper strip
+    fillPoly(
+      [
+        pt(frontL, -halfW, zChassis),
+        pt(frontL, halfW, zChassis),
+        pt(frontL, halfW, zChassis + 0.85),
+        pt(frontL, -halfW, zChassis + 0.85),
+      ],
+      bumperFill
+    );
+
+    // Dark center radiator grille
+    fillPoly(
+      [
+        pt(frontL, -halfW * 0.48, zChassis + 0.9),
+        pt(frontL, halfW * 0.48, zChassis + 0.9),
+        pt(frontL, halfW * 0.52, zHood - 0.35),
+        pt(frontL, -halfW * 0.52, zHood - 0.35),
+      ],
+      '#0f172a'
+    );
+
+    // Dual front headlights
+    for (const hs of [-1, 1] as const) {
+      fillPoly(
+        [
+          pt(frontL, hs * (halfW - 0.18), zChassis + 1.05),
+          pt(frontL, hs * (halfW - 1.25), zChassis + 1.05),
+          pt(frontL, hs * (halfW - 1.25), zHood - 0.25),
+          pt(frontL, hs * (halfW - 0.18), zHood - 0.25),
+        ],
+        '#fef9c3',
+        '#1e293b',
+        0.55 * s
+      );
+    }
+
+    // Sloped hood deck
+    fillPoly(
+      [
+        pt(frontL, -halfW, zHood),
+        pt(frontL, halfW, zHood),
+        pt(hoodL, halfW, zBelt),
+        pt(hoodL, -halfW, zBelt),
+      ],
+      paintHood,
+      '#1e293b',
+      1.0 * s
+    );
+
+    // Raked front windshield frame
+    fillPoly(
+      [
+        pt(hoodL, -halfW, zBelt),
+        pt(hoodL, halfW, zBelt),
+        pt(windTopL, cabinHalfW, zRoof),
+        pt(windTopL, -cabinHalfW, zRoof),
+      ],
+      paintLit,
+      '#1e293b',
+      1.0 * s
+    );
+
+    // Front windshield glass inset
+    fillPoly(
+      [
+        pt(hoodL - 0.25, -halfW + 0.55, zBelt + 0.25),
+        pt(hoodL - 0.25, halfW - 0.55, zBelt + 0.25),
+        pt(windTopL + 0.25, cabinHalfW - 0.45, zRoof - 0.38),
+        pt(windTopL + 0.25, -cabinHalfW + 0.45, zRoof - 0.38),
+      ],
+      glassLit,
+      '#0f172a',
+      0.75 * s
+    );
+
+    // Diagonal glass reflection
+    const glA = pt(hoodL - 0.45, -halfW * 0.4, zBelt + 0.55);
+    const glB = pt(windTopL + 0.35, halfW * 0.05, zRoof - 0.55);
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.lineWidth = 0.95 * s;
+    ctx.beginPath();
+    ctx.moveTo(glA.x, glA.y);
+    ctx.lineTo(glB.x, glB.y);
+    ctx.stroke();
+  };
+
+  const drawRearFace = () => {
+    // Lower rear tail & bumper
+    fillPoly(
+      [
+        pt(rearL, -halfW, zChassis),
+        pt(rearL, halfW, zChassis),
+        pt(rearL, halfW, zHood + 0.15),
+        pt(rearL, -halfW, zHood + 0.15),
+      ],
+      paintRear,
+      '#1e293b',
+      1.05 * s
+    );
+
+    // Rear bumper
+    fillPoly(
+      [
+        pt(rearL, -halfW, zChassis),
+        pt(rearL, halfW, zChassis),
+        pt(rearL, halfW, zChassis + 0.85),
+        pt(rearL, -halfW, zChassis + 0.85),
+      ],
+      bumperFill
+    );
+
+    // Rear license plate
+    fillPoly(
+      [
+        pt(rearL, -1.1, zChassis + 0.95),
+        pt(rearL, 1.1, zChassis + 0.95),
+        pt(rearL, 1.1, zChassis + 1.55),
+        pt(rearL, -1.1, zChassis + 1.55),
+      ],
+      '#f8fafc'
+    );
+
+    // Red rear taillights (brighter when braking)
+    const tailColor = isBraking ? '#ff4d4f' : '#ef4444';
+    for (const ts of [-1, 1] as const) {
+      fillPoly(
+        [
+          pt(rearL, ts * (halfW - 0.18), zChassis + 1.0),
+          pt(rearL, ts * (halfW - 1.3), zChassis + 1.0),
+          pt(rearL, ts * (halfW - 1.3), zHood - 0.1),
+          pt(rearL, ts * (halfW - 0.18), zHood - 0.1),
+        ],
+        tailColor,
+        '#1e293b',
+        0.55 * s
+      );
+    }
+
+    // Sedan flat rear trunk deck (distinct 3-box silhouette)
+    if (isSedan) {
+      fillPoly(
+        [
+          pt(rearL, -halfW, zHood + 0.15),
+          pt(rearL, halfW, zHood + 0.15),
+          pt(trunkL, halfW, zBelt),
+          pt(trunkL, -halfW, zBelt),
+        ],
+        paintHood,
+        '#1e293b',
+        0.95 * s
+      );
+    }
+
+    // Rear window frame
+    fillPoly(
+      [
+        pt(trunkL, -halfW, zBelt),
+        pt(trunkL, halfW, zBelt),
+        pt(roofRearL, cabinHalfW, zRoof),
+        pt(roofRearL, -cabinHalfW, zRoof),
+      ],
+      paintRear,
+      '#1e293b',
+      1.0 * s
+    );
+
+    // Rear windshield glass inset
+    fillPoly(
+      [
+        pt(trunkL + 0.25, -halfW + 0.55, zBelt + 0.22),
+        pt(trunkL + 0.25, halfW - 0.55, zBelt + 0.22),
+        pt(roofRearL - 0.2, cabinHalfW - 0.45, zRoof - 0.38),
+        pt(roofRearL - 0.2, -cabinHalfW + 0.45, zRoof - 0.38),
+      ],
+      glassShade,
+      '#0f172a',
+      0.75 * s
+    );
+
+    // Subtle diagonal rear glass highlight
+    const rGlA = pt(trunkL + 0.4, -halfW * 0.3, zBelt + 0.5);
+    const rGlB = pt(roofRearL - 0.3, halfW * 0.15, zRoof - 0.5);
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.48)';
+    ctx.lineWidth = 0.85 * s;
+    ctx.beginPath();
+    ctx.moveTo(rGlA.x, rGlA.y);
+    ctx.lineTo(rGlB.x, rGlB.y);
+    ctx.stroke();
+  };
+
+  // Draw visible vertical faces back-to-front
+  const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
+  const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
+
+  if (nearSideY <= endY) {
+    drawSideFace(nearSideSign);
+    if (frontFacingViewer) drawFrontFace();
+    else drawRearFace();
+  } else {
+    if (frontFacingViewer) drawFrontFace();
+    else drawRearFace();
+    drawSideFace(nearSideSign);
+  }
+
+  // 2. Car roof top
+  fillPoly(
+    [
+      pt(roofRearL, -cabinHalfW, zRoof),
+      pt(windTopL, -cabinHalfW, zRoof),
+      pt(windTopL, cabinHalfW, zRoof),
+      pt(roofRearL, cabinHalfW, zRoof),
+    ],
+    paintRoof,
+    '#1e293b',
+    1.05 * s
+  );
+
+  // SUV roof rails along left & right edges
+  if (isSuv) {
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.05 * s;
+    for (const rSide of [-cabinHalfW + 0.45, cabinHalfW - 0.45]) {
+      const rA = pt(roofRearL + 0.65, rSide, zRoof + 0.45);
+      const rB = pt(windTopL - 0.55, rSide, zRoof + 0.45);
+      ctx.beginPath();
+      ctx.moveTo(rA.x, rA.y);
+      ctx.lineTo(rB.x, rB.y);
+      ctx.stroke();
+    }
+  }
+
+  // 3. Compact exterior side mirrors
+  const drawMirror = (sideSign: -1 | 1) => {
+    const base = pt(hoodL - 1.05, sideSign * halfW, zBelt + 0.35);
+    const tip = pt(hoodL - 1.15, sideSign * (halfW + 0.85), zBelt + 0.55);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.2 * s;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+  };
+  drawMirror(nearSideSign);
+  if (frontFacingViewer) {
+    drawMirror(farSideSign);
+  }
+
+  // 4. Near-side wheels cleanly anchored over wheel wells
+  drawWheel(wheelAxleRear, nearSideSign, true);
+  drawWheel(wheelAxleFront, nearSideSign, true);
 
   ctx.restore();
 }

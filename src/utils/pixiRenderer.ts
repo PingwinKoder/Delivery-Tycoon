@@ -39,6 +39,7 @@ import {
   drawIsometricBicycle,
   drawIsometricCityBus,
   drawIsometricDeliveryVan,
+  drawIsometricNpcCar,
   drawIsometricScooter,
   drawQuickBoxActiveLocker,
   drawQuickBoxConstructionSite,
@@ -70,6 +71,13 @@ const BUS_WORLD_W = 96;
 const BUS_WORLD_H = 80;
 const BUS_ORIGIN_X = 48;
 const BUS_ORIGIN_Y = 56;
+
+// Compact NPC passenger car offscreen canvas dimensions in world units (optimized for 60 FPS mobile)
+const NPC_CAR_WORLD_W = 54;
+const NPC_CAR_WORLD_H = 44;
+const NPC_CAR_ORIGIN_X = 27;
+const NPC_CAR_ORIGIN_Y = 30;
+const NPC_CAR_CULL_MARGIN = 72;
 
 // Dedicated lightweight GPU sprite for floating `#N • cargo/cap` badge (baked strictly on cargo change)
 const BADGE_WORLD_W = 84;
@@ -149,6 +157,21 @@ export interface PixiCityBusInput {
   interiorLightsOn?: boolean;
 }
 
+export interface PixiNpcCarInput {
+  id: string;
+  bodyType: 'hatchback' | 'sedan' | 'suv' | 'kombi';
+  colorHex: string;
+  x: number;
+  y: number;
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  angle: number;
+  wheelPhase: number;
+  isBraking?: boolean;
+}
+
 export interface PixiDynamicEntitiesInput {
   rack: BaseBikeRackSpec;
   parkedBikeIndices: readonly number[];
@@ -156,6 +179,8 @@ export interface PixiDynamicEntitiesInput {
   parkedVans: readonly PixiParkedVanInput[];
   activeCouriers: readonly PixiActiveCourierInput[];
   buses?: readonly PixiCityBusInput[];
+  npcCars?: readonly PixiNpcCarInput[];
+  viewBounds?: WorldViewBounds;
   invScale: number;
   spriteScale: number;
 }
@@ -704,11 +729,13 @@ export class PixiCityStage {
   private activeCourierPool = new Map<number, DynamicSpriteSlot>();
   private activeCourierBadgePool = new Map<number, DynamicSpriteSlot>();
   private busPool = new Map<string, DynamicSpriteSlot>();
+  private npcCarPool = new Map<string, DynamicSpriteSlot>();
 
   // Reusable scratch collections to avoid per-frame GC allocations
   private reusableActiveParkedIndices = new Set<number>();
   private reusableVisibleCourierSlots = new Set<number>();
   private reusableVisibleBusIds = new Set<string>();
+  private reusableVisibleNpcCarIds = new Set<string>();
   private reusableNearbyStatic: StaticDepthMeta[] = [];
   private reusableFrontStatic: StaticDepthMeta[] = [];
   private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
@@ -878,6 +905,19 @@ export class PixiCityStage {
       );
       badgeSlot.source.update();
       this.activeCourierBadgePool.set(slotIndex, badgeSlot);
+    }
+
+    // Pre-allocate 6 hidden NPC car GPU slots behind the splash screen so emerging cars
+    // do not allocate new WebGL textures mid-frame on mobile devices
+    for (let i = 1; i <= 6; i++) {
+      const carSlot = this.ensureDynamicSlot(
+        null,
+        NPC_CAR_WORLD_W,
+        NPC_CAR_WORLD_H,
+        preallocScale
+      );
+      carSlot.source.update();
+      this.npcCarPool.set(`npc_car_${i}`, carSlot);
     }
 
     return true;
@@ -2072,7 +2112,8 @@ export class PixiCityStage {
     camX: number,
     camY: number,
     effectiveZoom: number,
-    buses: readonly PixiCityBusInput[] = []
+    buses: readonly PixiCityBusInput[] = [],
+    npcCars: readonly PixiNpcCarInput[] = []
   ): void {
     if (!this.isReady() || !this.app) return;
 
@@ -2109,6 +2150,11 @@ export class PixiCityStage {
         }
       }
       for (const slot of this.busPool.values()) {
+        if (slot.sprite.visible) {
+          slot.sprite.tint = 0xffffff;
+        }
+      }
+      for (const slot of this.npcCarPool.values()) {
         if (slot.sprite.visible) {
           slot.sprite.tint = 0xffffff;
         }
@@ -2380,6 +2426,49 @@ export class PixiCityStage {
           pushVehicleBloom(rlx, rly - 1.5, 8.0, 0xf59e0b, blinkAlpha, busZ + 0.25);
         }
       }
+
+      // 4d. On-screen NPC civilian cars: compact front headlight cones, street-lamp tinting,
+      //     and Z-occluded headlight & red taillight blooms
+      for (let i = 0; i < npcCars.length; i++) {
+        const car = npcCars[i];
+        const slot = this.npcCarPool.get(car.id);
+        if (!slot || !slot.sprite.visible) continue;
+
+        const carZ = slot.sprite.zIndex;
+        let minDistSq = lampRadiusSq;
+        for (let li = 0; li < streetCoords.length; li++) {
+          const dx = car.x - streetCoords[li].x;
+          const dy = car.y - streetCoords[li].y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < minDistSq) {
+            minDistSq = dSq;
+          }
+        }
+        if (minDistSq < lampRadiusSq) {
+          const factor = smoothstepUnit(75, 18, Math.sqrt(minDistSq)) * nightInt;
+          slot.sprite.tint = lerpTintHex(state.buildingAmbientTintHex, 0xfff2d6, factor);
+        } else {
+          slot.sprite.tint = state.buildingAmbientTintHex;
+        }
+
+        const cosA = Math.cos(car.angle);
+        const sinA = Math.sin(car.angle);
+        const hx = car.x + cosA * 9.5;
+        const hy = car.y + sinA * 9.5 - 3.6;
+        const rx = car.x - cosA * 9.2;
+        const ry = car.y - sinA * 9.2 - 3.6;
+
+        pushHeadlightCone(hx, hy, car.angle, 74, 42, 0xfff4d6, 0.78 * nightInt);
+        pushVehicleBloom(hx, hy, 7.2, 0xfff4d6, bloomScale * 1.25, carZ + 0.2);
+        pushVehicleBloom(
+          rx,
+          ry,
+          car.isBraking ? 6.8 : 5.6,
+          0xff3b30,
+          bloomScale * (car.isBraking ? 1.45 : 1.15),
+          carZ + 0.2
+        );
+      }
     } else {
       for (let i = 0; i < activeCouriers.length; i++) {
         const slot = this.activeCourierPool.get(activeCouriers[i].slotIndex);
@@ -2389,6 +2478,12 @@ export class PixiCityStage {
       }
       for (let i = 0; i < buses.length; i++) {
         const slot = this.busPool.get(buses[i].id);
+        if (slot && slot.sprite.visible) {
+          slot.sprite.tint = state.buildingAmbientTintHex;
+        }
+      }
+      for (let i = 0; i < npcCars.length; i++) {
+        const slot = this.npcCarPool.get(npcCars[i].id);
         if (slot && slot.sprite.visible) {
           slot.sprite.tint = state.buildingAmbientTintHex;
         }
@@ -2946,6 +3041,75 @@ export class PixiCityStage {
         slot.sprite.visible = false;
       }
     }
+
+    // 5. Civilian NPC Traffic Cars (frustum-culled + coarsely quantized cache for 60 FPS on mobile)
+    const visibleNpcCarIds = this.reusableVisibleNpcCarIds;
+    visibleNpcCarIds.clear();
+    const npcCars = input.npcCars;
+    const cullBounds = input.viewBounds ?? (this.hasLastCullBounds ? this.lastCullBounds : null);
+
+    if (npcCars && npcCars.length > 0) {
+      for (let i = 0; i < npcCars.length; i++) {
+        const car = npcCars[i];
+        if (
+          cullBounds &&
+          (car.x < cullBounds.minX - NPC_CAR_CULL_MARGIN ||
+            car.x > cullBounds.maxX + NPC_CAR_CULL_MARGIN ||
+            car.y < cullBounds.minY - NPC_CAR_CULL_MARGIN ||
+            car.y > cullBounds.maxY + NPC_CAR_CULL_MARGIN)
+        ) {
+          const existing = this.npcCarPool.get(car.id);
+          if (existing) {
+            existing.sprite.visible = false;
+          }
+          continue;
+        }
+
+        visibleNpcCarIds.add(car.id);
+        const prevSlot = this.npcCarPool.get(car.id) ?? null;
+        const slot = this.ensureDynamicSlot(prevSlot, NPC_CAR_WORLD_W, NPC_CAR_WORLD_H, spriteScale);
+        if (slot !== prevSlot) {
+          this.npcCarPool.set(car.id, slot);
+        }
+
+        const angleBucket = Math.round(car.angle * 16);
+        const wheelBucket = Math.floor(car.wheelPhase * 3) & 3;
+        const carStateKey = `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${wheelBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
+        if (slot.lastStateKey !== carStateKey) {
+          const cCtx = slot.ctx;
+          cCtx.setTransform(1, 0, 0, 1, 0, 0);
+          cCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+          cCtx.save();
+          cCtx.scale(spriteScale, spriteScale);
+          drawIsometricNpcCar(cCtx, {
+            x: NPC_CAR_ORIGIN_X,
+            y: NPC_CAR_ORIGIN_Y,
+            angle: car.angle,
+            wheelPhase: car.wheelPhase,
+            bodyType: car.bodyType,
+            colorHex: car.colorHex,
+            isBraking: car.isBraking,
+          });
+          cCtx.restore();
+          slot.source.update();
+          slot.lastStateKey = carStateKey;
+        }
+
+        slot.sprite.x = car.x - NPC_CAR_ORIGIN_X;
+        slot.sprite.y = car.y - NPC_CAR_ORIGIN_Y;
+        const carZ = this.computeDynamicZIndex(car);
+        if (Math.abs(slot.sprite.zIndex - carZ) > 1e-4) {
+          slot.sprite.zIndex = carZ;
+        }
+        slot.sprite.visible = true;
+      }
+    }
+
+    for (const [carId, slot] of this.npcCarPool.entries()) {
+      if (!visibleNpcCarIds.has(carId)) {
+        slot.sprite.visible = false;
+      }
+    }
   }
 
   /**
@@ -2979,6 +3143,9 @@ export class PixiCityStage {
     }
     for (const busSlot of this.busPool.values()) {
       busSlot.sprite.visible = false;
+    }
+    for (const carSlot of this.npcCarPool.values()) {
+      carSlot.sprite.visible = false;
     }
   }
 
@@ -3662,6 +3829,9 @@ export class PixiCityStage {
     for (const slot of this.busPool.values()) {
       slot.sprite.tint = tintHex;
     }
+    for (const slot of this.npcCarPool.values()) {
+      slot.sprite.tint = tintHex;
+    }
   }
 
   private applyStaticLampLightVisibility(nightIntensity: number): void {
@@ -3960,6 +4130,10 @@ export class PixiCityStage {
       this.destroyDynamicSlot(busSlot);
     }
     this.busPool.clear();
+    for (const carSlot of this.npcCarPool.values()) {
+      this.destroyDynamicSlot(carSlot);
+    }
+    this.npcCarPool.clear();
   }
 
   private clearStreetLabelsLayer(): void {
