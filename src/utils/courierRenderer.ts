@@ -11,6 +11,27 @@ export const DEFAULT_BICYCLE_SCALE = 0.54;
 export const DEFAULT_SCOOTER_SCALE = 0.62;
 /** Orthographic isometric scale for delivery vans (fits cleanly in P1–P8 stalls) */
 export const DEFAULT_VAN_SCALE = 1.0;
+/** Orthographic isometric scale for full-size city buses */
+export const DEFAULT_CITY_BUS_SCALE = 1.0;
+
+export interface CityBusRenderOptions {
+  x: number;
+  y: number;
+  /** World-canvas heading angle in radians (Math.atan2(dy, dx)) */
+  angle: number;
+  /** Wheel rotation phase in radians */
+  wheelPhase: number;
+  /** City bus line number controlling municipal livery & destination display */
+  lineNumber: '101' | '102';
+  /** True when warm interior cabin lighting illuminates the side passenger windows at night */
+  interiorLightsOn?: boolean;
+  /** True when the left amber turn signal (front-left & rear-left corners) is currently lit */
+  leftBlinkerOn?: boolean;
+  /** True when brake/stop lights should glow brighter (halted at bay or traffic) */
+  isStopped?: boolean;
+  /** Scale multiplier (defaults to DEFAULT_CITY_BUS_SCALE) */
+  scale?: number;
+}
 
 export interface ScooterRenderOptions {
   x: number;
@@ -1069,6 +1090,823 @@ export function drawIsometricDeliveryVan(
     const anchor = pt(-1.6, 0, zRoof + 4.8);
     drawCourierFloatingBadge(ctx, anchor, cargoCount, cargoCapacity, invScale, courierSlotIndex);
   }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a crisp, cartoon-illustrated 3D orthographic isometric city bus (Lines 101 & 102)
+ * with sharp `#1e293b` contours, SW/SE directional shading, municipal livery, panoramic
+ * windshield with destination sign, continuous passenger windows (warm-lit at night),
+ * dual right-side passenger doors, roof AC unit, side mirrors, rotating wheels, and
+ * pulsing left turn signal for merging out of bus stop bays.
+ */
+export function drawIsometricCityBus(
+  ctx: CanvasRenderingContext2D,
+  opts: CityBusRenderOptions
+) {
+  const {
+    x,
+    y,
+    angle,
+    wheelPhase,
+    lineNumber,
+    interiorLightsOn = false,
+    leftBlinkerOn = false,
+    isStopped = false,
+    scale = DEFAULT_CITY_BUS_SCALE,
+  } = opts;
+
+  const { fwdX, fwdY, sideX, sideY } = buildExactIsoGroundBasis(angle);
+  const s = scale;
+
+  const pt = (fwd: number, side: number, up: number): Vec2 => ({
+    x: x + (fwd * fwdX + side * sideX) * s,
+    y: y + (fwd * fwdY + side * sideY) * s - up * s,
+  });
+
+  const fillPoly = (
+    pts: readonly Vec2[],
+    fill: string,
+    stroke?: string,
+    lineWidth = 1.2 * s
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  };
+
+  // Bus body dimensions in exact isometric units (length = 27.5, width = 10.2, height = 14.2)
+  const rearL = -13.75;
+  const frontL = 13.75;
+  const frontTopL = 12.95; // Slight modern aerodynamic rake on panoramic windshield
+  const halfW = 5.1;
+  const zChassis = 2.0;
+  const zSkirt = 3.2;
+  const zBelt = 6.7;
+  const zWinTop = 12.15;
+  const zRoof = 14.2;
+
+  // Municipal livery palettes (Line 101: modern blue/white + orange accent; Line 102: emerald/cream + gold accent)
+  const isLine101 = lineNumber === '101';
+  const palette = isLine101
+    ? {
+        lowerLit: '#2563eb',
+        lowerShade: '#1d4ed8',
+        lowerRear: '#1e40af',
+        upperLit: '#f8fafc',
+        upperShade: '#e2e8f0',
+        upperRear: '#cbd5e1',
+        roofFill: '#f8fafc',
+        roofBorder: '#cbd5e1',
+        accentLit: '#f97316',
+        accentShade: '#ea580c',
+        displayBg: '#0f172a',
+        displayGlow: '#f59e0b',
+      }
+    : {
+        lowerLit: '#059669',
+        lowerShade: '#047857',
+        lowerRear: '#065f46',
+        upperLit: '#fefce8',
+        upperShade: '#f3ebd0',
+        upperRear: '#e5dbb8',
+        roofFill: '#fefce8',
+        roofBorder: '#e2d9b8',
+        accentLit: '#eab308',
+        accentShade: '#ca8a04',
+        displayBg: '#0f172a',
+        displayGlow: '#fbbf24',
+      };
+
+  const windowFillLit = interiorLightsOn ? '#fde68a' : '#26466d';
+  const windowFillShade = interiorLightsOn ? '#fbbf24' : '#1b3554';
+  const windshieldGlass = interiorLightsOn ? '#3b5b7a' : '#224063';
+  const doorGlass = interiorLightsOn ? '#fcd34d' : '#1e3a5f';
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Crisp grounded contact shadow directly beneath the bus chassis
+  fillPoly(
+    [
+      pt(rearL - 0.8, -halfW - 0.7, 0),
+      pt(frontL + 0.8, -halfW - 0.7, 0),
+      pt(frontL + 0.8, halfW + 0.7, 0),
+      pt(rearL - 0.8, halfW + 0.7, 0),
+    ],
+    'rgba(15, 23, 42, 0.28)'
+  );
+
+  // Determine viewer-facing faces cleanly from isometric screen-Y projection
+  const frontCenter = pt(frontL, 0, zBelt);
+  const rearCenter = pt(rearL, 0, zBelt);
+  const leftSideCenter = pt(0, -halfW, zBelt);
+  const rightSideCenter = pt(0, halfW, zBelt);
+
+  const frontFacingViewer = frontCenter.y >= rearCenter.y;
+  const nearSideSign: -1 | 1 = rightSideCenter.y >= leftSideCenter.y ? 1 : -1;
+  const farSideSign: -1 | 1 = nearSideSign === 1 ? -1 : 1;
+
+  // Directional SW/SE shading helper (faces angled toward upper-left/SW get sunlit tone)
+  const isSideSunlit = (sideSign: -1 | 1): boolean => {
+    const nx = sideSign * sideX;
+    const ny = sideSign * sideY;
+    return nx * -0.65 + ny * 0.76 >= 0;
+  };
+  const isFrontSunlit = fwdX * -0.65 + fwdY * 0.76 >= 0;
+
+  // Heavy city bus wheel helper (2 axles: rear at -7.8, front at +7.8)
+  const drawWheel = (axleL: number, sideSign: -1 | 1, isNear: boolean) => {
+    const sideCoord = sideSign * (halfW - 0.12);
+    const center = pt(axleL, sideCoord, 2.25);
+    const rx = 2.55 * s;
+    const ry = 2.35 * s;
+
+    // Dark recessed wheel well arch on near side
+    if (isNear) {
+      const archPts = [
+        pt(axleL - 2.95, sideCoord, zChassis),
+        pt(axleL - 2.35, sideCoord, zChassis + 2.35),
+        pt(axleL + 2.35, sideCoord, zChassis + 2.35),
+        pt(axleL + 2.95, sideCoord, zChassis),
+      ];
+      fillPoly(archPts, '#0f172a');
+    }
+
+    // Rubber tire
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.lineWidth = 1.05 * s;
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+
+    // Steel/alloy bus rim
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
+    ctx.fillStyle = isNear ? '#cbd5e1' : '#94a3b8';
+    ctx.fill();
+    ctx.lineWidth = 0.65 * s;
+    ctx.strokeStyle = '#334155';
+    ctx.stroke();
+
+    // Animated rotating lug/spoke marks
+    if (isNear) {
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 0.72 * s;
+      for (let k = 0; k < 3; k++) {
+        const a = wheelPhase + (k * Math.PI) / 3;
+        const dx = Math.cos(a) * rx * 0.44;
+        const dy = Math.sin(a) * ry * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(center.x - dx, center.y - dy);
+        ctx.lineTo(center.x + dx, center.y + dy);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, 0.72 * s, 0, Math.PI * 2);
+      ctx.fillStyle = '#334155';
+      ctx.fill();
+    }
+  };
+
+  // Far-side wheels first so chassis properly occludes them
+  drawWheel(-7.9, farSideSign, false);
+  drawWheel(7.9, farSideSign, false);
+
+  const drawSideFace = (sideSign: -1 | 1) => {
+    const sideCoord = sideSign * halfW;
+    const isRightSide = sideSign === 1; // +side = curb/passenger door side
+    const isLeftSide = sideSign === -1; // -side = driver & left turn-signal side
+    const lit = isSideSunlit(sideSign);
+
+    const upperFill = lit ? palette.upperLit : palette.upperShade;
+    const lowerFill = lit ? palette.lowerLit : palette.lowerShade;
+    const accentFill = lit ? palette.accentLit : palette.accentShade;
+    const glassFill = lit ? windowFillLit : windowFillShade;
+
+    // 1. Main upper white/cream hull silhouette
+    const hullPts = [
+      pt(rearL, sideCoord, zChassis),
+      pt(frontL, sideCoord, zChassis),
+      pt(frontL, sideCoord, zBelt + 0.5),
+      pt(frontTopL, sideCoord, zRoof),
+      pt(rearL, sideCoord, zRoof),
+    ];
+    fillPoly(hullPts, upperFill, '#1e293b', 1.2 * s);
+
+    // 2. Municipal colored lower livery panel (chassis -> beltline)
+    fillPoly(
+      [
+        pt(rearL, sideCoord, zChassis),
+        pt(frontL, sideCoord, zChassis),
+        pt(frontL, sideCoord, zBelt),
+        pt(rearL, sideCoord, zBelt),
+      ],
+      lowerFill
+    );
+
+    // 3. Dark graphite lower rub skirt along chassis edge
+    fillPoly(
+      [
+        pt(rearL, sideCoord, zChassis),
+        pt(frontL, sideCoord, zChassis),
+        pt(frontL, sideCoord, zSkirt),
+        pt(rearL, sideCoord, zSkirt),
+      ],
+      lit ? '#334155' : '#1e293b'
+    );
+
+    // 4. Contrasting accent stripe along beltline
+    fillPoly(
+      [
+        pt(rearL + 0.2, sideCoord, zBelt - 0.65),
+        pt(frontL - 0.2, sideCoord, zBelt - 0.65),
+        pt(frontL - 0.2, sideCoord, zBelt + 0.45),
+        pt(rearL + 0.2, sideCoord, zBelt + 0.45),
+      ],
+      accentFill
+    );
+
+    // 5. Continuous passenger window band
+    const winStartL = rearL + 0.9;
+    const winEndL = frontTopL - 0.45;
+    fillPoly(
+      [
+        pt(winStartL, sideCoord, zBelt + 0.7),
+        pt(frontL - 0.45, sideCoord, zBelt + 0.7),
+        pt(winEndL, sideCoord, zWinTop),
+        pt(winStartL, sideCoord, zWinTop),
+      ],
+      glassFill,
+      '#0f172a',
+      0.95 * s
+    );
+
+    // Subtle interior upper cabin ceiling strip when night lights are on, or diagonal sky glare in daylight
+    if (interiorLightsOn) {
+      fillPoly(
+        [
+          pt(winStartL + 0.2, sideCoord, zWinTop - 1.15),
+          pt(winEndL - 0.2, sideCoord, zWinTop - 1.15),
+          pt(winEndL - 0.1, sideCoord, zWinTop - 0.15),
+          pt(winStartL + 0.2, sideCoord, zWinTop - 0.15),
+        ],
+        'rgba(255, 251, 235, 0.55)'
+      );
+    } else {
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+      ctx.lineWidth = 1.0 * s;
+      for (const glL of [-9.5, -2.5, 4.5, 10.2]) {
+        const gA = pt(glL - 1.0, sideCoord, zBelt + 1.2);
+        const gB = pt(glL + 0.8, sideCoord, zWinTop - 0.55);
+        ctx.beginPath();
+        ctx.moveTo(gA.x, gA.y);
+        ctx.lineTo(gB.x, gB.y);
+        ctx.stroke();
+      }
+    }
+
+    // Vertical dark window mullions dividing the panoramic side glass into bays
+    const mullions = isRightSide ? [-9.0, -4.4, 3.8, 8.8] : [-8.8, -3.8, 1.2, 6.2, 10.4];
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.95 * s;
+    for (let i = 0; i < mullions.length; i++) {
+      const mL = mullions[i];
+      const mBot = pt(mL, sideCoord, zBelt + 0.7);
+      const mTop = pt(mL, sideCoord, zWinTop);
+      ctx.beginPath();
+      ctx.moveTo(mBot.x, mBot.y);
+      ctx.lineTo(mTop.x, mTop.y);
+      ctx.stroke();
+    }
+
+    // 6. Right side (+side): Two double passenger doors (front entry + mid double door)
+    if (isRightSide) {
+      const doorPairs: Array<[number, number]> = [
+        [-2.8, 2.2], // Center double passenger doors
+        [9.4, 12.6], // Front boarding doors
+      ];
+      for (let i = 0; i < doorPairs.length; i++) {
+        const [dStart, dEnd] = doorPairs[i];
+        const dMid = (dStart + dEnd) * 0.5;
+        // Full-height framed door recess
+        fillPoly(
+          [
+            pt(dStart, sideCoord, zChassis + 0.25),
+            pt(dEnd, sideCoord, zChassis + 0.25),
+            pt(dEnd, sideCoord, zWinTop + 0.15),
+            pt(dStart, sideCoord, zWinTop + 0.15),
+          ],
+          '#1e293b',
+          '#0f172a',
+          0.95 * s
+        );
+        // Tall glazed door leaves
+        const drawLeaf = (l0: number, l1: number) => {
+          fillPoly(
+            [
+              pt(l0, sideCoord, zChassis + 0.8),
+              pt(l1, sideCoord, zChassis + 0.8),
+              pt(l1, sideCoord, zWinTop - 0.35),
+              pt(l0, sideCoord, zWinTop - 0.35),
+            ],
+            doorGlass,
+            '#334155',
+            0.55 * s
+          );
+          // Lower door livery kick panel
+          fillPoly(
+            [
+              pt(l0, sideCoord, zChassis + 0.8),
+              pt(l1, sideCoord, zChassis + 0.8),
+              pt(l1, sideCoord, zSkirt + 1.15),
+              pt(l0, sideCoord, zSkirt + 1.15),
+            ],
+            lowerFill
+          );
+        };
+        drawLeaf(dStart + 0.25, dMid - 0.12);
+        drawLeaf(dMid + 0.12, dEnd - 0.25);
+      }
+    }
+
+    // 7. Left side (-side): Side repeater & corner amber turn signals when leftBlinkerOn
+    if (isLeftSide) {
+      const blinkerFill = leftBlinkerOn ? '#fbbf24' : '#78350f';
+      const blinkerStroke = leftBlinkerOn ? '#fef08a' : '#1e293b';
+      for (const bL of [rearL + 1.0, 2.2, frontL - 1.35]) {
+        fillPoly(
+          [
+            pt(bL - 0.55, sideCoord, zSkirt + 0.65),
+            pt(bL + 0.55, sideCoord, zSkirt + 0.65),
+            pt(bL + 0.55, sideCoord, zSkirt + 1.45),
+            pt(bL - 0.55, sideCoord, zSkirt + 1.45),
+          ],
+          blinkerFill,
+          blinkerStroke,
+          0.65 * s
+        );
+      }
+    }
+
+    // Re-stroke crisp outer hull contour
+    ctx.beginPath();
+    ctx.moveTo(hullPts[0].x, hullPts[0].y);
+    for (let i = 1; i < hullPts.length; i++) {
+      ctx.lineTo(hullPts[i].x, hullPts[i].y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.25 * s;
+    ctx.stroke();
+  };
+
+  const drawFrontFace = () => {
+    const frontLowerFill = isFrontSunlit ? palette.lowerLit : palette.lowerShade;
+    const frontUpperFill = isFrontSunlit ? palette.upperLit : palette.upperShade;
+    const accentFill = isFrontSunlit ? palette.accentLit : palette.accentShade;
+
+    // 1. Lower front apron
+    fillPoly(
+      [
+        pt(frontL, -halfW, zChassis),
+        pt(frontL, halfW, zChassis),
+        pt(frontL, halfW, zBelt + 0.5),
+        pt(frontL, -halfW, zBelt + 0.5),
+      ],
+      frontLowerFill,
+      '#1e293b',
+      1.2 * s
+    );
+
+    // Heavy front bumper bar
+    fillPoly(
+      [
+        pt(frontL, -halfW, zChassis),
+        pt(frontL, halfW, zChassis),
+        pt(frontL, halfW, zSkirt + 0.2),
+        pt(frontL, -halfW, zSkirt + 0.2),
+      ],
+      '#334155',
+      '#1e293b',
+      0.95 * s
+    );
+
+    // Contrasting livery stripe under windshield
+    fillPoly(
+      [
+        pt(frontL, -halfW + 0.2, zBelt - 0.65),
+        pt(frontL, halfW - 0.2, zBelt - 0.65),
+        pt(frontL, halfW - 0.2, zBelt + 0.45),
+        pt(frontL, -halfW + 0.2, zBelt + 0.45),
+      ],
+      accentFill
+    );
+
+    // Center front license plate & small intake grille
+    fillPoly(
+      [
+        pt(frontL, -1.65, zSkirt + 0.45),
+        pt(frontL, 1.65, zSkirt + 0.45),
+        pt(frontL, 1.65, zSkirt + 1.45),
+        pt(frontL, -1.65, zSkirt + 1.45),
+      ],
+      '#f8fafc',
+      '#1e293b',
+      0.55 * s
+    );
+
+    // Dual front headlights
+    const drawHeadlight = (sideSign: -1 | 1) => {
+      const inner = sideSign * (halfW - 1.75);
+      const outer = sideSign * (halfW - 0.3);
+      fillPoly(
+        [
+          pt(frontL, outer, zSkirt + 0.55),
+          pt(frontL, inner, zSkirt + 0.55),
+          pt(frontL, inner, zSkirt + 1.75),
+          pt(frontL, outer, zSkirt + 1.75),
+        ],
+        '#fef9c3',
+        '#1e293b',
+        0.65 * s
+      );
+    };
+    drawHeadlight(-1);
+    drawHeadlight(1);
+
+    // Prominent front-left amber turn signal (-side)
+    fillPoly(
+      [
+        pt(frontL, -(halfW - 0.22), zSkirt + 1.85),
+        pt(frontL, -(halfW - 1.35), zSkirt + 1.85),
+        pt(frontL, -(halfW - 1.35), zSkirt + 2.65),
+        pt(frontL, -(halfW - 0.22), zSkirt + 2.65),
+      ],
+      leftBlinkerOn ? '#fbbf24' : '#92400e',
+      leftBlinkerOn ? '#fef08a' : '#1e293b',
+      0.7 * s
+    );
+    if (leftBlinkerOn) {
+      const bCenter = pt(frontL + 0.1, -(halfW - 0.78), zSkirt + 2.25);
+      ctx.beginPath();
+      ctx.arc(bCenter.x, bCenter.y, 2.35 * s, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.58)';
+      ctx.fill();
+    }
+
+    // 2. Slightly raked upper front cab frame (windshield + destination header)
+    fillPoly(
+      [
+        pt(frontL, -halfW, zBelt + 0.5),
+        pt(frontL, halfW, zBelt + 0.5),
+        pt(frontTopL, halfW, zRoof),
+        pt(frontTopL, -halfW, zRoof),
+      ],
+      frontUpperFill,
+      '#1e293b',
+      1.2 * s
+    );
+
+    // Large panoramic front windshield
+    fillPoly(
+      [
+        pt(frontL - 0.12, -halfW + 0.55, zBelt + 0.9),
+        pt(frontL - 0.12, halfW - 0.55, zBelt + 0.9),
+        pt(frontTopL + 0.22, halfW - 0.55, zWinTop + 0.2),
+        pt(frontTopL + 0.22, -halfW + 0.55, zWinTop + 0.2),
+      ],
+      windshieldGlass,
+      '#0f172a',
+      0.9 * s
+    );
+
+    // Crisp diagonal windshield sky reflection
+    const glA = pt(frontL - 0.2, -halfW * 0.45, zBelt + 1.45);
+    const glB = pt(frontTopL + 0.3, halfW * 0.05, zWinTop - 0.25);
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.74)';
+    ctx.lineWidth = 1.15 * s;
+    ctx.beginPath();
+    ctx.moveTo(glA.x, glA.y);
+    ctx.lineTo(glB.x, glB.y);
+    ctx.stroke();
+
+    // Dual windshield wipers
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.75 * s;
+    for (const wSide of [-halfW * 0.38, halfW * 0.28]) {
+      const wA = pt(frontL - 0.1, wSide, zBelt + 0.95);
+      const wB = pt(frontL - 0.28, wSide - 1.25, zBelt + 2.35);
+      ctx.beginPath();
+      ctx.moveTo(wA.x, wA.y);
+      ctx.lineTo(wB.x, wB.y);
+      ctx.stroke();
+    }
+
+    // Top amber LED destination header display (`101` / `102`)
+    fillPoly(
+      [
+        pt(frontTopL + 0.16, -halfW + 0.75, zWinTop + 0.35),
+        pt(frontTopL + 0.16, halfW - 0.75, zWinTop + 0.35),
+        pt(frontTopL + 0.02, halfW - 0.75, zRoof - 0.32),
+        pt(frontTopL + 0.02, -halfW + 0.75, zRoof - 0.32),
+      ],
+      palette.displayBg,
+      '#0f172a',
+      0.7 * s
+    );
+    // Amber LED matrix bar + crisp line number centered in the display bezel
+    const dispCenter = pt(frontTopL + 0.09, 0, (zWinTop + 0.35 + zRoof - 0.32) * 0.5);
+    const dispLeft = pt(frontTopL + 0.09, -halfW + 1.15, (zWinTop + 0.35 + zRoof - 0.32) * 0.5);
+    const dispRight = pt(frontTopL + 0.09, halfW - 1.15, (zWinTop + 0.35 + zRoof - 0.32) * 0.5);
+    const dispAngle = Math.atan2(dispRight.y - dispLeft.y, dispRight.x - dispLeft.x);
+    ctx.save();
+    ctx.translate(dispCenter.x, dispCenter.y);
+    ctx.rotate(dispAngle);
+    ctx.fillStyle = palette.displayGlow;
+    ctx.font = `900 ${Math.max(3.4, 3.8 * s).toFixed(1)}px ui-monospace, SFMono-Regular, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(lineNumber, 0, 0.2 * s);
+    ctx.restore();
+  };
+
+  const drawRearFace = () => {
+    // 1. Upper rear panel
+    fillPoly(
+      [
+        pt(rearL, -halfW, zChassis),
+        pt(rearL, halfW, zChassis),
+        pt(rearL, halfW, zRoof),
+        pt(rearL, -halfW, zRoof),
+      ],
+      palette.upperRear,
+      '#1e293b',
+      1.2 * s
+    );
+
+    // 2. Lower municipal livery rear panel
+    fillPoly(
+      [
+        pt(rearL, -halfW, zChassis),
+        pt(rearL, halfW, zChassis),
+        pt(rearL, halfW, zBelt),
+        pt(rearL, -halfW, zBelt),
+      ],
+      palette.lowerRear
+    );
+
+    // Rear bumper
+    fillPoly(
+      [
+        pt(rearL, -halfW, zChassis),
+        pt(rearL, halfW, zChassis),
+        pt(rearL, halfW, zSkirt + 0.15),
+        pt(rearL, -halfW, zSkirt + 0.15),
+      ],
+      '#334155',
+      '#1e293b',
+      0.95 * s
+    );
+
+    // Rear accent stripe
+    fillPoly(
+      [
+        pt(rearL, -halfW + 0.2, zBelt - 0.65),
+        pt(rearL, halfW - 0.2, zBelt - 0.65),
+        pt(rearL, halfW - 0.2, zBelt + 0.45),
+        pt(rearL, -halfW + 0.2, zBelt + 0.45),
+      ],
+      palette.accentShade
+    );
+
+    // Rear passenger window
+    fillPoly(
+      [
+        pt(rearL, -halfW + 0.85, zBelt + 1.0),
+        pt(rearL, halfW - 0.85, zBelt + 1.0),
+        pt(rearL, halfW - 0.85, zWinTop - 0.2),
+        pt(rearL, -halfW + 0.85, zWinTop - 0.2),
+      ],
+      windowFillShade,
+      '#0f172a',
+      0.85 * s
+    );
+
+    // Rear engine ventilation louvers
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.lineWidth = 0.65 * s;
+    for (const lz of [zSkirt + 0.7, zSkirt + 1.35, zSkirt + 2.0]) {
+      const a = pt(rearL, -halfW * 0.42, lz);
+      const b = pt(rearL, halfW * 0.42, lz);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    // Rear red taillights (brighter when stopped/braking)
+    const tailFill = isStopped ? '#ff4d4f' : '#ef4444';
+    const drawTailLight = (sideSign: -1 | 1) => {
+      fillPoly(
+        [
+          pt(rearL, sideSign * (halfW - 0.25), zSkirt + 0.6),
+          pt(rearL, sideSign * (halfW - 1.35), zSkirt + 0.6),
+          pt(rearL, sideSign * (halfW - 1.35), zSkirt + 2.1),
+          pt(rearL, sideSign * (halfW - 0.25), zSkirt + 2.1),
+        ],
+        tailFill,
+        '#1e293b',
+        0.65 * s
+      );
+    };
+    drawTailLight(-1);
+    drawTailLight(1);
+
+    // Rear-left amber turn signal (-side) above left taillight
+    fillPoly(
+      [
+        pt(rearL, -(halfW - 0.25), zSkirt + 2.2),
+        pt(rearL, -(halfW - 1.35), zSkirt + 2.2),
+        pt(rearL, -(halfW - 1.35), zSkirt + 3.05),
+        pt(rearL, -(halfW - 0.25), zSkirt + 3.05),
+      ],
+      leftBlinkerOn ? '#fbbf24' : '#92400e',
+      leftBlinkerOn ? '#fef08a' : '#1e293b',
+      0.7 * s
+    );
+    if (leftBlinkerOn) {
+      const bCenter = pt(rearL - 0.1, -(halfW - 0.8), zSkirt + 2.65);
+      ctx.beginPath();
+      ctx.arc(bCenter.x, bCenter.y, 2.25 * s, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.56)';
+      ctx.fill();
+    }
+
+    // Small rear LED line number sign at top center
+    fillPoly(
+      [
+        pt(rearL, -1.8, zWinTop + 0.2),
+        pt(rearL, 1.8, zWinTop + 0.2),
+        pt(rearL, 1.8, zRoof - 0.35),
+        pt(rearL, -1.8, zRoof - 0.35),
+      ],
+      palette.displayBg,
+      '#0f172a',
+      0.6 * s
+    );
+  };
+
+  // Draw the two visible vertical faces in back-to-front order
+  const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
+  const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
+
+  if (nearSideY <= endY) {
+    drawSideFace(nearSideSign);
+    if (frontFacingViewer) drawFrontFace();
+    else drawRearFace();
+  } else {
+    if (frontFacingViewer) drawFrontFace();
+    else drawRearFace();
+    drawSideFace(nearSideSign);
+  }
+
+  // 3. Bus roof slab + roof-mounted AC pod & twin ventilation hatches
+  fillPoly(
+    [
+      pt(rearL, -halfW, zRoof),
+      pt(frontTopL, -halfW, zRoof),
+      pt(frontTopL, halfW, zRoof),
+      pt(rearL, halfW, zRoof),
+    ],
+    palette.roofFill,
+    '#1e293b',
+    1.25 * s
+  );
+
+  // Colored roof trim band near front edge
+  fillPoly(
+    [
+      pt(frontTopL - 2.3, -halfW + 0.65, zRoof),
+      pt(frontTopL - 0.65, -halfW + 0.65, zRoof),
+      pt(frontTopL - 0.65, halfW - 0.65, zRoof),
+      pt(frontTopL - 2.3, halfW - 0.65, zRoof),
+    ],
+    palette.lowerLit
+  );
+
+  // Roof HVAC / air-conditioning unit (3D extruded pod centered on roof)
+  const acStart = -3.8;
+  const acEnd = 5.4;
+  const acHalfW = 3.15;
+  const acZTop = zRoof + 1.55;
+
+  // AC side faces (near side + visible end)
+  const acSideCoord = nearSideSign * acHalfW;
+  fillPoly(
+    [
+      pt(acStart, acSideCoord, zRoof),
+      pt(acEnd, acSideCoord, zRoof),
+      pt(acEnd, acSideCoord, acZTop),
+      pt(acStart, acSideCoord, acZTop),
+    ],
+    '#cbd5e1',
+    '#334155',
+    0.85 * s
+  );
+  const acEndL = frontFacingViewer ? acEnd : acStart;
+  fillPoly(
+    [
+      pt(acEndL, -acHalfW, zRoof),
+      pt(acEndL, acHalfW, zRoof),
+      pt(acEndL, acHalfW, acZTop),
+      pt(acEndL, -acHalfW, acZTop),
+    ],
+    '#94a3b8',
+    '#334155',
+    0.85 * s
+  );
+  // AC top lid with subtle fan grilles
+  fillPoly(
+    [
+      pt(acStart, -acHalfW, acZTop),
+      pt(acEnd, -acHalfW, acZTop),
+      pt(acEnd, acHalfW, acZTop),
+      pt(acStart, acHalfW, acZTop),
+    ],
+    '#e2e8f0',
+    '#1e293b',
+    0.95 * s
+  );
+  for (const fanL of [-1.2, 2.8]) {
+    fillPoly(
+      [
+        pt(fanL - 1.2, -1.75, acZTop),
+        pt(fanL + 1.2, -1.75, acZTop),
+        pt(fanL + 1.2, 1.75, acZTop),
+        pt(fanL - 1.2, 1.75, acZTop),
+      ],
+      '#94a3b8',
+      '#475569',
+      0.6 * s
+    );
+  }
+
+  // Rear roof emergency / ventilation hatch
+  fillPoly(
+    [
+      pt(rearL + 2.0, -2.1, zRoof),
+      pt(rearL + 5.2, -2.1, zRoof),
+      pt(rearL + 5.2, 2.1, zRoof),
+      pt(rearL + 2.0, 2.1, zRoof),
+    ],
+    palette.roofBorder,
+    '#475569',
+    0.75 * s
+  );
+
+  // 4. Exterior side mirrors mounted on forward stalks
+  const drawSideMirror = (sideSign: -1 | 1) => {
+    const base = pt(frontL - 0.4, sideSign * halfW, zWinTop - 1.3);
+    const armTip = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 1.1);
+    const mirrorBot = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 2.65);
+
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.05 * s;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(armTip.x, armTip.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.75 * s;
+    ctx.beginPath();
+    ctx.moveTo(armTip.x, armTip.y);
+    ctx.lineTo(mirrorBot.x, mirrorBot.y);
+    ctx.stroke();
+  };
+  drawSideMirror(nearSideSign);
+  if (frontFacingViewer) {
+    drawSideMirror(farSideSign);
+  }
+
+  // 5. Near-side wheels cleanly seated inside wheel arches
+  drawWheel(-7.9, nearSideSign, true);
+  drawWheel(7.9, nearSideSign, true);
 
   ctx.restore();
 }

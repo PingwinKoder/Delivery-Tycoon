@@ -36,8 +36,15 @@ import {
 } from '../utils/cityRenderer';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
 import {
+  type BusTrafficVehicleObstacle,
+  type CityBusFleetState,
+  createInitialCityBusFleet,
+  stepCityBusFleet,
+} from '../utils/busSim';
+import {
   PixiCityStage,
   type PixiActiveCourierInput,
+  type PixiCityBusInput,
   type PixiParkedVanInput,
   type PixiQuickBoxItem,
 } from '../utils/pixiRenderer';
@@ -50,12 +57,14 @@ import {
   drawCourierRoute,
   drawGasStationPricePylon,
   drawIsometricBicycle,
+  drawIsometricCityBus,
   drawIsometricDeliveryVan,
   drawIsometricScooter,
   drawQuickBoxActiveLocker,
   drawQuickBoxConstructionSite,
   drawQuickBoxPlacementBubble,
 } from '../utils/courierRenderer';
+import { computeDayNightLighting } from '../utils/dayNightCycle';
 import {
   type ArrowInputVector,
   type CameraState,
@@ -402,6 +411,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
   const couriersFleetRef = useRef<MultiCourierFleetState>(
     createInitialCourierFleet(economyStateRef?.current?.couriers)
   );
+  const cityBusesRef = useRef<CityBusFleetState | null>(null);
+  if (cityBusesRef.current === null) {
+    cityBusesRef.current = createInitialCityBusFleet(graph, {
+      overviewMode: Boolean(overviewMode),
+      gameMinutes: gameMinutesRef?.current,
+    });
+  }
   const courierAtBaseReportedRef = useRef<boolean>(true);
   const reportedAtBaseBySlotRef = useRef<Record<number, boolean>>({
     1: true,
@@ -589,6 +605,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     pendingRefuelKeysRef.current.clear();
     const eco = propsRef.current.economyStateRef?.current;
     couriersFleetRef.current = createInitialCourierFleet(eco?.couriers, eco);
+    cityBusesRef.current = createInitialCityBusFleet(propsRef.current.graph, {
+      overviewMode: Boolean(propsRef.current.overviewMode),
+      gameMinutes: propsRef.current.gameMinutesRef?.current,
+    });
     syncFleetStatus();
   }, [sessionEpoch]);
 
@@ -2305,6 +2325,34 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
+      // Step municipal city buses (Lines 101 & 102) with active courier traffic awareness
+      if (cityBusesRef.current) {
+        const activeCourierObstacles: BusTrafficVehicleObstacle[] = [];
+        for (const slotIndex of COURIER_SLOT_INDICES) {
+          const entry = fleet[slotIndex];
+          if (!entry || !entry.inRoute || !entry.courier.active || entry.courier.phase === 'idle') {
+            continue;
+          }
+          const c = entry.courier;
+          activeCourierObstacles.push({
+            id: `courier_${slotIndex}`,
+            x: c.x,
+            y: c.y,
+            angle: c.angle,
+            isOffLane: c.phase === 'delivering' || c.missionKind === 'park_rack',
+          });
+        }
+        stepCityBusFleet(
+          cityBusesRef.current,
+          propsRef.current.graph,
+          simDt,
+          currentGameMinutes,
+          activeCourierObstacles,
+          Boolean(propsRef.current.overviewMode),
+          now * 0.001
+        );
+      }
+
       // Notify React only when any courier's inRoute status or claimed task actually changed
       if (!isOverviewOrIntro) {
         syncFleetStatus();
@@ -2817,6 +2865,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             drawFleetCourier(ctx, entry);
           }
         }
+        if (cityBusesRef.current) {
+          for (let i = 0; i < cityBusesRef.current.buses.length; i++) {
+            const bus = cityBusesRef.current.buses[i];
+            drawIsometricCityBus(ctx, {
+              x: bus.x,
+              y: bus.y,
+              angle: bus.angle,
+              wheelPhase: bus.wheelPhase,
+              lineNumber: bus.lineNumber,
+              leftBlinkerOn: bus.leftBlinkerLit,
+              isStopped: bus.isStopped,
+            });
+          }
+        }
         if (streetNamesVisible) {
           renderStreetNames(ctx, effectiveZoom, viewBounds, propsRef.current.language ?? 'pl');
         }
@@ -2934,6 +2996,35 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           cachedGpuParkedVans = nextParkedVans;
         }
 
+        const lightingMinutes = isOverview
+          ? 10 * 60 + 30
+          : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
+        const busInteriorNight =
+          !isOverview && computeDayNightLighting(lightingMinutes).nightLightsIntensity > 0.15;
+        const busesForGpu: PixiCityBusInput[] = [];
+        const busFleet = cityBusesRef.current;
+        if (busFleet) {
+          for (let i = 0; i < busFleet.buses.length; i++) {
+            const bus = busFleet.buses[i];
+            busesForGpu.push({
+              id: bus.id,
+              lineNumber: bus.lineNumber,
+              x: bus.x,
+              y: bus.y,
+              uMin: bus.uMin,
+              uMax: bus.uMax,
+              vMin: bus.vMin,
+              vMax: bus.vMax,
+              angle: bus.angle,
+              wheelPhase: bus.wheelPhase,
+              leftBlinkerOn: bus.leftBlinkerLit,
+              isStopped: bus.isStopped,
+              inService: bus.inService,
+              interiorLightsOn: bus.inService && busInteriorNight,
+            });
+          }
+        }
+
         pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
         pixiStage.syncStreetLabels(
           streetNamesVisible && !isOverview,
@@ -2947,13 +3038,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           parkedScooters,
           parkedVans: cachedGpuParkedVans,
           activeCouriers: activeCouriersForGpu,
+          buses: busesForGpu,
           invScale,
           spriteScale: cachedDynamicSpriteScale,
         });
         pixiStage.setLightingEnabled(true);
-        const lightingMinutes = isOverview
-          ? 10 * 60 + 30
-          : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
         pixiStage.updateDayNightLighting(
           lightingMinutes,
           activeCouriersForGpu,
@@ -2963,7 +3052,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           vh,
           renderCamX,
           renderCamY,
-          effectiveZoom
+          effectiveZoom,
+          busesForGpu
         );
         pixiStage.updateViewportCulling(viewBounds);
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
@@ -2990,7 +3080,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         // Fallback Canvas 2D 3D Mode (while PixiJS initializes or on non-WebGL devices)
         let depthEntities: DepthSortedEntity[];
         if (!anyCourierInRoute) {
-          depthEntities = cachedIdleDepthEntities;
+          depthEntities = cachedIdleDepthEntities.slice();
         } else {
           const bikeRackEntity: DepthSortedEntity = {
             id: rack.id,
@@ -3047,6 +3137,38 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
                 draw: (drawCtx) => drawFleetCourier(drawCtx, entry),
               });
             }
+          }
+        }
+
+        if (cityBusesRef.current && cityBusesRef.current.buses.length > 0) {
+          const fallbackOverview = Boolean(propsRef.current.overviewMode);
+          const fallbackLightingMin = fallbackOverview
+            ? 10 * 60 + 30
+            : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
+          const fallbackInteriorNight =
+            !fallbackOverview &&
+            computeDayNightLighting(fallbackLightingMin).nightLightsIntensity > 0.15;
+          for (let i = 0; i < cityBusesRef.current.buses.length; i++) {
+            const bus = cityBusesRef.current.buses[i];
+            const interiorLightsOn = bus.inService && fallbackInteriorNight;
+            depthEntities.push({
+              id: bus.id,
+              uMin: bus.uMin,
+              uMax: bus.uMax,
+              vMin: bus.vMin,
+              vMax: bus.vMax,
+              draw: (drawCtx) =>
+                drawIsometricCityBus(drawCtx, {
+                  x: bus.x,
+                  y: bus.y,
+                  angle: bus.angle,
+                  wheelPhase: bus.wheelPhase,
+                  lineNumber: bus.lineNumber,
+                  interiorLightsOn,
+                  leftBlinkerOn: bus.leftBlinkerLit,
+                  isStopped: bus.isStopped,
+                }),
+            });
           }
         }
 

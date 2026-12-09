@@ -37,6 +37,7 @@ import {
   drawBikeRackWithOptionalBike,
   drawCourierFloatingBadge,
   drawIsometricBicycle,
+  drawIsometricCityBus,
   drawIsometricDeliveryVan,
   drawIsometricScooter,
   drawQuickBoxActiveLocker,
@@ -63,6 +64,12 @@ const ACTIVE_COURIER_WORLD_W = 76;
 const ACTIVE_COURIER_WORLD_H = 64;
 const ACTIVE_COURIER_ORIGIN_X = 38;
 const ACTIVE_COURIER_ORIGIN_Y = 44;
+
+// Full-size municipal city bus offscreen canvas dimensions in world units
+const BUS_WORLD_W = 96;
+const BUS_WORLD_H = 80;
+const BUS_ORIGIN_X = 48;
+const BUS_ORIGIN_Y = 56;
 
 // Dedicated lightweight GPU sprite for floating `#N • cargo/cap` badge (baked strictly on cargo change)
 const BADGE_WORLD_W = 84;
@@ -123,12 +130,32 @@ export interface PixiActiveCourierInput {
   scooterModelId?: ScooterModelId;
 }
 
+export interface PixiCityBusInput {
+  id: string;
+  lineNumber: '101' | '102';
+  x: number;
+  y: number;
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+  angle: number;
+  wheelPhase: number;
+  leftBlinkerOn: boolean;
+  isStopped: boolean;
+  /** True while the bus is operating on route; false when parked asleep at the depot */
+  inService?: boolean;
+  /** True when warm interior passenger cabin lighting is switched on at night */
+  interiorLightsOn?: boolean;
+}
+
 export interface PixiDynamicEntitiesInput {
   rack: BaseBikeRackSpec;
   parkedBikeIndices: readonly number[];
   parkedScooters: readonly ParkedScooterRenderEntry[];
   parkedVans: readonly PixiParkedVanInput[];
   activeCouriers: readonly PixiActiveCourierInput[];
+  buses?: readonly PixiCityBusInput[];
   invScale: number;
   spriteScale: number;
 }
@@ -676,10 +703,12 @@ export class PixiCityStage {
   private parkedVanPool = new Map<number, DynamicSpriteSlot>();
   private activeCourierPool = new Map<number, DynamicSpriteSlot>();
   private activeCourierBadgePool = new Map<number, DynamicSpriteSlot>();
+  private busPool = new Map<string, DynamicSpriteSlot>();
 
   // Reusable scratch collections to avoid per-frame GC allocations
   private reusableActiveParkedIndices = new Set<number>();
   private reusableVisibleCourierSlots = new Set<number>();
+  private reusableVisibleBusIds = new Set<string>();
   private reusableNearbyStatic: StaticDepthMeta[] = [];
   private reusableFrontStatic: StaticDepthMeta[] = [];
   private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
@@ -2042,7 +2071,8 @@ export class PixiCityStage {
     vh: number,
     camX: number,
     camY: number,
-    effectiveZoom: number
+    effectiveZoom: number,
+    buses: readonly PixiCityBusInput[] = []
   ): void {
     if (!this.isReady() || !this.app) return;
 
@@ -2074,6 +2104,11 @@ export class PixiCityStage {
       this.applyStaticLampLightVisibility(0);
       this.applyBuildingWindowVisibility(0);
       for (const slot of this.activeCourierPool.values()) {
+        if (slot.sprite.visible) {
+          slot.sprite.tint = 0xffffff;
+        }
+      }
+      for (const slot of this.busPool.values()) {
         if (slot.sprite.visible) {
           slot.sprite.tint = 0xffffff;
         }
@@ -2270,9 +2305,90 @@ export class PixiCityStage {
         pushVehicleBloom(hx, hy, isVan ? 9.0 : 6.2, 0xfff8df, bloomScale * 1.4, courierZ + 0.2);
         pushVehicleBloom(rx, ry, isVan ? 7.2 : 5.0, 0xff3b30, bloomScale * 1.25, courierZ + 0.2);
       }
+
+      // 4c. City buses on route: dual front headlight cones, warm cabin glow, street-lamp tinting,
+      //     Z-occluded headlight/taillight dots, and amber left turn-signal bloom when merging
+      for (let i = 0; i < buses.length; i++) {
+        const bus = buses[i];
+        const slot = this.busPool.get(bus.id);
+        let busZ = this.maxStaticZIndex + 10;
+
+        if (slot && slot.sprite.visible) {
+          busZ = slot.sprite.zIndex;
+          if (bus.inService === false) {
+            slot.sprite.tint = state.buildingAmbientTintHex;
+            continue;
+          }
+          let minDistSq = lampRadiusSq;
+          for (let li = 0; li < streetCoords.length; li++) {
+            const dx = bus.x - streetCoords[li].x;
+            const dy = bus.y - streetCoords[li].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < minDistSq) {
+              minDistSq = dSq;
+            }
+          }
+          if (minDistSq < lampRadiusSq) {
+            const factor = smoothstepUnit(75, 18, Math.sqrt(minDistSq)) * nightInt;
+            slot.sprite.tint = lerpTintHex(state.buildingAmbientTintHex, 0xfff2d6, factor);
+          } else {
+            slot.sprite.tint = state.buildingAmbientTintHex;
+          }
+        } else if (bus.inService === false) {
+          continue;
+        }
+
+        const cosA = Math.cos(bus.angle);
+        const sinA = Math.sin(bus.angle);
+        // Right-hand perpendicular in canvas screen space (+right = (-sinA, cosA), -left = (sinA, -cosA))
+        const rightX = -sinA;
+        const rightY = cosA;
+        const frontOff = 15.2;
+        const rearOff = 14.4;
+        const sideHalf = 3.4;
+        const zOff = 4.6;
+
+        const flx = bus.x + cosA * frontOff - rightX * sideHalf;
+        const fly = bus.y + sinA * frontOff - rightY * sideHalf - zOff;
+        const frx = bus.x + cosA * frontOff + rightX * sideHalf;
+        const fry = bus.y + sinA * frontOff + rightY * sideHalf - zOff;
+
+        const rlx = bus.x - cosA * rearOff - rightX * sideHalf;
+        const rly = bus.y - sinA * rearOff - rightY * sideHalf - zOff;
+        const rrx = bus.x - cosA * rearOff + rightX * sideHalf;
+        const rry = bus.y - sinA * rearOff + rightY * sideHalf - zOff;
+
+        // Dual strong front headlight cones on ground lightmap (range 118, width 66)
+        pushHeadlightCone(flx, fly, bus.angle, 118, 66, 0xfff4d6, 0.96 * nightInt);
+        pushHeadlightCone(frx, fry, bus.angle, 118, 66, 0xfff4d6, 0.96 * nightInt);
+
+        // Warm interior cabin glow spilled around the bus body
+        pushLightmapGlow(bus.x, bus.y - 5, 38, 24, 0xffe4a3, 0.58 * nightInt);
+
+        // Z-occluded front headlight & rear red taillight blooms
+        pushVehicleBloom(flx, fly, 8.8, 0xfff8df, bloomScale * 1.45, busZ + 0.2);
+        pushVehicleBloom(frx, fry, 8.8, 0xfff8df, bloomScale * 1.45, busZ + 0.2);
+        const tailAlpha = bloomScale * (bus.isStopped ? 1.55 : 1.22);
+        const tailRadius = bus.isStopped ? 8.2 : 6.8;
+        pushVehicleBloom(rlx, rly, tailRadius, 0xff3b30, tailAlpha, busZ + 0.2);
+        pushVehicleBloom(rrx, rry, tailRadius, 0xff3b30, tailAlpha, busZ + 0.2);
+
+        // Amber left turn-signal bloom on front-left & rear-left corners when merging out of a bay
+        if (bus.leftBlinkerOn) {
+          const blinkAlpha = Math.min(0.65, Math.max(0.24, bloomScale * 1.8));
+          pushVehicleBloom(flx, fly - 1.5, 8.4, 0xf59e0b, blinkAlpha, busZ + 0.25);
+          pushVehicleBloom(rlx, rly - 1.5, 8.0, 0xf59e0b, blinkAlpha, busZ + 0.25);
+        }
+      }
     } else {
       for (let i = 0; i < activeCouriers.length; i++) {
         const slot = this.activeCourierPool.get(activeCouriers[i].slotIndex);
+        if (slot && slot.sprite.visible) {
+          slot.sprite.tint = state.buildingAmbientTintHex;
+        }
+      }
+      for (let i = 0; i < buses.length; i++) {
+        const slot = this.busPool.get(buses[i].id);
         if (slot && slot.sprite.visible) {
           slot.sprite.tint = state.buildingAmbientTintHex;
         }
@@ -2777,6 +2893,59 @@ export class PixiCityStage {
         badgeSlot.sprite.visible = false;
       }
     }
+
+    // 4. City Buses (reusable GPU sprite pool in scene3DLayer with depth sorting & night tint)
+    const visibleBusIds = this.reusableVisibleBusIds;
+    visibleBusIds.clear();
+    const buses = input.buses;
+    if (buses && buses.length > 0) {
+      for (let i = 0; i < buses.length; i++) {
+        const bus = buses[i];
+        visibleBusIds.add(bus.id);
+
+        const prevSlot = this.busPool.get(bus.id) ?? null;
+        const slot = this.ensureDynamicSlot(prevSlot, BUS_WORLD_W, BUS_WORLD_H, spriteScale);
+        this.busPool.set(bus.id, slot);
+
+        const angleBucket = Math.round(bus.angle * 40);
+        const wheelBucket = Math.round(bus.wheelPhase * 4);
+        const busStateKey = `bus:${bus.lineNumber}:${angleBucket}:${wheelBucket}:${bus.leftBlinkerOn ? 1 : 0}:${bus.isStopped ? 1 : 0}:${bus.interiorLightsOn ? 1 : 0}:${spriteScale}`;
+        if (slot.lastStateKey !== busStateKey) {
+          const bCtx = slot.ctx;
+          bCtx.setTransform(1, 0, 0, 1, 0, 0);
+          bCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+          bCtx.save();
+          bCtx.scale(spriteScale, spriteScale);
+          drawIsometricCityBus(bCtx, {
+            x: BUS_ORIGIN_X,
+            y: BUS_ORIGIN_Y,
+            angle: bus.angle,
+            wheelPhase: bus.wheelPhase,
+            lineNumber: bus.lineNumber,
+            interiorLightsOn: Boolean(bus.interiorLightsOn),
+            leftBlinkerOn: bus.leftBlinkerOn,
+            isStopped: bus.isStopped,
+          });
+          bCtx.restore();
+          slot.source.update();
+          slot.lastStateKey = busStateKey;
+        }
+
+        slot.sprite.x = bus.x - BUS_ORIGIN_X;
+        slot.sprite.y = bus.y - BUS_ORIGIN_Y;
+        const busZ = this.computeDynamicZIndex(bus);
+        if (Math.abs(slot.sprite.zIndex - busZ) > 1e-4) {
+          slot.sprite.zIndex = busZ;
+        }
+        slot.sprite.visible = true;
+      }
+    }
+
+    for (const [busId, slot] of this.busPool.entries()) {
+      if (!visibleBusIds.has(busId)) {
+        slot.sprite.visible = false;
+      }
+    }
   }
 
   /**
@@ -2807,6 +2976,9 @@ export class PixiCityStage {
     }
     for (const badgeSlot of this.activeCourierBadgePool.values()) {
       badgeSlot.sprite.visible = false;
+    }
+    for (const busSlot of this.busPool.values()) {
+      busSlot.sprite.visible = false;
     }
   }
 
@@ -3487,6 +3659,9 @@ export class PixiCityStage {
     for (const slot of this.parkedVanPool.values()) {
       slot.sprite.tint = tintHex;
     }
+    for (const slot of this.busPool.values()) {
+      slot.sprite.tint = tintHex;
+    }
   }
 
   private applyStaticLampLightVisibility(nightIntensity: number): void {
@@ -3781,6 +3956,10 @@ export class PixiCityStage {
       this.destroyDynamicSlot(badgeSlot);
     }
     this.activeCourierBadgePool.clear();
+    for (const busSlot of this.busPool.values()) {
+      this.destroyDynamicSlot(busSlot);
+    }
+    this.busPool.clear();
   }
 
   private clearStreetLabelsLayer(): void {
