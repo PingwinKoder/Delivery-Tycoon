@@ -5413,18 +5413,19 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   // ---------------------------------------------------------------------------
   const busStops: BusStopSpec[] = [];
   {
-    const BAY_FLAT_LENGTH = 42;
-    const ENTRY_TAPER_LENGTH = 11;
-    const EXIT_TAPER_LENGTH = 11;
-    const BAY_DEPTH = 10.5;
-    const PLATFORM_DEPTH = 9.5;
-    const APRON_WING_EXTRA = 4;
+    const BAY_FLAT_LENGTH = 38;
+    const ENTRY_TAPER_LENGTH = 9.5;
+    const EXIT_TAPER_LENGTH = 9.5;
+    const BAY_DEPTH = 9.2;
+    const PLATFORM_DEPTH = 6.6;
+    const APRON_WING_EXTRA = 3.0;
     const RIGHT_LANE_CENTER_OFFSET = 19.2;
     const RIGHT_LANE_INNER_OFFSET = 13.0;
     const ADJACENT_CLEARANCE_UPSTREAM = 42;
-    const MIN_INTERSECTION_CLEARANCE = 56;
-    const EXCLUSION_MARGIN = 4;
-    const MIN_STOP_SPACING = 220;
+    const MIN_INTERSECTION_CLEARANCE = 34;
+    const FALLBACK_INTERSECTION_CLEARANCE = 24;
+    const EXCLUSION_MARGIN = 1.5;
+    const MIN_STOP_SPACING = 185;
 
     const mainAvenues: StreetSpec[] = ALL_STREETS.filter((s) => s.kind === 'avenue');
     const avenueById = new Map(mainAvenues.map((s) => [s.id, s]));
@@ -5497,9 +5498,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const rightLanePerp = street.coord + sideSign * RIGHT_LANE_CENTER_OFFSET;
       const stopPerp = street.coord + sideSign * (asphaltHalf + BAY_DEPTH * 0.52);
 
-      const entryRoadPoint = makeStreetPoint(centerAlong - travelDir * 38, rightLanePerp);
+      const entryRoadPoint = makeStreetPoint(centerAlong - travelDir * 36, rightLanePerp);
       const stopPoint = makeStreetPoint(centerAlong, stopPerp);
-      const exitMergePoint = makeStreetPoint(centerAlong + travelDir * 38, rightLanePerp);
+      const exitMergePoint = makeStreetPoint(centerAlong + travelDir * 36, rightLanePerp);
 
       const upstreamEdge =
         centerAlong - travelDir * (halfFlat + ENTRY_TAPER_LENGTH + ADJACENT_CLEARANCE_UPSTREAM);
@@ -5512,11 +5513,11 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       );
 
       const waitingSpecs: ReadonlyArray<readonly [number, number]> = [
-        [-5.2, 5.2], // inside shelter (rear bench side)
-        [1.6, 5.2], // inside shelter (front side)
-        [-7.5, 2.2], // front platform (entry end)
-        [0.4, 2.1], // front platform (center boarding)
-        [8.6, 2.2], // front platform (near D-15 sign)
+        [-4.8, 3.9], // inside shelter (rear bench side)
+        [1.4, 3.9], // inside shelter (front side)
+        [-7.0, 1.8], // front platform (entry end)
+        [0.4, 1.7], // front platform (center boarding)
+        [7.8, 1.8], // front platform (near D-15 sign)
       ];
       const waitingSpots = waitingSpecs.map(([alongOff, depthOff]) =>
         makeStreetPoint(
@@ -5570,7 +5571,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const isBusStopCandidateValid = (
       cand: BusStopSpec,
       street: StreetSpec,
-      existingStops: readonly BusStopSpec[]
+      existingStops: readonly BusStopSpec[],
+      intersectionClearance = MIN_INTERSECTION_CLEARANCE
     ): boolean => {
       const ex = cand.exclusionRect;
       const exU0 = ex.uMin - EXCLUSION_MARGIN;
@@ -5580,8 +5582,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
 
       // 1. Active avenue span must cover entry road point through exit merge point
       if (
-        !streetCoversValue(street, cand.centerAlong - 42, -2) ||
-        !streetCoversValue(street, cand.centerAlong + 42, -2)
+        !streetCoversValue(street, cand.centerAlong - 38, -2) ||
+        !streetCoversValue(street, cand.centerAlong + 38, -2)
       ) {
         return false;
       }
@@ -5596,13 +5598,13 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         { x: cand.exitMergePoint.x, y: cand.exitMergePoint.y },
       ];
       for (let i = 0; i < mapCorners.length; i++) {
-        if (!isPointInsideMap(mapCorners[i], 26)) return false;
+        if (!isPointInsideMap(mapCorners[i], 22)) return false;
       }
-      if (!isBuildingVisibleInMap(cand.platformRect.uMin, cand.platformRect.uMax, cand.platformRect.vMin, cand.platformRect.vMax, 24)) {
+      if (!isBuildingVisibleInMap(cand.platformRect.uMin, cand.platformRect.uMax, cand.platformRect.vMin, cand.platformRect.vMax, 22)) {
         return false;
       }
 
-      // 3. Intersection / pedestrian crosswalk clearance (< 56u from street axis crossing)
+      // 3. Intersection / pedestrian crosswalk clearance from street axis crossing
       const crossStreets = street.axis === 'u' ? V_STREETS : U_STREETS;
       const exAlongMin = street.axis === 'u' ? exV0 : exU0;
       const exAlongMax = street.axis === 'u' ? exV1 : exU1;
@@ -5615,15 +5617,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
             : cross.coord > exAlongMax
               ? cross.coord - exAlongMax
               : 0;
-        if (distToCross < MIN_INTERSECTION_CLEARANCE) return false;
+        if (distToCross < intersectionClearance) return false;
       }
 
-      // 4. Roundabout clearance (< outerSidewalkRadius + 34u from exclusionRect + margin)
+      // 4. Roundabout clearance (< outerSidewalkRadius + 18u from exclusionRect + margin)
       for (let i = 0; i < ROUNDABOUTS.length; i++) {
         const rb = ROUNDABOUTS[i];
         const closestU = Math.max(exU0, Math.min(rb.u, exU1));
         const closestV = Math.max(exV0, Math.min(rb.v, exV1));
-        if (Math.hypot(closestU - rb.u, closestV - rb.v) < rb.outerSidewalkRadius + 34) {
+        if (Math.hypot(closestU - rb.u, closestV - rb.v) < rb.outerSidewalkRadius + 18) {
           return false;
         }
       }
@@ -5632,7 +5634,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       for (let i = 0; i < ALL_STREETS.length; i++) {
         const other = ALL_STREETS[i];
         if (other.id === street.id) continue;
-        const half = other.asphaltWidth * 0.5 + other.sidewalkWidth + 6;
+        const half = other.asphaltWidth * 0.5 + other.sidewalkWidth + 4;
         if (other.axis === 'u') {
           if (other.coord + half > exU0 && other.coord - half < exU1) {
             if (other.spans.some(([sMin, sMax]) => sMax > exV0 && sMin < exV1)) return false;
@@ -5645,9 +5647,9 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
       for (let i = 0; i < RESIDENTIAL_ACCESS_ROADS.length; i++) {
         const ar = RESIDENTIAL_ACCESS_ROADS[i];
-        const half = ar.asphaltWidth * 0.5 + ar.sidewalkWidth + 10;
-        const arMin = Math.min(ar.startCoord, ar.endCoord) - 10;
-        const arMax = Math.max(ar.startCoord, ar.endCoord) + 10;
+        const half = ar.asphaltWidth * 0.5 + ar.sidewalkWidth + 8;
+        const arMin = Math.min(ar.startCoord, ar.endCoord) - 8;
+        const arMax = Math.max(ar.startCoord, ar.endCoord) + 8;
         const arBox =
           ar.axis === 'u'
             ? { uMin: ar.coord - half, uMax: ar.coord + half, vMin: arMin, vMax: arMax }
@@ -5656,16 +5658,17 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
 
       // 6. Strict collision checks against all built structures, driveways, yards, pitches & depots
-      if (rectOverlapsBaseYard(ex.uMin, ex.uMax, ex.vMin, ex.vMax, EXCLUSION_MARGIN)) return false;
+      //    (platform ends at 41.8u, fitting cleanly in front of 42u block frontages with 0 overlap)
+      if (rectOverlapsBaseYard(ex.uMin, ex.uMax, ex.vMin, ex.vMax, 0)) return false;
       if (rectsOverlap(baseDrivewayBox, ex, EXCLUSION_MARGIN)) return false;
 
-      if (rectsOverlap(BUS_STATION.entryDriveway, ex, 10)) return false;
-      if (rectsOverlap(BUS_STATION.exitDriveway, ex, 10)) return false;
+      if (rectsOverlap(BUS_STATION.entryDriveway, ex, 8)) return false;
+      if (rectsOverlap(BUS_STATION.exitDriveway, ex, 8)) return false;
       if (rectsOverlap(BUS_STATION.asphaltYard, ex, EXCLUSION_MARGIN)) return false;
-      if (rectsOverlap(BUS_STATION.terminalFootprint, ex, EXCLUSION_MARGIN)) return false;
+      if (rectsOverlap(BUS_STATION.terminalFootprint, ex, 0)) return false;
 
       for (let i = 0; i < raw.length; i++) {
-        if (rectsOverlap(raw[i], ex, EXCLUSION_MARGIN)) return false;
+        if (rectsOverlap(raw[i], ex, 0)) return false;
       }
       for (let i = 0; i < parkingLots.length; i++) {
         const lot = parkingLots[i];
@@ -5707,20 +5710,14 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
       for (let i = 0; i < playgroundSquares.length; i++) {
         const pg = playgroundSquares[i];
-        const epdmBox = {
-          uMin: pg.epdmUMin,
-          uMax: pg.epdmUMax,
-          vMin: pg.epdmVMin,
-          vMax: pg.epdmVMax,
-        };
-        if (rectsOverlap(epdmBox, ex, 6)) return false;
+        if (rectsOverlap(pg, ex, 0)) return false;
       }
       for (let i = 0; i < urbanPlazas.length; i++) {
         const up = urbanPlazas[i];
         if (up.padBox && rectsOverlap(up.padBox, ex, EXCLUSION_MARGIN)) return false;
       }
 
-      // 7. Minimum spacing (>= 220u) from all previously approved bus stops
+      // 7. Minimum spacing (>= 185u) from all previously approved bus stops
       for (let i = 0; i < existingStops.length; i++) {
         const prev = existingStops[i];
         if (Math.hypot(cand.stopPoint.u - prev.stopPoint.u, cand.stopPoint.v - prev.stopPoint.v) < MIN_STOP_SPACING) {
@@ -5851,7 +5848,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     const pickStopForGoal = (
       goal: (typeof busStopGoals)[number],
       avenueList: readonly StreetSpec[],
-      primaryId: string
+      primaryId: string,
+      intersectionClearance = MIN_INTERSECTION_CLEARANCE
     ): BusStopSpec | null => {
       let bestCand: BusStopSpec | null = null;
       let bestScore = Infinity;
@@ -5860,19 +5858,19 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         const street = avenueList[ai];
         const clip =
           street.axis === 'u'
-            ? clipUStreetToMap(street.coord, 36)
-            : clipVStreetToMap(street.coord, 36);
+            ? clipUStreetToMap(street.coord, 30)
+            : clipVStreetToMap(street.coord, 30);
         if (!clip) continue;
         const [clipMin, clipMax] = clip;
 
         const targetPerp = street.axis === 'u' ? goal.target.u : goal.target.v;
         const preferredSide: 1 | -1 = targetPerp >= street.coord ? 1 : -1;
-        const avenuePenalty = street.id === primaryId ? 0 : ai === 1 ? 75 : 220;
+        const avenuePenalty = street.id === primaryId ? 0 : ai === 1 ? 65 : 180;
 
         for (let si = 0; si < street.spans.length; si++) {
           const [sMin, sMax] = street.spans[si];
-          const lo = Math.ceil(Math.max(sMin + 48, clipMin) / 8) * 8;
-          const hi = Math.floor(Math.min(sMax - 48, clipMax) / 8) * 8;
+          const lo = Math.ceil(Math.max(sMin + 40, clipMin) / 8) * 8;
+          const hi = Math.floor(Math.min(sMax - 40, clipMax) / 8) * 8;
 
           for (let along = lo; along <= hi; along += 8) {
             for (const sideSign of [preferredSide, -preferredSide as 1 | -1] as const) {
@@ -5884,26 +5882,37 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
                 sideSign,
                 along
               );
-              if (!isBusStopCandidateValid(cand, street, busStops)) continue;
+              if (!isBusStopCandidateValid(cand, street, busStops, intersectionClearance)) continue;
 
               const distToTarget = Math.hypot(
                 cand.stopPoint.u - goal.target.u,
                 cand.stopPoint.v - goal.target.v
               );
               const oppositeSidePenalty = sideSign === preferredSide ? 0 : 28;
+              let tightFrontagePenalty = 0;
+              for (let bi = 0; bi < raw.length; bi++) {
+                if (rectsOverlap(raw[bi], cand.exclusionRect, 2.0)) {
+                  tightFrontagePenalty = 24;
+                  break;
+                }
+              }
               let plazaOverlapPenalty = 0;
               for (let pi = 0; pi < urbanPlazas.length; pi++) {
                 const up = urbanPlazas[pi];
                 if (rectsOverlap(up, cand.exclusionRect, 1)) {
                   plazaOverlapPenalty = Math.max(
                     plazaOverlapPenalty,
-                    up.isFencedPark ? 110 : 35
+                    up.isFencedPark ? 90 : 20
                   );
                 }
               }
 
               const score =
-                distToTarget + avenuePenalty + oppositeSidePenalty + plazaOverlapPenalty;
+                distToTarget +
+                avenuePenalty +
+                oppositeSidePenalty +
+                tightFrontagePenalty +
+                plazaOverlapPenalty;
               if (score < bestScore) {
                 bestScore = score;
                 bestCand = cand;
@@ -5921,14 +5930,34 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const preferredStreets = goal.preferredAvenueIds
         .map((id) => avenueById.get(id))
         .filter((s): s is StreetSpec => Boolean(s));
+      const remainingAvenues = mainAvenues.filter(
+        (s) => !goal.preferredAvenueIds.includes(s.id)
+      );
 
-      let picked = pickStopForGoal(goal, preferredStreets, goal.preferredAvenueIds[0]);
+      // Stage 1: Preferred avenues with standard intersection clearance (34u)
+      let picked = pickStopForGoal(
+        goal,
+        preferredStreets,
+        goal.preferredAvenueIds[0],
+        MIN_INTERSECTION_CLEARANCE
+      );
+      // Stage 2: Remaining main avenues with standard clearance (34u)
       if (!picked) {
-        // Fallback across all remaining main avenues so all 6 stops are always guaranteed
-        const remainingAvenues = mainAvenues.filter(
-          (s) => !goal.preferredAvenueIds.includes(s.id)
+        picked = pickStopForGoal(
+          goal,
+          remainingAvenues,
+          goal.preferredAvenueIds[0],
+          MIN_INTERSECTION_CLEARANCE
         );
-        picked = pickStopForGoal(goal, remainingAvenues, goal.preferredAvenueIds[0]);
+      }
+      // Stage 3 (Emergency fallback): All avenues with relaxed clearance (24u) so all 6 stops are guaranteed
+      if (!picked) {
+        picked = pickStopForGoal(
+          goal,
+          [...preferredStreets, ...remainingAvenues],
+          goal.preferredAvenueIds[0],
+          FALLBACK_INTERSECTION_CLEARANCE
+        );
       }
       if (picked) {
         busStops.push(picked);
@@ -5950,17 +5979,17 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
   let marketSquareLayout: MarketSquareLayoutSpec | null = null;
   let propSeq = 0;
 
-  // Register 3D bus stop shelters centered on each approved bus stop platform
-  // (set back ~3.5u from the bay curb so a generous boarding apron remains in front)
+  // Register 3D bus stop shelters aligned near the back edge of each approved platform
   for (let bsi = 0; bsi < busStops.length; bsi++) {
     const stop = busStops[bsi];
-    const width = 22;
-    const depth = 6.5;
+    const width = 20;
+    const depth = 5.2;
     const height = 17;
     const bayPerpMin = stop.streetAxis === 'u' ? stop.bayRect.uMin : stop.bayRect.vMin;
     const bayPerpMax = stop.streetAxis === 'u' ? stop.bayRect.uMax : stop.bayRect.vMax;
     const bayOuterPerp = stop.sideSign > 0 ? bayPerpMax : bayPerpMin;
-    const shelterCenterPerp = bayOuterPerp + stop.sideSign * (stop.platformDepth - depth * 0.5);
+    const shelterCenterPerp =
+      bayOuterPerp + stop.sideSign * (stop.platformDepth - depth * 0.5 - 0.2);
 
     const su = round1(stop.streetAxis === 'u' ? shelterCenterPerp : stop.centerAlong);
     const sv = round1(stop.streetAxis === 'u' ? stop.centerAlong : shelterCenterPerp);

@@ -13,8 +13,10 @@ export interface DayNightLightingState {
   shadowDx: number;
   /** Shadow projection offset Y per unit of object height (positive = down) */
   shadowDy: number;
-  /** Shadow opacity (0.20–0.24 daytime sun, 0.11–0.13 nighttime moon, smoothly faded at transitions) */
+  /** Shadow opacity (0.21–0.26 daytime sun, 0.11–0.13 nighttime moon, smoothly faded at transitions) */
   shadowAlpha: number;
+  /** Smoothly interpolated shadow tint color (indigo dawn/dusk, cool blue-graphite day, soft moon night) */
+  shadowTintHex: number;
   /** Smooth 0..1 intensity for street lamps, park lamps, Base lights, QuickBoxes & headlights */
   nightLightsIntensity: number;
   /** Smooth 0..1 intensity for warm illuminated residential/commercial building windows */
@@ -73,6 +75,25 @@ const BUILDING_AMBIENT_KEYFRAMES: readonly AmbientKeyframe[] = [
   { minute: 1440, r: 0x46, g: 0x58, b: 0x7e }, // 24:00 — seamless wrap to 00:00
 ];
 
+/**
+ * Realistic atmospheric shadow tint curve across the 24-hour cycle:
+ *  - Dawn & Dusk (05:30–07:30, 18:30–20:30): deep indigo shadow (0x1b2040)
+ *  - Full Day (08:00–17:45): cool blue-graphite daylight shadow (0x15223d)
+ *  - Night (20:45–05:30): soft cool moonlight shadow (0x0c1528)
+ */
+const SHADOW_TINT_KEYFRAMES: readonly AmbientKeyframe[] = [
+  { minute: 0, r: 0x0c, g: 0x15, b: 0x28 },
+  { minute: 330, r: 0x0c, g: 0x15, b: 0x28 }, // 05:30 — night ends, dawn begins
+  { minute: 360, r: 0x1b, g: 0x20, b: 0x40 }, // 06:00 — dawn indigo shadow
+  { minute: 450, r: 0x1b, g: 0x20, b: 0x40 }, // 07:30 — late dawn indigo shadow
+  { minute: 480, r: 0x15, g: 0x22, b: 0x3d }, // 08:00 — full day cool blue-graphite shadow
+  { minute: 1065, r: 0x15, g: 0x22, b: 0x3d }, // 17:45 — full day ends
+  { minute: 1110, r: 0x1b, g: 0x20, b: 0x40 }, // 18:30 — sunset indigo shadow
+  { minute: 1230, r: 0x1b, g: 0x20, b: 0x40 }, // 20:30 — late dusk indigo shadow
+  { minute: 1245, r: 0x0c, g: 0x15, b: 0x28 }, // 20:45 — night moonlight shadow
+  { minute: 1440, r: 0x0c, g: 0x15, b: 0x28 }, // 24:00 — seamless wrap to 00:00
+];
+
 function clamp01(value: number): number {
   return value <= 0 ? 0 : value >= 1 ? 1 : value;
 }
@@ -119,10 +140,13 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
   const bRgb = sampleKeyframesRgb(BUILDING_AMBIENT_KEYFRAMES, minuteInDay);
   const buildingAmbientTintHex = (bRgb.r << 16) | (bRgb.g << 8) | bRgb.b;
 
-  // 2. Smooth moving light source & shadow vector:
-  //    Daytime (05:30..20:30): sun arcs upper-left -> zenith (13:00) -> upper-right,
-  //      casting long morning shadows down-right, short compact midday shadows, and long evening shadows down-left.
-  //    Nighttime (20:30..05:30): gentler moon arc with softer shorter shadows (alpha 0.11..0.13).
+  const sRgb = sampleKeyframesRgb(SHADOW_TINT_KEYFRAMES, minuteInDay);
+  const shadowTintHex = (sRgb.r << 16) | (sRgb.g << 8) | sRgb.b;
+
+  // 2. Smooth trigonometric sun/moon arc & shadow vector:
+  //    Daytime (05:30..20:30): natural cosine/sine solar arc across the sky —
+  //      long smooth morning shadows, slow soft zenith sweep around 13:00, long evening shadows.
+  //    Nighttime (20:30..05:30): gentler trigonometric moon arc with softer shorter shadows.
   //    Alpha smoothly fades to 0 at 05:30 and 20:30 so shadow direction switches invisibly with zero jump.
   let shadowDx: number;
   let shadowDy: number;
@@ -133,25 +157,27 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
 
   if (minuteInDay >= SUN_START && minuteInDay <= SUN_END) {
     const t = (minuteInDay - SUN_START) / (SUN_END - SUN_START); // 0 at 05:30, 0.5 at 13:00, 1 at 20:30
-    const u = 1 - 2 * t; // +1 morning (rightward shadow) -> 0 midday -> -1 evening (leftward shadow)
-    const elevation = Math.sin(t * Math.PI);
+    const angle = t * Math.PI;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
     const horizonFade = smoothstep(0.0, 0.085, t) * (1 - smoothstep(0.915, 1.0, t));
 
-    shadowDx = u * (0.48 + 0.18 * (1 - elevation));
-    shadowDy = 0.11 + 0.16 * (1 - elevation);
-    shadowAlpha = (0.20 + 0.04 * elevation) * horizonFade;
+    shadowDx = cosA * (0.44 + 0.24 * (1 - sinA));
+    shadowDy = 0.09 + 0.17 * (1 - sinA);
+    shadowAlpha = (0.21 + 0.05 * sinA) * horizonFade;
   } else {
     const nightDuration = MINUTES_PER_DAY - (SUN_END - SUN_START); // 540 min (9h)
     const nightElapsed =
       minuteInDay > SUN_END ? minuteInDay - SUN_END : minuteInDay + (MINUTES_PER_DAY - SUN_END);
     const t = nightElapsed / nightDuration; // 0 at 20:30, 0.5 at 01:00, 1 at 05:30
-    const u = 1 - 2 * t;
-    const moonElev = Math.sin(t * Math.PI);
+    const angle = t * Math.PI;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
     const horizonFade = smoothstep(0.0, 0.10, t) * (1 - smoothstep(0.90, 1.0, t));
 
-    shadowDx = u * 0.36;
-    shadowDy = 0.09 + 0.10 * (1 - moonElev);
-    shadowAlpha = (0.11 + 0.02 * moonElev) * horizonFade;
+    shadowDx = cosA * 0.34;
+    shadowDy = 0.08 + 0.10 * (1 - sinA);
+    shadowAlpha = (0.11 + 0.02 * sinA) * horizonFade;
   }
 
   // 3. Night lamps & vehicle headlights intensity:
@@ -201,6 +227,7 @@ export function computeDayNightLighting(gameMinutes: number): DayNightLightingSt
     shadowDx,
     shadowDy,
     shadowAlpha,
+    shadowTintHex,
     nightLightsIntensity,
     warmWindowAlpha,
     isFullDaylight,

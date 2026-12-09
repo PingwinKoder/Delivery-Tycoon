@@ -3,6 +3,8 @@ import {
   CanvasSource,
   Container,
   Graphics,
+  Mesh,
+  MeshGeometry,
   Rectangle,
   RenderTexture,
   Sprite,
@@ -69,7 +71,7 @@ const ROUTE_TIER_INV_SCALES: readonly [number, number, number] = [0.78, 1.02, 1.
 
 // Quarter-resolution offscreen lightmap scale for 60-144 FPS even on mobile GPUs
 const LIGHTMAP_SCALE = 0.25;
-const MAX_DYNAMIC_SHADOW_LEN = 38;
+const MAX_DYNAMIC_SHADOW_LEN = 46;
 const STATIC_DEPTH_GRID_CELL_SIZE = 160;
 const VIEWPORT_CULL_MOVE_THRESHOLD = 8;
 const GROUND_CULL_MARGIN = 64;
@@ -613,10 +615,15 @@ export class PixiCityStage {
   private currentStreetLabelsScale = 1;
   private lastStreetLabelsInvScaleKey = -1;
 
-  // Dynamic sun/moon shadow system (1 GPU draw call, rebuilt strictly when quantized shadow vector changes)
-  private shadowGfx: Graphics;
+  // Dynamic sun/moon shadow system (1 pre-allocated GPU Mesh draw call, zero per-frame allocations)
+  private shadowGradientCanvas: HTMLCanvasElement | null = null;
+  private shadowGradientTexture: Texture | null = null;
+  private shadowGeometry: MeshGeometry | null = null;
+  private shadowMesh: Mesh<MeshGeometry> | null = null;
+  private shadowPositions: Float32Array | null = null;
   private shadowCasters: ShadowCaster[] = [];
-  private lastShadowKey: string | null = null;
+  private lastShadowDx = NaN;
+  private lastShadowDy = NaN;
   private lightingEnabled = true;
 
   // Night lighting system (1/4-screen ground multiply lightmap + in-scene Z-sorted bulbs, cones & glowing windows)
@@ -692,9 +699,6 @@ export class PixiCityStage {
     this.loadingZoneGfx = new Graphics();
     this.routesGfx = new Graphics();
     this.groundOverlayLayer.addChild(this.loadingZoneGfx, this.routesGfx);
-
-    this.shadowGfx = new Graphics();
-    this.shadowLayer.addChild(this.shadowGfx);
 
     this.lightmapScene = new Container({ label: 'lightmapScene' });
 
@@ -874,8 +878,11 @@ export class PixiCityStage {
       for (let i = 0; i < this.vehicleBloomPool.length; i++) {
         this.vehicleBloomPool[i].visible = false;
       }
-      this.shadowGfx.clear();
-      this.lastShadowKey = null;
+      if (this.shadowMesh) {
+        this.shadowMesh.visible = false;
+      }
+      this.lastShadowDx = NaN;
+      this.lastShadowDy = NaN;
     }
   }
 
@@ -1417,7 +1424,7 @@ export class PixiCityStage {
     this.shadowCasters = casters;
     this.sceneStaticLights = sceneLights;
     this.streetLampLightCoords = streetLampCoords;
-    this.lastShadowKey = null; // Force dynamic shadow refresh on next updateDayNightLighting
+    this.buildShadowMesh();
 
     // 2. Upload each SceneSpriteAtlas sheet once as a shared GPU TextureSource
     const sheetSourceMap = new Map<HTMLCanvasElement, TextureSource>();
@@ -2048,8 +2055,13 @@ export class PixiCityStage {
 
     const state = computeDayNightLighting(gameMinutes);
 
-    // 1. Dynamic cast shadows (rebuilt strictly when quantized shadow vector/alpha changes)
-    this.rebuildDynamicShadows(state.shadowDx, state.shadowDy, state.shadowAlpha);
+    // 1. Dynamic cast shadows (smooth per-frame vertex update on 1 pre-allocated GPU Mesh)
+    this.rebuildDynamicShadows(
+      state.shadowDx,
+      state.shadowDy,
+      state.shadowAlpha,
+      state.shadowTintHex
+    );
 
     // 2. Apply smooth ambient tint to static 3D solids (buildings, props, parked vehicles)
     this.applyBuildingAmbientTint(state.buildingAmbientTintHex);
@@ -2959,7 +2971,8 @@ export class PixiCityStage {
     this.lastRouteRefs = [];
     this.lastRouteLengths = [];
     this.lastRouteWidthTier = -1;
-    this.lastShadowKey = null;
+    this.lastShadowDx = NaN;
+    this.lastShadowDy = NaN;
 
     this.clearGroundLayer();
     this.clearStreetLabelsLayer();
@@ -3001,30 +3014,183 @@ export class PixiCityStage {
   }
 
   /**
-   * Rebuilds all sun/moon cast shadows in 1 batched GPU Graphics object strictly when the
-   * quantized shadow direction vector changes. Opacity changes at dawn/dusk update `shadowGfx.alpha`
-   * directly at 0 ms cost (zero retriangulation). Round casters use lightweight 8-gons.
+   * Pre-allocates one shared GPU `MeshGeometry` (`positions`, `uvs`, `indices`) and `Mesh`
+   * for all static `shadowCasters` (buildings, fences, QuickBoxes, shelters, trees & props)
+   * so the entire city's soft-gradient shadows render in 1 single WebGL draw call with 0 allocations per frame.
    */
-  private rebuildDynamicShadows(shadowDx: number, shadowDy: number, shadowAlpha: number): void {
-    const gfx = this.shadowGfx;
-    const shouldShow = shadowAlpha > 0.004 && this.shadowCasters.length > 0;
-    if (gfx.visible !== shouldShow) {
-      gfx.visible = shouldShow;
-    }
-    if (!shouldShow) {
-      return;
-    }
-    gfx.alpha = shadowAlpha;
-
-    const qDx = Math.round(shadowDx * 14);
-    const qDy = Math.round(shadowDy * 14);
-    const key = `${qDx}|${qDy}|${this.currentScene3DKey ?? ''}`;
-    if (key === this.lastShadowKey) return;
-    this.lastShadowKey = key;
-
-    gfx.clear();
+  private buildShadowMesh(): void {
+    this.disposeShadowMesh();
 
     const casters = this.shadowCasters;
+    if (casters.length === 0) return;
+
+    let totalVertices = 0;
+    let totalIndices = 0;
+    for (let i = 0; i < casters.length; i++) {
+      const kind = casters[i].kind;
+      if (kind === 'quad') {
+        totalVertices += 6;
+        totalIndices += 12;
+      } else if (kind === 'segment') {
+        totalVertices += 4;
+        totalIndices += 6;
+      } else {
+        totalVertices += 9;
+        totalIndices += 24;
+      }
+    }
+
+    const positions = new Float32Array(totalVertices * 2);
+    const uvs = new Float32Array(totalVertices * 2);
+    const indices = new Uint32Array(totalIndices);
+
+    let vOffset = 0;
+    let iOffset = 0;
+    for (let i = 0; i < casters.length; i++) {
+      const kind = casters[i].kind;
+      const vBase = vOffset;
+
+      if (kind === 'quad') {
+        // Vertices 0..2: wall-contact edge chain (v = 0.0), vertices 3..5: extruded soft shadow tip (v = 1.0)
+        const uvBase = vBase * 2;
+        uvs[uvBase] = 0.5;
+        uvs[uvBase + 1] = 0.0;
+        uvs[uvBase + 2] = 0.5;
+        uvs[uvBase + 3] = 0.0;
+        uvs[uvBase + 4] = 0.5;
+        uvs[uvBase + 5] = 0.0;
+        uvs[uvBase + 6] = 0.5;
+        uvs[uvBase + 7] = 1.0;
+        uvs[uvBase + 8] = 0.5;
+        uvs[uvBase + 9] = 1.0;
+        uvs[uvBase + 10] = 0.5;
+        uvs[uvBase + 11] = 1.0;
+
+        indices[iOffset] = vBase;
+        indices[iOffset + 1] = vBase + 1;
+        indices[iOffset + 2] = vBase + 4;
+        indices[iOffset + 3] = vBase;
+        indices[iOffset + 4] = vBase + 4;
+        indices[iOffset + 5] = vBase + 3;
+        indices[iOffset + 6] = vBase + 1;
+        indices[iOffset + 7] = vBase + 2;
+        indices[iOffset + 8] = vBase + 5;
+        indices[iOffset + 9] = vBase + 1;
+        indices[iOffset + 10] = vBase + 5;
+        indices[iOffset + 11] = vBase + 4;
+
+        vOffset += 6;
+        iOffset += 12;
+      } else if (kind === 'segment') {
+        // Vertices 0..1: ground base (v = 0.0), vertices 2..3: extruded top shadow (v = 1.0)
+        const uvBase = vBase * 2;
+        uvs[uvBase] = 0.5;
+        uvs[uvBase + 1] = 0.0;
+        uvs[uvBase + 2] = 0.5;
+        uvs[uvBase + 3] = 0.0;
+        uvs[uvBase + 4] = 0.5;
+        uvs[uvBase + 5] = 1.0;
+        uvs[uvBase + 6] = 0.5;
+        uvs[uvBase + 7] = 1.0;
+
+        indices[iOffset] = vBase;
+        indices[iOffset + 1] = vBase + 1;
+        indices[iOffset + 2] = vBase + 2;
+        indices[iOffset + 3] = vBase;
+        indices[iOffset + 4] = vBase + 2;
+        indices[iOffset + 5] = vBase + 3;
+
+        vOffset += 4;
+        iOffset += 6;
+      } else {
+        // Vertex 0: soft shadow core (v = 0.18), vertices 1..8: 8-gon crown rim (v = 0.94)
+        const uvBase = vBase * 2;
+        uvs[uvBase] = 0.5;
+        uvs[uvBase + 1] = 0.18;
+        for (let k = 0; k < 8; k++) {
+          uvs[uvBase + (1 + k) * 2] = 0.5;
+          uvs[uvBase + (1 + k) * 2 + 1] = 0.94;
+
+          const triBase = iOffset + k * 3;
+          indices[triBase] = vBase;
+          indices[triBase + 1] = vBase + 1 + k;
+          indices[triBase + 2] = vBase + 1 + ((k + 1) & 7);
+        }
+
+        vOffset += 9;
+        iOffset += 24;
+      }
+    }
+
+    const geometry = new MeshGeometry({ positions, uvs, indices });
+    const mesh = new Mesh({
+      geometry,
+      texture: this.shadowGradientTexture ?? Texture.WHITE,
+    });
+    mesh.visible = false;
+    this.shadowLayer.addChild(mesh);
+
+    this.shadowGeometry = geometry;
+    this.shadowMesh = mesh;
+    this.shadowPositions = positions;
+    this.lastShadowDx = NaN;
+    this.lastShadowDy = NaN;
+  }
+
+  private disposeShadowMesh(): void {
+    if (this.shadowMesh) {
+      if (this.shadowMesh.parent) {
+        this.shadowMesh.parent.removeChild(this.shadowMesh);
+      }
+      this.shadowMesh.destroy({ texture: false, textureSource: false });
+      this.shadowMesh = null;
+    }
+    if (this.shadowGeometry) {
+      this.shadowGeometry.destroy(true);
+      this.shadowGeometry = null;
+    }
+    this.shadowPositions = null;
+    this.lastShadowDx = NaN;
+    this.lastShadowDy = NaN;
+  }
+
+  /**
+   * Smoothly updates all sun/moon cast shadows in-place on the single pre-allocated GPU `Mesh`
+   * with zero allocations and zero retriangulation, fading from strong contact shadow at walls
+   * to a soft diffused tip via `shadowGradientTexture`.
+   */
+  private rebuildDynamicShadows(
+    shadowDx: number,
+    shadowDy: number,
+    shadowAlpha: number,
+    shadowTintHex: number
+  ): void {
+    const mesh = this.shadowMesh;
+    const positions = this.shadowPositions;
+    const casters = this.shadowCasters;
+    const shouldShow = shadowAlpha > 0.004 && casters.length > 0 && mesh !== null && positions !== null;
+
+    if (!mesh) return;
+    if (mesh.visible !== shouldShow) {
+      mesh.visible = shouldShow;
+    }
+    if (!shouldShow || !positions) {
+      return;
+    }
+
+    mesh.alpha = shadowAlpha;
+    mesh.tint = shadowTintHex;
+
+    if (
+      Math.abs(shadowDx - this.lastShadowDx) <= 0.0008 &&
+      Math.abs(shadowDy - this.lastShadowDy) <= 0.0008
+    ) {
+      return;
+    }
+    this.lastShadowDx = shadowDx;
+    this.lastShadowDy = shadowDy;
+
+    let pOffset = 0;
     for (let i = 0; i < casters.length; i++) {
       const c = casters[i];
       let ox = shadowDx * c.height;
@@ -3037,72 +3203,91 @@ export class PixiCityStage {
       }
 
       if (c.kind === 'quad') {
-        // Exact convex 6-gon shadow footprint across all 360° light directions (zero self-overlap)
+        // Select the 2 exterior silhouette edges facing the shadow direction seamlessly by (duS, dvS) quadrant:
+        // zero layer self-overlap and C0-continuous transitions across quadrant boundaries.
         const duS = ox * 0.5 + oy;
         const dvS = ox * 0.5 - oy;
+        let a0x: number;
+        let a0y: number;
+        let a1x: number;
+        let a1y: number;
+        let a2x: number;
+        let a2y: number;
+
         if (duS >= 0 && dvS >= 0) {
-          // Shadow leans right / right-down: bLeft -> bBack -> T(bBack) -> T(bRight) -> T(bFront) -> bFront
-          gfx
-            .moveTo(c.bx3, c.by3)
-            .lineTo(c.bx0, c.by0)
-            .lineTo(c.bx0 + ox, c.by0 + oy)
-            .lineTo(c.bx1 + ox, c.by1 + oy)
-            .lineTo(c.bx2 + ox, c.by2 + oy)
-            .lineTo(c.bx2, c.by2)
-            .closePath();
+          // (bBack, bRight, bFront)
+          a0x = c.bx0;
+          a0y = c.by0;
+          a1x = c.bx1;
+          a1y = c.by1;
+          a2x = c.bx2;
+          a2y = c.by2;
         } else if (duS >= 0 && dvS < 0) {
-          // Shadow leans down (midday / early afternoon): bBack -> bRight -> T(bRight) -> T(bFront) -> T(bLeft) -> bLeft
-          gfx
-            .moveTo(c.bx0, c.by0)
-            .lineTo(c.bx1, c.by1)
-            .lineTo(c.bx1 + ox, c.by1 + oy)
-            .lineTo(c.bx2 + ox, c.by2 + oy)
-            .lineTo(c.bx3 + ox, c.by3 + oy)
-            .lineTo(c.bx3, c.by3)
-            .closePath();
+          // (bRight, bFront, bLeft)
+          a0x = c.bx1;
+          a0y = c.by1;
+          a1x = c.bx2;
+          a1y = c.by2;
+          a2x = c.bx3;
+          a2y = c.by3;
         } else if (duS < 0 && dvS < 0) {
-          // Shadow leans left / left-down (late afternoon): bRight -> bFront -> T(bFront) -> T(bLeft) -> T(bBack) -> bBack
-          gfx
-            .moveTo(c.bx1, c.by1)
-            .lineTo(c.bx2, c.by2)
-            .lineTo(c.bx2 + ox, c.by2 + oy)
-            .lineTo(c.bx3 + ox, c.by3 + oy)
-            .lineTo(c.bx0 + ox, c.by0 + oy)
-            .lineTo(c.bx0, c.by0)
-            .closePath();
+          // (bFront, bLeft, bBack)
+          a0x = c.bx2;
+          a0y = c.by2;
+          a1x = c.bx3;
+          a1y = c.by3;
+          a2x = c.bx0;
+          a2y = c.by0;
         } else {
-          // Shadow leans up: bFront -> bLeft -> T(bLeft) -> T(bBack) -> T(bRight) -> bRight
-          gfx
-            .moveTo(c.bx2, c.by2)
-            .lineTo(c.bx3, c.by3)
-            .lineTo(c.bx3 + ox, c.by3 + oy)
-            .lineTo(c.bx0 + ox, c.by0 + oy)
-            .lineTo(c.bx1 + ox, c.by1 + oy)
-            .lineTo(c.bx1, c.by1)
-            .closePath();
+          // (bLeft, bBack, bRight)
+          a0x = c.bx3;
+          a0y = c.by3;
+          a1x = c.bx0;
+          a1y = c.by0;
+          a2x = c.bx1;
+          a2y = c.by1;
         }
+
+        positions[pOffset] = a0x;
+        positions[pOffset + 1] = a0y;
+        positions[pOffset + 2] = a1x;
+        positions[pOffset + 3] = a1y;
+        positions[pOffset + 4] = a2x;
+        positions[pOffset + 5] = a2y;
+        positions[pOffset + 6] = a0x + ox;
+        positions[pOffset + 7] = a0y + oy;
+        positions[pOffset + 8] = a1x + ox;
+        positions[pOffset + 9] = a1y + oy;
+        positions[pOffset + 10] = a2x + ox;
+        positions[pOffset + 11] = a2y + oy;
+        pOffset += 12;
       } else if (c.kind === 'segment') {
-        gfx
-          .moveTo(c.x1, c.y1)
-          .lineTo(c.x2, c.y2)
-          .lineTo(c.x2 + ox, c.y2 + oy)
-          .lineTo(c.x1 + ox, c.y1 + oy)
-          .closePath();
+        positions[pOffset] = c.x1;
+        positions[pOffset + 1] = c.y1;
+        positions[pOffset + 2] = c.x2;
+        positions[pOffset + 3] = c.y2;
+        positions[pOffset + 4] = c.x2 + ox;
+        positions[pOffset + 5] = c.y2 + oy;
+        positions[pOffset + 6] = c.x1 + ox;
+        positions[pOffset + 7] = c.y1 + oy;
+        pOffset += 8;
       } else {
-        // Lightweight smoothed 8-gon for trees, posts, lamps & round props (>60% fewer vertices than ellipse)
         const cx = c.cx + ox * 0.52;
         const cy = c.cy + oy * 0.52;
         const rx = c.rx + Math.abs(ox) * 0.26;
         const ry = c.ry + Math.abs(oy) * 0.22;
-        gfx.moveTo(cx + SHADOW_OCTAGON_COS[0] * rx, cy + SHADOW_OCTAGON_SIN[0] * ry);
-        for (let k = 1; k < 8; k++) {
-          gfx.lineTo(cx + SHADOW_OCTAGON_COS[k] * rx, cy + SHADOW_OCTAGON_SIN[k] * ry);
+        positions[pOffset] = cx;
+        positions[pOffset + 1] = cy;
+        pOffset += 2;
+        for (let k = 0; k < 8; k++) {
+          positions[pOffset] = cx + SHADOW_OCTAGON_COS[k] * rx;
+          positions[pOffset + 1] = cy + SHADOW_OCTAGON_SIN[k] * ry;
+          pOffset += 2;
         }
-        gfx.closePath();
       }
     }
 
-    gfx.fill({ color: 0x0f172a, alpha: 1 });
+    mesh.geometry.getBuffer('aPosition').update();
   }
 
   private initLightingResources(vw: number, vh: number): void {
@@ -3200,6 +3385,31 @@ export class PixiCityStage {
     this.lampConeTexture = new Texture({
       source: new CanvasSource({
         resource: lampConeCanvas,
+        scaleMode: 'linear',
+        addressMode: 'clamp-to-edge',
+        resolution: 1,
+        autoGenerateMipmaps: false,
+      }),
+    });
+
+    // 3b. 4x64 vertical soft-shadow falloff texture (v=0 contact shadow -> v=1 diffused tip)
+    const shadowGradCanvas = document.createElement('canvas');
+    shadowGradCanvas.width = 4;
+    shadowGradCanvas.height = 64;
+    const sgCtx = shadowGradCanvas.getContext('2d');
+    if (sgCtx) {
+      const sGrad = sgCtx.createLinearGradient(0, 0, 0, 64);
+      sGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+      sGrad.addColorStop(0.16, 'rgba(255, 255, 255, 0.86)');
+      sGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.46)');
+      sGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.10)');
+      sgCtx.fillStyle = sGrad;
+      sgCtx.fillRect(0, 0, 4, 64);
+    }
+    this.shadowGradientCanvas = shadowGradCanvas;
+    this.shadowGradientTexture = new Texture({
+      source: new CanvasSource({
+        resource: shadowGradCanvas,
         scaleMode: 'linear',
         addressMode: 'clamp-to-edge',
         resolution: 1,
@@ -3376,6 +3586,16 @@ export class PixiCityStage {
       this.lampConeCanvas.width = 0;
       this.lampConeCanvas.height = 0;
       this.lampConeCanvas = null;
+    }
+
+    if (this.shadowGradientTexture) {
+      this.shadowGradientTexture.destroy(true);
+      this.shadowGradientTexture = null;
+    }
+    if (this.shadowGradientCanvas) {
+      this.shadowGradientCanvas.width = 0;
+      this.shadowGradientCanvas.height = 0;
+      this.shadowGradientCanvas = null;
     }
   }
 
@@ -3612,8 +3832,8 @@ export class PixiCityStage {
   }
 
   private clearScene3DLayers(): void {
-    // 1. Reset dynamic shadow descriptors & clear shadow graphic (keep reusable shadowGfx mounted)
-    this.shadowGfx.clear();
+    // 1. Release dynamic shadow GPU Mesh & reset shadow descriptors
+    this.disposeShadowMesh();
     this.shadowCasters = [];
     this.sceneStaticLights = [];
     this.streetLampLightCoords = [];
@@ -3622,7 +3842,6 @@ export class PixiCityStage {
     this.hasLastCullBounds = false;
     this.lampsNightVisible = false;
     this.windowsNightVisible = false;
-    this.lastShadowKey = null;
     this.lastAppliedLampIntensityKey = -1;
     this.lastAppliedWindowAlphaKey = -1;
 
