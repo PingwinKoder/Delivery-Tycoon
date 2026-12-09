@@ -223,9 +223,13 @@ interface StaticLightPoint {
   bulbY: number;
   bulbRadius: number;
   bulbTint: number;
-  kind: 'streetLamp' | 'lamp' | 'gazebo' | 'quickbox';
+  kind: 'streetLamp' | 'lamp' | 'gazebo' | 'quickbox' | 'busStopShelter';
   beamWidth?: number;
   beamHeight?: number;
+  extraGlowX?: number;
+  extraGlowY?: number;
+  extraGlowRadius?: number;
+  extraGlowTint?: number;
 }
 
 interface StaticBulbSpriteEntry {
@@ -1285,6 +1289,54 @@ export class PixiCityStage {
           bulbTint: 0xffebba,
           kind: 'lamp',
         });
+      } else if (prop.propKind === 'busStopShelter') {
+        const bBack = isoToCanvas(prop.uMin, prop.vMax);
+        const bRight = isoToCanvas(prop.uMax, prop.vMax);
+        const bFront = isoToCanvas(prop.uMax, prop.vMin);
+        const bLeft = isoToCanvas(prop.uMin, prop.vMin);
+        casters.push({
+          kind: 'quad',
+          bx0: bBack.x,
+          by0: bBack.y,
+          bx1: bRight.x,
+          by1: bRight.y,
+          bx2: bFront.x,
+          by2: bFront.y,
+          bx3: bLeft.x,
+          by3: bLeft.y,
+          height: prop.height,
+        });
+
+        const shelterPt = isoToCanvas(prop.u, prop.v);
+        // Shift ground light pool slightly toward the bus bay so warm LED light illuminates both platform & bay
+        const poolU = prop.streetAxis === 'u' ? prop.u - prop.sideSign * 2.5 : prop.u;
+        const poolV = prop.streetAxis === 'v' ? prop.v - prop.sideSign * 2.5 : prop.v;
+        const poolPt = isoToCanvas(poolU, poolV);
+
+        // Citylight display cabinet backlit glow on exit end of shelter
+        const clAlong = 10.3;
+        const clU = prop.streetAxis === 'u' ? prop.u : prop.u + prop.travelDir * clAlong;
+        const clV = prop.streetAxis === 'u' ? prop.v + prop.travelDir * clAlong : prop.v;
+        const clPt = isoToCanvas(clU, clV);
+
+        registerLight({
+          id: prop.id,
+          x: poolPt.x,
+          y: poolPt.y,
+          radiusX: 48,
+          radiusY: 30,
+          tint: 0xffe4b5,
+          alpha: 0.68,
+          bulbX: shelterPt.x,
+          bulbY: shelterPt.y - (prop.height - 2.4),
+          bulbRadius: 11.0,
+          bulbTint: 0xffe8ba,
+          kind: 'busStopShelter',
+          extraGlowX: clPt.x,
+          extraGlowY: clPt.y - 8.2,
+          extraGlowRadius: 8.5,
+          extraGlowTint: 0xfff3d1,
+        });
       } else if (
         prop.propKind === 'woodenPergola' ||
         prop.propKind === 'marketStall' ||
@@ -1507,22 +1559,51 @@ export class PixiCityStage {
         bulb.anchor.set(0.5, 0.5);
         bulb.blendMode = 'add';
         bulb.position.set(lt.bulbX, lt.bulbY);
-        const diameter = lt.bulbRadius * 2;
-        bulb.width = diameter;
-        bulb.height = diameter;
+        const isShelter = lt.kind === 'busStopShelter';
+        const bulbW = isShelter ? lt.bulbRadius * 2.4 : lt.bulbRadius * 2;
+        const bulbH = isShelter ? lt.bulbRadius * 1.45 : lt.bulbRadius * 2;
+        bulb.width = bulbW;
+        bulb.height = bulbH;
         bulb.tint = lt.bulbTint;
-        bulb.zIndex = ownerZIndex + 0.2;
+        bulb.zIndex = ownerZIndex + (isShelter ? 0.15 : 0.2);
         bulb.visible = false;
         this.scene3DLayer.addChild(bulb);
         this.staticLampBulbSprites.push({
           sprite: bulb,
-          alphaScale: lt.kind === 'quickbox' ? 0.85 : 1.0,
-          minX: lt.bulbX - lt.bulbRadius,
-          maxX: lt.bulbX + lt.bulbRadius,
-          minY: lt.bulbY - lt.bulbRadius,
-          maxY: lt.bulbY + lt.bulbRadius,
+          alphaScale: isShelter ? 0.62 : lt.kind === 'quickbox' ? 0.85 : 1.0,
+          minX: lt.bulbX - bulbW * 0.5,
+          maxX: lt.bulbX + bulbW * 0.5,
+          minY: lt.bulbY - bulbH * 0.5,
+          maxY: lt.bulbY + bulbH * 0.5,
           inViewport: true,
         });
+
+        if (
+          lt.extraGlowX !== undefined &&
+          lt.extraGlowY !== undefined &&
+          lt.extraGlowRadius !== undefined
+        ) {
+          const extraGlow = new Sprite(this.radialGlowTexture);
+          extraGlow.anchor.set(0.5, 0.5);
+          extraGlow.blendMode = 'add';
+          extraGlow.position.set(lt.extraGlowX, lt.extraGlowY);
+          const extraD = lt.extraGlowRadius * 2;
+          extraGlow.width = extraD;
+          extraGlow.height = extraD;
+          extraGlow.tint = lt.extraGlowTint ?? lt.bulbTint;
+          extraGlow.zIndex = ownerZIndex + (isShelter ? 0.15 : 0.2);
+          extraGlow.visible = false;
+          this.scene3DLayer.addChild(extraGlow);
+          this.staticLampBulbSprites.push({
+            sprite: extraGlow,
+            alphaScale: 0.54,
+            minX: lt.extraGlowX - lt.extraGlowRadius,
+            maxX: lt.extraGlowX + lt.extraGlowRadius,
+            minY: lt.extraGlowY - lt.extraGlowRadius,
+            maxY: lt.extraGlowY + lt.extraGlowRadius,
+            inViewport: true,
+          });
+        }
       }
       if (lt.kind === 'streetLamp' && lt.beamWidth && lt.beamHeight && this.lampConeTexture) {
         const beam = new Sprite(this.lampConeTexture);

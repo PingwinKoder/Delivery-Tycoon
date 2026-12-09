@@ -1,5 +1,6 @@
 import {
   PARCEL_LOCKER_SLOTS,
+  PROCEDURAL_BUS_STOPS,
   PROCEDURAL_CAFE_TERRACES,
   PROCEDURAL_DELIVERY_ZONES,
   PROCEDURAL_GARAGE_DRIVEWAYS,
@@ -74,6 +75,8 @@ import {
   drawAccessRoadSidewalkJoints,
   drawAccessRoadStrip,
   drawBusStationSurface,
+  drawBusStopBaySurface,
+  drawBusStopSidewalkApron,
   drawCafeTerraceGround,
   drawCityParkGround,
   drawConcretePlot,
@@ -297,6 +300,9 @@ export function renderProceduralCity(
   }
   // BAZA straight driveway outer sidewalk ink border (stops cleanly at yard perimeter)
   drawBaseDrivewayOuterInk(ctx, BASE_DEPOT);
+  for (const stop of PROCEDURAL_BUS_STOPS) {
+    drawBusStopSidewalkApron(ctx, stop, 'ink');
+  }
 
   // 4. Warm cream-sand sidewalk surface layer (#dfd9ce)
   ctx.fillStyle = GROUND_PALETTE.sidewalkFill;
@@ -315,6 +321,9 @@ export function renderProceduralCity(
     ctx.fill();
   }
   drawBaseDrivewaySidewalk(ctx, BASE_DEPOT);
+  for (const stop of PROCEDURAL_BUS_STOPS) {
+    drawBusStopSidewalkApron(ctx, stop, 'surface');
+  }
 
   // 4b. Crisp sidewalk paving-slab divisions on streets, access roads & roundabout rings
   for (const street of U_STREETS) {
@@ -328,6 +337,9 @@ export function renderProceduralCity(
   }
   for (const rb of ROUNDABOUTS) {
     drawRoundaboutSidewalkJoints(ctx, rb);
+  }
+  for (const stop of PROCEDURAL_BUS_STOPS) {
+    drawBusStopSidewalkApron(ctx, stop, 'joints');
   }
 
   // 4c. Warm stone gate walkways at every single-family house yard entrance
@@ -526,6 +538,11 @@ export function renderProceduralCity(
   drawBaseParkingConnectorAsphalt(ctx, baseDepot, asphaltFill);
   // BAZA straight asphalt driveway connecting yard cleanly onto Central Main Avenue
   drawBaseDrivewayAsphalt(ctx, baseDepot, asphaltFill);
+
+  // 6c. Recessed bus stop bays (contrasting concrete pavers, dashed separator line, P-17 zigzag & BUS stencil)
+  for (const stop of PROCEDURAL_BUS_STOPS) {
+    drawBusStopBaySurface(ctx, stop, asphaltFill);
+  }
 
   // 7a. Curbside street details (storm drain grates & cast-iron manhole covers)
   for (const street of U_STREETS) {

@@ -3,6 +3,8 @@ import { translateStreetName } from '../../i18n/translations';
 import type { SupportedLanguage } from '../settingsSystem';
 import {
   PROCEDURAL_BUILDINGS,
+  PROCEDURAL_BUS_STOPS,
+  type BusStopSpec,
   type DeliveryZone,
   type GarageDrivewaySpec,
   type HouseYardFence,
@@ -19,6 +21,7 @@ import {
 } from '../buildings';
 import {
   ALL_STREETS,
+  AVENUE_SIDEWALK_WIDTH,
   BASE_DEPOT,
   CITY_QUARTERS,
   CONCRETE_PLOTS,
@@ -2046,6 +2049,357 @@ export function drawStreetSidewalkJoints(ctx: CanvasRenderingContext2D, street: 
   ctx.restore();
 }
 
+function getBusStopGeometryMetrics(stop: BusStopSpec) {
+  const bayPerpMin = stop.streetAxis === 'u' ? stop.bayRect.uMin : stop.bayRect.vMin;
+  const bayPerpMax = stop.streetAxis === 'u' ? stop.bayRect.uMax : stop.bayRect.vMax;
+  const asphaltHalf = Math.min(
+    Math.abs(bayPerpMin - stop.streetCoord),
+    Math.abs(bayPerpMax - stop.streetCoord)
+  );
+  const bayOuter = asphaltHalf + stop.bayDepth;
+  const platformOuter = bayOuter + stop.platformDepth;
+  const streetSidewalkOuter = asphaltHalf + AVENUE_SIDEWALK_WIDTH;
+  const halfFlat = stop.bayFlatLength * 0.5;
+  const entrySpan = halfFlat + stop.entryTaperLength;
+  const exitSpan = halfFlat + stop.exitTaperLength;
+  const tanHalfEntry =
+    (Math.hypot(stop.entryTaperLength, stop.bayDepth) - stop.entryTaperLength) / stop.bayDepth;
+  const tanHalfExit =
+    (Math.hypot(stop.exitTaperLength, stop.bayDepth) - stop.exitTaperLength) / stop.bayDepth;
+  return {
+    asphaltHalf,
+    bayOuter,
+    platformOuter,
+    streetSidewalkOuter,
+    halfFlat,
+    entrySpan,
+    exitSpan,
+    tanHalfEntry,
+    tanHalfExit,
+  };
+}
+
+function busStopIsoPt(
+  stop: BusStopSpec,
+  alongTravel: number,
+  perpFromAxis: number
+): { u: number; v: number } {
+  const along = stop.centerAlong + stop.travelDir * alongTravel;
+  const perp = stop.streetCoord + stop.sideSign * perpFromAxis;
+  return stop.streetAxis === 'u' ? { u: perp, v: along } : { u: along, v: perp };
+}
+
+function traceBusStopPolygon(
+  ctx: CanvasRenderingContext2D,
+  stop: BusStopSpec,
+  coords: ReadonlyArray<readonly [number, number]>
+) {
+  ctx.beginPath();
+  for (let i = 0; i < coords.length; i++) {
+    const pt = busStopIsoPt(stop, coords[i][0], coords[i][1]);
+    if (i === 0) ctx.moveTo(pt.u, pt.v);
+    else ctx.lineTo(pt.u, pt.v);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Draws the smooth trapezoidal sidewalk apron wrapping behind a recessed bus stop bay
+ * in isometric (u, v) space across 3 synchronized passes:
+ *  - 'ink': dark outer sidewalk ink contour (#1e293b)
+ *  - 'surface': warm cream-sand sidewalk pavement (#dfd9ce) merging seamlessly with the street sidewalk
+ *  - 'joints': paving slab seams + high-contrast yellow tactile warning strip for visually impaired riders
+ */
+export function drawBusStopSidewalkApron(
+  ctx: CanvasRenderingContext2D,
+  stop: BusStopSpec,
+  phase: 'ink' | 'surface' | 'joints'
+) {
+  const m = getBusStopGeometryMetrics(stop);
+  const apronPts: ReadonlyArray<readonly [number, number]> = [
+    [-m.entrySpan - 4.0, m.asphaltHalf + 2.0],
+    [-m.entrySpan - 4.0, m.streetSidewalkOuter],
+    [-m.halfFlat - 2.0, m.platformOuter],
+    [m.halfFlat + 2.0, m.platformOuter],
+    [m.exitSpan + 4.0, m.streetSidewalkOuter],
+    [m.exitSpan + 4.0, m.asphaltHalf + 2.0],
+  ];
+
+  ctx.save();
+  if (phase === 'ink') {
+    ctx.fillStyle = GROUND_PALETTE.inkOutline;
+    traceBusStopPolygon(ctx, stop, [
+      [-m.entrySpan - 5.5, m.asphaltHalf + 2.0],
+      [-m.entrySpan - 5.5, m.streetSidewalkOuter + 1.85],
+      [-m.halfFlat - 2.7, m.platformOuter + 1.85],
+      [m.halfFlat + 2.7, m.platformOuter + 1.85],
+      [m.exitSpan + 5.5, m.streetSidewalkOuter + 1.85],
+      [m.exitSpan + 5.5, m.asphaltHalf + 2.0],
+    ]);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (phase === 'surface') {
+    ctx.fillStyle = GROUND_PALETTE.sidewalkFill;
+    traceBusStopPolygon(ctx, stop, apronPts);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  // phase === 'joints': paving-slab divisions + yellow tactile boarding strip clipped strictly inside apron
+  traceBusStopPolygon(ctx, stop, apronPts);
+  ctx.clip();
+
+  ctx.strokeStyle = GROUND_PALETTE.sidewalkJoint;
+  ctx.lineWidth = 0.88;
+  ctx.beginPath();
+
+  // Longitudinal slab seams along the widened platform behind the bay curb
+  const seam1 = m.bayOuter + 2.9;
+  const seam2 = m.bayOuter + 6.3;
+  for (const seamPerp of [seam1, seam2]) {
+    const a = busStopIsoPt(stop, -m.halfFlat - 1.6, seamPerp);
+    const b = busStopIsoPt(stop, m.halfFlat + 1.6, seamPerp);
+    ctx.moveTo(a.u, a.v);
+    ctx.lineTo(b.u, b.v);
+  }
+
+  // Transverse paving slab joints every 7u across the boarding platform & wing approaches
+  for (let along = -m.halfFlat; along <= m.halfFlat + 0.1; along += 7) {
+    const p0 = busStopIsoPt(stop, along, seam1);
+    const p1 = busStopIsoPt(stop, along, m.platformOuter);
+    ctx.moveTo(p0.u, p0.v);
+    ctx.lineTo(p1.u, p1.v);
+  }
+  for (const wingAlong of [-m.halfFlat - 5.5, -m.halfFlat - 11.0, m.halfFlat + 5.5, m.halfFlat + 11.0]) {
+    const p0 = busStopIsoPt(stop, wingAlong, m.asphaltHalf + 2.5);
+    const p1 = busStopIsoPt(stop, wingAlong, m.platformOuter);
+    ctx.moveTo(p0.u, p0.v);
+    ctx.lineTo(p1.u, p1.v);
+  }
+  ctx.stroke();
+
+  // High-contrast yellow tactile guidance strip for visually impaired passengers along platform edge
+  const tactInner = m.bayOuter + 2.95;
+  const tactOuter = m.bayOuter + 4.15;
+  const tactStart = -m.halfFlat + 2.2;
+  const tactEnd = m.halfFlat - 2.2;
+
+  traceBusStopPolygon(ctx, stop, [
+    [tactStart, tactInner],
+    [tactStart, tactOuter],
+    [tactEnd, tactOuter],
+    [tactEnd, tactInner],
+  ]);
+  ctx.fillStyle = GROUND_PALETTE.markingYellow;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 53, 15, 0.58)';
+  ctx.lineWidth = 0.55;
+  ctx.stroke();
+
+  // Fine tactile rib/stud ticks along the yellow strip
+  ctx.strokeStyle = 'rgba(146, 64, 14, 0.48)';
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  for (let along = tactStart + 1.8; along <= tactEnd - 1.2; along += 2.2) {
+    const t0 = busStopIsoPt(stop, along, tactInner + 0.2);
+    const t1 = busStopIsoPt(stop, along, tactOuter - 0.2);
+    ctx.moveTo(t0.u, t0.v);
+    ctx.lineTo(t1.u, t1.v);
+  }
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draws the recessed trapezoidal bus stop bay seamlessly cut into the sidewalk:
+ *  - Continuous light stone curb cap & sharp dark ink contour along the 3 sidewalk sides ONLY
+ *    (roadway side stays 100% open and flush with street asphalt, zero double curbs!)
+ *  - Contrasting concrete-paver bay surface (#4b5360) with subtle staggered paver joint grid
+ *  - Crisp dashed white separator line showing the adjacent travel lane stays open
+ *  - Polish P-17 yellow bus-stop zigzag marking (#facc15) & directional BUS stencil
+ */
+export function drawBusStopBaySurface(
+  ctx: CanvasRenderingContext2D,
+  stop: BusStopSpec,
+  asphaltFill: CanvasPattern | string
+) {
+  const m = getBusStopGeometryMetrics(stop);
+  const entrySlope = stop.entryTaperLength / stop.bayDepth;
+  const exitSlope = stop.exitTaperLength / stop.bayDepth;
+
+  const entryAlongAt = (offsetD: number, perp: number) =>
+    -m.entrySpan - offsetD * m.tanHalfEntry + (perp - (m.asphaltHalf + offsetD)) * entrySlope;
+  const exitAlongAt = (offsetD: number, perp: number) =>
+    m.exitSpan + offsetD * m.tanHalfExit - (perp - (m.asphaltHalf + offsetD)) * exitSlope;
+
+  const traceMiterBay = (offsetD: number, roadPerp: number) => {
+    traceBusStopPolygon(ctx, stop, [
+      [entryAlongAt(offsetD, roadPerp), roadPerp],
+      [-m.halfFlat - offsetD * m.tanHalfEntry, m.bayOuter + offsetD],
+      [m.halfFlat + offsetD * m.tanHalfExit, m.bayOuter + offsetD],
+      [exitAlongAt(offsetD, roadPerp), roadPerp],
+    ]);
+  };
+
+  ctx.save();
+
+  // 1. Continuous light stone curb highlight along the 3 outer bay walls (+2.9u matching street curb)
+  ctx.fillStyle = GROUND_PALETTE.sidewalkHighlight;
+  traceMiterBay(2.9, m.asphaltHalf + 2.9);
+  ctx.fill();
+
+  // 2. Sharp dark ink curb contour along the 3 outer bay walls (+1.75u matching street curb ink)
+  ctx.fillStyle = GROUND_PALETTE.inkOutline;
+  traceMiterBay(1.75, m.asphaltHalf + 1.75);
+  ctx.fill();
+
+  // 3. Sunken curb gutter shadow band inside the 3 bay walls (0u..1.6u)
+  ctx.fillStyle = GROUND_PALETTE.asphaltCurbShadow;
+  traceMiterBay(0, m.asphaltHalf);
+  ctx.fill();
+
+  // 4. Seamless roadway-mouth asphalt merge (erases straight street curb/gutter across the bay opening)
+  const mouthStart = -m.entrySpan + 1.6 * m.tanHalfEntry;
+  const mouthEnd = m.exitSpan - 1.6 * m.tanHalfExit;
+  ctx.fillStyle = asphaltFill;
+  traceBusStopPolygon(ctx, stop, [
+    [mouthStart, m.asphaltHalf - 2.4],
+    [mouthStart, m.asphaltHalf - 1.5],
+    [mouthEnd, m.asphaltHalf - 1.5],
+    [mouthEnd, m.asphaltHalf - 2.4],
+  ]);
+  ctx.fill();
+  traceMiterBay(-1.6, m.asphaltHalf - 1.6);
+  ctx.fill();
+
+  // 5. Contrasting reinforced concrete-paver bay surface (#4b5360) with staggered block joint grid
+  const padStartPerp = m.asphaltHalf - 0.1;
+  ctx.save();
+  traceMiterBay(-1.6, padStartPerp);
+  ctx.clip();
+
+  ctx.fillStyle = '#4b5360';
+  traceMiterBay(-1.6, padStartPerp);
+  ctx.fill();
+
+  // Subtle cool concrete block paver grid (longitudinal courses + staggered cross joints)
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.24)';
+  ctx.lineWidth = 0.72;
+  ctx.beginPath();
+  let rowIdx = 0;
+  for (let perp = padStartPerp + 2.6; perp < m.bayOuter - 1.4; perp += 2.8) {
+    const a = busStopIsoPt(stop, -m.entrySpan, perp);
+    const b = busStopIsoPt(stop, m.exitSpan, perp);
+    ctx.moveTo(a.u, a.v);
+    ctx.lineTo(b.u, b.v);
+    rowIdx++;
+  }
+  let coursePerp = padStartPerp;
+  rowIdx = 0;
+  while (coursePerp < m.bayOuter - 1.4) {
+    const nextPerp = Math.min(m.bayOuter - 1.4, coursePerp + 2.8);
+    const stagger = (rowIdx & 1) === 0 ? 0 : 2.1;
+    for (let along = -m.entrySpan + stagger; along <= m.exitSpan; along += 4.2) {
+      const p0 = busStopIsoPt(stop, along, coursePerp);
+      const p1 = busStopIsoPt(stop, along, nextPerp);
+      ctx.moveTo(p0.u, p0.v);
+      ctx.lineTo(p1.u, p1.v);
+    }
+    coursePerp = nextPerp;
+    rowIdx++;
+  }
+  ctx.stroke();
+
+  // Subtle top concrete specular sheen along the inner bay seam
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.12)';
+  ctx.lineWidth = 1.0;
+  const rimA = busStopIsoPt(stop, -m.entrySpan, padStartPerp + 0.45);
+  const rimB = busStopIsoPt(stop, m.exitSpan, padStartPerp + 0.45);
+  ctx.beginPath();
+  ctx.moveTo(rimA.u, rimA.v);
+  ctx.lineTo(rimB.u, rimB.v);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // 6. Crisp dashed white separator line between the open right travel lane and the bus bay
+  const sepPerp = m.asphaltHalf - 0.85;
+  const sepA = busStopIsoPt(stop, -m.entrySpan + 1.5, sepPerp);
+  const sepB = busStopIsoPt(stop, m.exitSpan - 1.5, sepPerp);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'butt';
+  ctx.setLineDash([5.5, 4.5]);
+  ctx.beginPath();
+  ctx.moveTo(sepA.u, sepA.v);
+  ctx.lineTo(sepB.u, sepB.v);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 7. Polish P-17 yellow bus-stop zigzag marking (#facc15) flanking the central BUS stencil
+  const zigInner = m.asphaltHalf + 1.3;
+  const zigOuter = m.bayOuter - 2.3;
+  const drawZigzagRun = (startAlong: number, endAlong: number, teeth: number) => {
+    const aIn = busStopIsoPt(stop, startAlong, zigInner);
+    const bIn = busStopIsoPt(stop, endAlong, zigInner);
+    const aOut = busStopIsoPt(stop, startAlong, zigOuter);
+    const bOut = busStopIsoPt(stop, endAlong, zigOuter);
+
+    ctx.strokeStyle = GROUND_PALETTE.markingYellow;
+    ctx.lineWidth = 1.25;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    // Outer & inner P-17 framing lines
+    ctx.moveTo(aIn.u, aIn.v);
+    ctx.lineTo(bIn.u, bIn.v);
+    ctx.moveTo(aOut.u, aOut.v);
+    ctx.lineTo(bOut.u, bOut.v);
+
+    // Sawtooth zigzag connecting inner & outer lines
+    const halfStep = (endAlong - startAlong) / (teeth * 2);
+    for (let k = 0; k <= teeth * 2; k++) {
+      const along = startAlong + k * halfStep;
+      const perp = (k & 1) === 0 ? zigInner : zigOuter;
+      const pt = busStopIsoPt(stop, along, perp);
+      if (k === 0) ctx.moveTo(pt.u, pt.v);
+      else ctx.lineTo(pt.u, pt.v);
+    }
+    ctx.stroke();
+  };
+
+  drawZigzagRun(-m.halfFlat + 0.8, -9.2, 3);
+  drawZigzagRun(9.2, m.halfFlat - 0.8, 3);
+
+  // 8. Bold directional BUS stencil centered inside the bay, oriented along travelDir (non-mirrored)
+  const textCenter = busStopIsoPt(stop, 0, (zigInner + zigOuter) * 0.5);
+  const tu = stop.streetAxis === 'u' ? 0 : stop.travelDir;
+  const tv = stop.streetAxis === 'u' ? stop.travelDir : 0;
+  const nu = stop.streetAxis === 'u' ? stop.sideSign : 0;
+  const nv = stop.streetAxis === 'u' ? 0 : stop.sideSign;
+
+  ctx.save();
+  ctx.transform(tu, tv, nu, nv, textCenter.u, textCenter.v);
+  ctx.scale(1.14, 1.0);
+  ctx.font = '900 6.1px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.lineWidth = 1.05;
+  ctx.strokeText('BUS', 0, 0.25);
+  ctx.fillStyle = GROUND_PALETTE.markingYellow;
+  ctx.fillText('BUS', 0, 0.25);
+  ctx.restore();
+
+  ctx.restore();
+}
+
 /**
  * Draws neat radial sidewalk paving-slab joints around a roundabout's outer sidewalk ring,
  * skipping the 4 straight avenue approach mouths.
@@ -2211,6 +2565,11 @@ export function drawStreetCurbDetails(ctx: CanvasRenderingContext2D, street: Str
   const drainOffset = halfAsphalt - 3.3;
   const manholeOffset = street.kind === 'avenue' ? halfAsphalt * 0.28 : halfAsphalt * 0.34;
   const drainSpacing = 148;
+  const streetStops = PROCEDURAL_BUS_STOPS.filter((bs) => bs.streetId === street.id);
+  const isInsideBusBayOpening = (sideSign: 1 | -1, alongPos: number) =>
+    streetStops.some(
+      (bs) => bs.sideSign === sideSign && Math.abs(alongPos - bs.centerAlong) <= 36
+    );
 
   ctx.save();
   for (const [sMin, sMax] of street.spans) {
@@ -2222,14 +2581,22 @@ export function drawStreetCurbDetails(ctx: CanvasRenderingContext2D, street: Str
       const startPos = a + 20;
       const endPos = b - 20;
 
-      // Curbside storm drains on both edges of the street
+      // Curbside storm drains on both edges of the street (skipping recessed bus stop bay openings)
       for (let pos = startPos; pos <= endPos; pos += drainSpacing) {
         if (street.axis === 'u') {
-          drawStormDrainGrate(ctx, street.coord - drainOffset, pos, 'u');
-          drawStormDrainGrate(ctx, street.coord + drainOffset, pos, 'u');
+          if (!isInsideBusBayOpening(-1, pos)) {
+            drawStormDrainGrate(ctx, street.coord - drainOffset, pos, 'u');
+          }
+          if (!isInsideBusBayOpening(1, pos)) {
+            drawStormDrainGrate(ctx, street.coord + drainOffset, pos, 'u');
+          }
         } else {
-          drawStormDrainGrate(ctx, pos, street.coord - drainOffset, 'v');
-          drawStormDrainGrate(ctx, pos, street.coord + drainOffset, 'v');
+          if (!isInsideBusBayOpening(-1, pos)) {
+            drawStormDrainGrate(ctx, pos, street.coord - drainOffset, 'v');
+          }
+          if (!isInsideBusBayOpening(1, pos)) {
+            drawStormDrainGrate(ctx, pos, street.coord + drainOffset, 'v');
+          }
         }
       }
 
@@ -2250,28 +2617,62 @@ export function drawStreetCurbDetails(ctx: CanvasRenderingContext2D, street: Str
 
 export function drawStreetMarkings(ctx: CanvasRenderingContext2D, street: StreetSpec) {
   const halfAsphalt = street.asphaltWidth / 2;
+  const streetStops = PROCEDURAL_BUS_STOPS.filter((bs) => bs.streetId === street.id);
+
+  const subtractBusStopGaps = (
+    a: number,
+    b: number,
+    sideSign: 1 | -1
+  ): Array<[number, number]> => {
+    const gaps: Array<[number, number]> = [];
+    for (let i = 0; i < streetStops.length; i++) {
+      const bs = streetStops[i];
+      if (bs.sideSign !== sideSign) continue;
+      const halfOpen =
+        bs.bayFlatLength * 0.5 + Math.max(bs.entryTaperLength, bs.exitTaperLength) + 1.5;
+      const g0 = bs.centerAlong - halfOpen;
+      const g1 = bs.centerAlong + halfOpen;
+      if (g1 > a && g0 < b) {
+        gaps.push([g0, g1]);
+      }
+    }
+    if (gaps.length === 0) return [[a, b]];
+    gaps.sort((x, y) => x[0] - y[0]);
+    const out: Array<[number, number]> = [];
+    let cur = a;
+    for (let i = 0; i < gaps.length; i++) {
+      const [g0, g1] = gaps[i];
+      if (g0 > cur + 2) out.push([cur, Math.min(g0, b)]);
+      cur = Math.max(cur, g1);
+    }
+    if (b > cur + 2) out.push([cur, b]);
+    return out;
+  };
 
   for (const [sMin, sMax] of street.spans) {
     const intervals = getClearMarkingIntervals(street, sMin, sMax);
     if (intervals.length === 0) continue;
 
-    // 1. Subtle crisp white shoulder edge lines
+    // 1. Subtle crisp white shoulder edge lines (cleanly broken across recessed bus stop bays)
     ctx.save();
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.36)';
     ctx.lineWidth = 1.15;
     ctx.beginPath();
     const shoulder = halfAsphalt - 2.9;
     for (const [a, b] of intervals) {
-      if (street.axis === 'u') {
-        ctx.moveTo(street.coord - shoulder, a);
-        ctx.lineTo(street.coord - shoulder, b);
-        ctx.moveTo(street.coord + shoulder, a);
-        ctx.lineTo(street.coord + shoulder, b);
-      } else {
-        ctx.moveTo(a, street.coord - shoulder);
-        ctx.lineTo(b, street.coord - shoulder);
-        ctx.moveTo(a, street.coord + shoulder);
-        ctx.lineTo(b, street.coord + shoulder);
+      for (const sideSign of [-1, 1] as const) {
+        const subIntervals = subtractBusStopGaps(a, b, sideSign);
+        const perpCoord = street.coord + sideSign * shoulder;
+        for (let k = 0; k < subIntervals.length; k++) {
+          const [sa, sb] = subIntervals[k];
+          if (street.axis === 'u') {
+            ctx.moveTo(perpCoord, sa);
+            ctx.lineTo(perpCoord, sb);
+          } else {
+            ctx.moveTo(sa, perpCoord);
+            ctx.lineTo(sb, perpCoord);
+          }
+        }
       }
     }
     ctx.stroke();

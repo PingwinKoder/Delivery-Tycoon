@@ -144,7 +144,8 @@ export function renderBuildingFootprints(
       prop.propKind !== 'outdoorGymStation' &&
       prop.propKind !== 'bikeRackProp' &&
       prop.propKind !== 'woodenPergola' &&
-      prop.propKind !== 'parkGazebo'
+      prop.propKind !== 'parkGazebo' &&
+      prop.propKind !== 'busStopShelter'
     ) {
       continue;
     }
@@ -203,7 +204,9 @@ export function renderBuildingFootprints(
                 ? 'rgba(14, 165, 233, 0.5)'
                 : prop.propKind === 'woodenPergola'
                   ? 'rgba(180, 83, 9, 0.5)'
-                  : 'rgba(234, 88, 12, 0.45)';
+                  : prop.propKind === 'busStopShelter'
+                    ? 'rgba(14, 165, 233, 0.52)'
+                    : 'rgba(234, 88, 12, 0.45)';
     ctx.fill();
     ctx.lineWidth = 1.4 * invScale;
     ctx.strokeStyle = '#1e293b';
@@ -9117,14 +9120,782 @@ function drawStreetLamp3D(
 }
 
 /**
+ * Renders a detailed 3D cartoon isometric bus stop shelter (`propKind: 'busStopShelter'`)
+ * plus its roadside D-15 bus stop sign pole & trash bin, open toward `-sideSign` (bay side).
+ * Internal sub-elements are depth-sorted by isometric `(u - v)` so all 4 street orientations
+ * render cleanly without inside-out overlaps, while sharing <= 4 compact atlas archetypes.
+ */
+function drawBusStopShelter3D(
+  ctx: CanvasRenderingContext2D,
+  prop: Extract<UrbanProp3D, { propKind: 'busStopShelter' }>,
+  invScale: number
+) {
+  const halfLen = prop.width * 0.5; // 11u along street
+  const backPerp = 2.65;
+  const frontPostPerp = -2.0;
+  const canopyFrontPerp = -3.5;
+  const canopyBackPerp = 3.15;
+  const canopyHalfLen = halfLen + 0.65;
+
+  const ptUV = (along: number, perp: number) => ({
+    u: prop.streetAxis === 'u' ? prop.u + prop.sideSign * perp : prop.u + prop.travelDir * along,
+    v: prop.streetAxis === 'u' ? prop.v + prop.travelDir * along : prop.v + prop.sideSign * perp,
+  });
+
+  const ptZ = (along: number, perp: number, z: number) => {
+    const p = ptUV(along, perp);
+    return isoPtZ(p.u, p.v, z);
+  };
+
+  const depthAt = (along: number, perp: number) => {
+    const p = ptUV(along, perp);
+    return p.u - p.v;
+  };
+
+  // Gently sloped modern flat roof (higher on open bay side, draining slightly toward back)
+  const roofBottomZ = (perp: number) => {
+    const t = (perp - canopyFrontPerp) / (canopyBackPerp - canopyFrontPerp);
+    return 16.5 - t * 1.3;
+  };
+
+  const drawLocalBox = (
+    a0: number,
+    a1: number,
+    p0: number,
+    p1: number,
+    z0: number,
+    z1: number,
+    colors: {
+      roof: string;
+      leftWall: string;
+      rightWall: string;
+      outline?: string;
+      ridge?: string;
+    },
+    outlineW = 0.9
+  ) => {
+    const c00 = ptUV(a0, p0);
+    const c10 = ptUV(a1, p0);
+    const c11 = ptUV(a1, p1);
+    const c01 = ptUV(a0, p1);
+    return drawIsoBox(
+      ctx,
+      Math.min(c00.u, c10.u, c11.u, c01.u),
+      Math.max(c00.u, c10.u, c11.u, c01.u),
+      Math.min(c00.v, c10.v, c11.v, c01.v),
+      Math.max(c00.v, c10.v, c11.v, c01.v),
+      z0,
+      z1,
+      colors,
+      invScale,
+      outlineW
+    );
+  };
+
+  const drawGlassPanel = (
+    a0: number,
+    p0: number,
+    a1: number,
+    p1: number,
+    zBot: number,
+    zTop0: number,
+    zTop1: number
+  ) => {
+    const q0 = ptZ(a0, p0, zBot);
+    const q1 = ptZ(a1, p1, zBot);
+    const q2 = ptZ(a1, p1, zTop1);
+    const q3 = ptZ(a0, p0, zTop0);
+
+    // Translucent sky-blue tempered glass fill
+    drawIsoQuad(ctx, [q0, q1, q2, q3], 'rgba(125, 211, 252, 0.42)');
+
+    // Subtle deeper blue-cyan tint along lower glass third
+    const m0 = ptZ(a0, p0, zBot + (zTop0 - zBot) * 0.34);
+    const m1 = ptZ(a1, p1, zBot + (zTop1 - zBot) * 0.34);
+    drawIsoQuad(ctx, [q0, q1, m1, m0], 'rgba(56, 189, 248, 0.16)');
+
+    // Crisp diagonal white specular reflection stripe across the glass pane
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const r0 = ptZ(lerp(a0, a1, 0.18), lerp(p0, p1, 0.18), zBot + 0.9);
+    const r1 = ptZ(lerp(a0, a1, 0.36), lerp(p0, p1, 0.36), zBot + 0.9);
+    const r2 = ptZ(lerp(a0, a1, 0.72), lerp(p0, p1, 0.72), lerp(zTop0, zTop1, 0.72) - 0.8);
+    const r3 = ptZ(lerp(a0, a1, 0.54), lerp(p0, p1, 0.54), lerp(zTop0, zTop1, 0.54) - 0.8);
+    drawIsoQuad(ctx, [r0, r1, r2, r3], 'rgba(240, 249, 255, 0.48)');
+
+    // Second thin parallel highlight gleam
+    const g0 = ptZ(lerp(a0, a1, 0.42), lerp(p0, p1, 0.42), zBot + 1.0);
+    const g1 = ptZ(lerp(a0, a1, 0.48), lerp(p0, p1, 0.48), zBot + 1.0);
+    const g2 = ptZ(lerp(a0, a1, 0.82), lerp(p0, p1, 0.82), lerp(zTop0, zTop1, 0.82) - 0.9);
+    const g3 = ptZ(lerp(a0, a1, 0.76), lerp(p0, p1, 0.76), lerp(zTop0, zTop1, 0.76) - 0.9);
+    drawIsoQuad(ctx, [g0, g1, g2, g3], 'rgba(255, 255, 255, 0.34)');
+
+    // Slim dark-graphite steel perimeter frame around the glass pane
+    drawIsoQuad(ctx, [q0, q1, q2, q3], undefined, '#1e293b', 0.95 * invScale);
+
+    // Lower horizontal steel kick rail
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.45 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(q0.x, q0.y);
+    ctx.lineTo(q1.x, q1.y);
+    ctx.stroke();
+  };
+
+  const drawD15SignPole = () => {
+    const poleAlong = 16.2;
+    const polePerp = -4.0;
+    const base = ptZ(poleAlong, polePerp, 0);
+    const poleH = 19.8;
+
+    // Ground contact shadow & cast-iron base collar
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(base.x + 1.4, base.y + 0.5, 2.8, 1.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.8 * invScale;
+    ctx.beginPath();
+    ctx.ellipse(base.x, base.y, 1.6, 0.85, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Slender galvanized steel pole
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.35 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(base.x, base.y - poleH);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.95 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(base.x - 0.25, base.y - 0.4);
+    ctx.lineTo(base.x - 0.25, base.y - poleH + 0.4);
+    ctx.stroke();
+
+    // Mid-height white timetable holder (rozkład jazdy)
+    const ttX = base.x + 0.8;
+    const ttY = base.y - 11.4;
+    const ttW = 3.8;
+    const ttH = 4.5;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.8 * invScale;
+    ctx.beginPath();
+    ctx.roundRect(ttX, ttY, ttW, ttH, 0.7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Blue top header bar & miniature printed schedule rows
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(ttX + 0.45, ttY + 0.45, ttW - 0.9, 1.0);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 0.55 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(ttX + 0.65, ttY + 2.15);
+    ctx.lineTo(ttX + ttW - 0.65, ttY + 2.15);
+    ctx.moveTo(ttX + 0.65, ttY + 2.95);
+    ctx.lineTo(ttX + ttW - 0.85, ttY + 2.95);
+    ctx.moveTo(ttX + 0.65, ttY + 3.75);
+    ctx.lineTo(ttX + ttW - 0.75, ttY + 3.75);
+    ctx.stroke();
+
+    // Top Polish D-15 bus stop sign (yellow outer border + royal blue field + white bus icon)
+    const signSize = 7.4;
+    const sx = base.x - signSize * 0.5;
+    const sy = base.y - poleH - 3.6;
+
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.0 * invScale;
+    ctx.beginPath();
+    ctx.roundRect(sx, sy, signSize, signSize, 1.1);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.roundRect(sx + 1.05, sy + 1.05, signSize - 2.1, signSize - 2.1, 0.6);
+    ctx.fill();
+
+    // Stylized front bus silhouette inside D-15 sign
+    const bx = base.x;
+    const by = sy + signSize * 0.5;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(bx - 1.85, by - 1.85, 3.7, 3.2, 0.55);
+    ctx.fill();
+    // Dark blue bus windshield
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(bx - 1.35, by - 1.3, 2.7, 1.25);
+    // Warm tiny headlights & tires
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(bx - 1.4, by + 0.45, 0.75, 0.5);
+    ctx.fillRect(bx + 0.65, by + 0.45, 0.75, 0.5);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx - 1.5, by + 1.35, 0.85, 0.65);
+    ctx.fillRect(bx + 0.65, by + 1.35, 0.85, 0.65);
+  };
+
+  ctx.save();
+
+  const d15InFront = depthAt(16.2, -4.0) >= depthAt(0, 0);
+  if (!d15InFront) {
+    drawD15SignPole();
+  }
+
+  // 1. Soft ground contact shadow beneath shelter footprint & trash bin
+  drawIsoQuad(
+    ctx,
+    [
+      ptZ(-halfLen - 0.5, -2.5, 0),
+      ptZ(halfLen + 0.5, -2.5, 0),
+      ptZ(halfLen + 0.5, backPerp + 0.6, 0),
+      ptZ(-halfLen - 0.5, backPerp + 0.6, 0),
+    ],
+    'rgba(15, 23, 42, 0.2)'
+  );
+  const binShadow = ptZ(-13.6, 1.0, 0);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(binShadow.x + 1.0, binShadow.y + 0.4, 3.1, 1.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Depth-sorted shelter vertical components (walls, steel posts, bench, citylight cabinet, trash bin)
+  const verticalParts: Array<{ depth: number; draw: () => void }> = [];
+
+  // 2a. Urban municipal trash bin beside entry side of shelter
+  verticalParts.push({
+    depth: depthAt(-13.6, 1.0),
+    draw: () => {
+      drawLocalBox(
+        -14.65,
+        -12.55,
+        -0.05,
+        2.05,
+        0,
+        5.0,
+        {
+          roof: '#475569',
+          leftWall: '#334155',
+          rightWall: '#1e293b',
+          outline: '#0f172a',
+          ridge: 'none',
+        },
+        0.85
+      );
+      // Recycling accent collar + domed lid
+      drawLocalBox(
+        -14.75,
+        -12.45,
+        -0.15,
+        2.15,
+        4.6,
+        5.6,
+        {
+          roof: '#22c55e',
+          leftWall: '#16a34a',
+          rightWall: '#15803d',
+          outline: '#0f172a',
+          ridge: 'none',
+        },
+        0.75
+      );
+      drawLocalBox(
+        -14.45,
+        -12.75,
+        0.15,
+        1.85,
+        5.6,
+        6.4,
+        {
+          roof: '#334155',
+          leftWall: '#1e293b',
+          rightWall: '#0f172a',
+          outline: '#0f172a',
+          ridge: 'none',
+        },
+        0.7
+      );
+    },
+  });
+
+  // 2b. 4 slender dark-graphite rear steel columns
+  const rearPostAlongs = [-halfLen + 0.4, -3.5, 3.5, halfLen - 0.4];
+  const rearPostZ = roofBottomZ(backPerp) + 0.2;
+  for (let i = 0; i < rearPostAlongs.length; i++) {
+    const a = rearPostAlongs[i];
+    verticalParts.push({
+      depth: depthAt(a, backPerp),
+      draw: () => {
+        drawLocalBox(
+          a - 0.42,
+          a + 0.42,
+          backPerp - 0.42,
+          backPerp + 0.42,
+          0,
+          rearPostZ,
+          {
+            roof: '#475569',
+            leftWall: '#334155',
+            rightWall: '#1e293b',
+            outline: '#0f172a',
+            ridge: 'none',
+          },
+          0.8
+        );
+      },
+    });
+  }
+
+  // 2c. 3 semi-transparent blue tempered glass panels forming the back wall
+  const glassTopBack = roofBottomZ(backPerp) - 0.45;
+  for (let i = 0; i < rearPostAlongs.length - 1; i++) {
+    const a0 = rearPostAlongs[i] + 0.35;
+    const a1 = rearPostAlongs[i + 1] - 0.35;
+    verticalParts.push({
+      depth: depthAt((a0 + a1) * 0.5, backPerp),
+      draw: () => {
+        drawGlassPanel(a0, backPerp, a1, backPerp, 1.5, glassTopBack, glassTopBack);
+      },
+    });
+  }
+
+  // 2d. Entry-side glass windbreak wall + slim front-entry steel post
+  verticalParts.push({
+    depth: depthAt(-halfLen + 0.4, (frontPostPerp + backPerp) * 0.5),
+    draw: () => {
+      drawGlassPanel(
+        -halfLen + 0.4,
+        frontPostPerp + 0.25,
+        -halfLen + 0.4,
+        backPerp - 0.25,
+        1.5,
+        roofBottomZ(frontPostPerp) - 0.5,
+        glassTopBack
+      );
+    },
+  });
+  verticalParts.push({
+    depth: depthAt(-halfLen + 0.4, frontPostPerp),
+    draw: () => {
+      drawLocalBox(
+        -halfLen,
+        -halfLen + 0.85,
+        frontPostPerp - 0.42,
+        frontPostPerp + 0.42,
+        0,
+        roofBottomZ(frontPostPerp) + 0.2,
+        {
+          roof: '#475569',
+          leftWall: '#334155',
+          rightWall: '#1e293b',
+          outline: '#0f172a',
+          ridge: 'none',
+        },
+        0.8
+      );
+    },
+  });
+
+  // 2e. Warm wooden bench on dark metal legs tucked inside shelter along back wall
+  verticalParts.push({
+    depth: depthAt(-1.6, 1.15),
+    draw: () => {
+      // Metal leg supports
+      for (const legA of [-6.9, 3.6]) {
+        drawLocalBox(
+          legA - 0.35,
+          legA + 0.35,
+          0.55,
+          1.95,
+          0,
+          3.1,
+          {
+            roof: '#334155',
+            leftWall: '#1e293b',
+            rightWall: '#0f172a',
+            outline: '#0f172a',
+            ridge: 'none',
+          },
+          0.7
+        );
+      }
+      // Honey-oak bench seat plank
+      drawLocalBox(
+        -8.5,
+        5.2,
+        0.4,
+        2.0,
+        3.0,
+        3.95,
+        {
+          roof: '#f59e0b',
+          leftWall: '#d97706',
+          rightWall: '#b45309',
+          outline: '#1e293b',
+          ridge: 'rgba(255, 251, 235, 0.4)',
+        },
+        0.8
+      );
+      // Wooden backrest slat
+      drawLocalBox(
+        -8.5,
+        5.2,
+        1.75,
+        2.25,
+        4.45,
+        6.15,
+        {
+          roof: '#fbbf24',
+          leftWall: '#d97706',
+          rightWall: '#92400e',
+          outline: '#1e293b',
+          ridge: 'none',
+        },
+        0.75
+      );
+    },
+  });
+
+  // 2f. Exit-side illuminated Citylight / Bus Route Map display cabinet in dark-graphite frame
+  const cabA0 = halfLen - 1.25;
+  const cabA1 = halfLen + 0.2;
+  const cabP0 = frontPostPerp - 0.3;
+  const cabP1 = backPerp + 0.05;
+  const cabTopZ = roofBottomZ((cabP0 + cabP1) * 0.5) - 0.15;
+  verticalParts.push({
+    depth: depthAt((cabA0 + cabA1) * 0.5, (cabP0 + cabP1) * 0.5),
+    draw: () => {
+      // Ground steel plinth under citylight cabinet
+      drawLocalBox(
+        cabA0 + 0.12,
+        cabA1 - 0.12,
+        cabP0 + 0.35,
+        cabP1 - 0.35,
+        0,
+        1.5,
+        {
+          roof: '#334155',
+          leftWall: '#1e293b',
+          rightWall: '#0f172a',
+          outline: '#0f172a',
+          ridge: 'none',
+        },
+        0.75
+      );
+      // Sleek dark-graphite citylight aluminum housing
+      drawLocalBox(
+        cabA0,
+        cabA1,
+        cabP0,
+        cabP1,
+        1.5,
+        cabTopZ,
+        {
+          roof: '#475569',
+          leftWall: '#334155',
+          rightWall: '#1e293b',
+          outline: '#0f172a',
+          ridge: 'rgba(148, 163, 184, 0.35)',
+        },
+        0.95
+      );
+
+      // Backlit transit map display panel drawn on whichever broad face faces the camera
+      const mapFaceA =
+        depthAt(cabA1, 0) > depthAt(cabA0, 0) ? cabA1 + 0.04 : cabA0 - 0.04;
+      const mP0 = cabP0 + 0.55;
+      const mP1 = cabP1 - 0.55;
+      const mZ0 = 2.65;
+      const mZ1 = cabTopZ - 1.15;
+
+      // Illuminated cream-white display screen
+      drawIsoQuad(
+        ctx,
+        [
+          ptZ(mapFaceA, mP0, mZ0),
+          ptZ(mapFaceA, mP1, mZ0),
+          ptZ(mapFaceA, mP1, mZ1),
+          ptZ(mapFaceA, mP0, mZ1),
+        ],
+        '#fefce8',
+        '#0f172a',
+        0.75 * invScale
+      );
+
+      // Transit header banner at top of citylight map
+      const hdrZ0 = mZ1 - 1.55;
+      drawIsoQuad(
+        ctx,
+        [
+          ptZ(mapFaceA, mP0 + 0.15, hdrZ0),
+          ptZ(mapFaceA, mP1 - 0.15, hdrZ0),
+          ptZ(mapFaceA, mP1 - 0.15, mZ1 - 0.15),
+          ptZ(mapFaceA, mP0 + 0.15, mZ1 - 0.15),
+        ],
+        '#0284c7'
+      );
+
+      // Subtle yellow accent title strip in header
+      const hdrMidZ = (hdrZ0 + mZ1) * 0.5;
+      const hA = ptZ(mapFaceA, mP0 + 0.65, hdrMidZ);
+      const hB = ptZ(mapFaceA, mP1 - 0.65, hdrMidZ);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 0.85 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(hA.x, hA.y);
+      ctx.lineTo(hB.x, hB.y);
+      ctx.stroke();
+
+      // Colorful schematic city bus-route network diagram inside the display
+      const mapPt = (fp: number, fz: number) =>
+        ptZ(mapFaceA, mP0 + (mP1 - mP0) * fp, mZ0 + 1.35 + (hdrZ0 - mZ0 - 1.65) * fz);
+
+      const drawRouteLine = (color: string, pts: ReadonlyArray<readonly [number, number]>) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.95 * invScale;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let k = 0; k < pts.length; k++) {
+          const p = mapPt(pts[k][0], pts[k][1]);
+          if (k === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+      };
+
+      drawRouteLine('#ef4444', [
+        [0.14, 0.2],
+        [0.45, 0.52],
+        [0.86, 0.82],
+      ]);
+      drawRouteLine('#2563eb', [
+        [0.15, 0.78],
+        [0.48, 0.52],
+        [0.84, 0.24],
+      ]);
+      drawRouteLine('#16a34a', [
+        [0.24, 0.16],
+        [0.24, 0.56],
+        [0.74, 0.56],
+      ]);
+      drawRouteLine('#f59e0b', [
+        [0.52, 0.84],
+        [0.52, 0.2],
+      ]);
+
+      // Tiny white transit hub dots on route intersections
+      for (const [fp, fz] of [
+        [0.48, 0.52],
+        [0.24, 0.56],
+        [0.74, 0.56],
+        [0.52, 0.26],
+      ] as const) {
+        const dp = mapPt(fp, fz);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 0.55 * invScale;
+        ctx.beginPath();
+        ctx.arc(dp.x, dp.y, 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Bottom legend bar inside display
+      drawIsoQuad(
+        ctx,
+        [
+          ptZ(mapFaceA, mP0 + 0.18, mZ0 + 0.18),
+          ptZ(mapFaceA, mP1 - 0.18, mZ0 + 0.18),
+          ptZ(mapFaceA, mP1 - 0.18, mZ0 + 1.15),
+          ptZ(mapFaceA, mP0 + 0.18, mZ0 + 1.15),
+        ],
+        '#e2e8f0'
+      );
+    },
+  });
+
+  verticalParts.sort((a, b) => a.depth - b.depth);
+  for (let i = 0; i < verticalParts.length; i++) {
+    verticalParts[i].draw();
+  }
+
+  // 3. Gently sloped modern flat roof canopy (light underside soffit + LED strip + dark graphite fascia + ribbed top deck)
+  const zBotFront = roofBottomZ(canopyFrontPerp);
+  const zBotBack = roofBottomZ(canopyBackPerp);
+  const roofThick = 1.35;
+  const zTopFront = zBotFront + roofThick;
+  const zTopBack = zBotBack + roofThick;
+
+  const rbFL = ptZ(-canopyHalfLen, canopyFrontPerp, zBotFront);
+  const rbFR = ptZ(canopyHalfLen, canopyFrontPerp, zBotFront);
+  const rbBR = ptZ(canopyHalfLen, canopyBackPerp, zBotBack);
+  const rbBL = ptZ(-canopyHalfLen, canopyBackPerp, zBotBack);
+
+  const rtFL = ptZ(-canopyHalfLen, canopyFrontPerp, zTopFront);
+  const rtFR = ptZ(canopyHalfLen, canopyFrontPerp, zTopFront);
+  const rtBR = ptZ(canopyHalfLen, canopyBackPerp, zTopBack);
+  const rtBL = ptZ(-canopyHalfLen, canopyBackPerp, zTopBack);
+
+  // Light roof underside soffit
+  drawIsoQuad(ctx, [rbFL, rbFR, rbBR, rbBL], '#cbd5e1', 'rgba(30, 41, 59, 0.45)', 0.75 * invScale);
+
+  // Thin warm-white LED under-canopy ceiling light bar
+  const ledPerp = -1.15;
+  const ledZ = roofBottomZ(ledPerp) - 0.05;
+  const ledA = ptZ(-halfLen + 1.4, ledPerp, ledZ);
+  const ledB = ptZ(halfLen - 1.4, ledPerp, ledZ);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+  ctx.lineWidth = 2.1 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(ledA.x, ledA.y);
+  ctx.lineTo(ledB.x, ledB.y);
+  ctx.stroke();
+  ctx.strokeStyle = '#fffbeb';
+  ctx.lineWidth = 0.9 * invScale;
+  ctx.stroke();
+
+  // Camera-facing roof perimeter fascia edges with directional SW/SE shading
+  const fasciaEdges: Array<{
+    quad: Array<{ x: number; y: number }>;
+    outDepth: number;
+    baseDepth: number;
+    isFront: boolean;
+    runsAlongU: boolean;
+  }> = [
+    {
+      quad: [rbFL, rbFR, rtFR, rtFL],
+      outDepth: depthAt(0, canopyFrontPerp - 1),
+      baseDepth: depthAt(0, canopyFrontPerp),
+      isFront: true,
+      runsAlongU: prop.streetAxis === 'v',
+    },
+    {
+      quad: [rbBL, rbBR, rtBR, rtBL],
+      outDepth: depthAt(0, canopyBackPerp + 1),
+      baseDepth: depthAt(0, canopyBackPerp),
+      isFront: false,
+      runsAlongU: prop.streetAxis === 'v',
+    },
+    {
+      quad: [rbFL, rbBL, rtBL, rtFL],
+      outDepth: depthAt(-canopyHalfLen - 1, 0),
+      baseDepth: depthAt(-canopyHalfLen, 0),
+      isFront: false,
+      runsAlongU: prop.streetAxis === 'u',
+    },
+    {
+      quad: [rbFR, rbBR, rtBR, rtFR],
+      outDepth: depthAt(canopyHalfLen + 1, 0),
+      baseDepth: depthAt(canopyHalfLen, 0),
+      isFront: false,
+      runsAlongU: prop.streetAxis === 'u',
+    },
+  ];
+
+  for (let i = 0; i < fasciaEdges.length; i++) {
+    const fe = fasciaEdges[i];
+    if (fe.outDepth <= fe.baseDepth) continue;
+    drawIsoQuad(
+      ctx,
+      fe.quad,
+      fe.runsAlongU ? '#334155' : '#1e293b',
+      '#0f172a',
+      0.95 * invScale
+    );
+    // Crisp Polish transit yellow accent pinstripe along front canopy fascia
+    if (fe.isFront) {
+      const s0 = ptZ(-canopyHalfLen + 0.5, canopyFrontPerp, zBotFront + 0.55);
+      const s1 = ptZ(canopyHalfLen - 0.5, canopyFrontPerp, zBotFront + 0.55);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 0.9 * invScale;
+      ctx.beginPath();
+      ctx.moveTo(s0.x, s0.y);
+      ctx.lineTo(s1.x, s1.y);
+      ctx.stroke();
+    }
+  }
+
+  // Modern flat roof top deck (dark graphite outer frame + inset slate-metallic panels)
+  drawIsoQuad(ctx, [rtFL, rtFR, rtBR, rtBL], '#334155', '#0f172a', 1.15 * invScale);
+
+  const deckInset = 0.85;
+  const dkFrontP = canopyFrontPerp + deckInset;
+  const dkBackP = canopyBackPerp - deckInset;
+  const dkZFront = roofBottomZ(dkFrontP) + roofThick + 0.05;
+  const dkZBack = roofBottomZ(dkBackP) + roofThick + 0.05;
+  drawIsoQuad(
+    ctx,
+    [
+      ptZ(-canopyHalfLen + deckInset, dkFrontP, dkZFront),
+      ptZ(canopyHalfLen - deckInset, dkFrontP, dkZFront),
+      ptZ(canopyHalfLen - deckInset, dkBackP, dkZBack),
+      ptZ(-canopyHalfLen + deckInset, dkBackP, dkZBack),
+    ],
+    '#64748b',
+    'rgba(15, 23, 42, 0.45)',
+    0.75 * invScale
+  );
+
+  // Subtle architectural glass-skylight sheen & structural roof seam ribs
+  drawIsoQuad(
+    ctx,
+    [
+      ptZ(-canopyHalfLen + deckInset + 0.4, dkFrontP + 0.3, dkZFront),
+      ptZ(canopyHalfLen - deckInset - 0.4, dkFrontP + 0.3, dkZFront),
+      ptZ(canopyHalfLen - deckInset - 0.4, (dkFrontP + dkBackP) * 0.5, (dkZFront + dkZBack) * 0.5),
+      ptZ(-canopyHalfLen + deckInset + 0.4, (dkFrontP + dkBackP) * 0.5, (dkZFront + dkZBack) * 0.5),
+    ],
+    'rgba(226, 232, 240, 0.2)'
+  );
+  ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
+  ctx.lineWidth = 0.75 * invScale;
+  ctx.beginPath();
+  for (const ribA of [-3.5, 3.5]) {
+    const ra = ptZ(ribA, dkFrontP, dkZFront);
+    const rb = ptZ(ribA, dkBackP, dkZBack);
+    ctx.moveTo(ra.x, ra.y);
+    ctx.lineTo(rb.x, rb.y);
+  }
+  ctx.stroke();
+
+  // Subtle sunlit highlight rim along leading roof edge
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.35)';
+  ctx.lineWidth = 0.8 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(rtFL.x, rtFL.y);
+  ctx.lineTo(rtFR.x, rtFR.y);
+  ctx.stroke();
+
+  if (d15InFront) {
+    drawD15SignPole();
+  }
+
+  ctx.restore();
+}
+
+/**
  * Renders pre-sorted 3D urban props (park fountain, black wrought-iron park fence,
- * trees, benches, park gazebo, park lamps, and roadside street lamps) in exact isometric Painter's Algorithm order.
+ * trees, benches, park gazebo, park lamps, roadside street lamps, and bus stop shelters)
+ * in exact isometric Painter's Algorithm order.
  */
 function drawUrbanProp3D(
   ctx: CanvasRenderingContext2D,
   prop: UrbanProp3D,
   invScale: number
 ) {
+  if (prop.propKind === 'busStopShelter') {
+    drawBusStopShelter3D(ctx, prop, invScale);
+    return;
+  }
+
   if (prop.propKind === 'streetLamp') {
     drawStreetLamp3D(ctx, prop, invScale);
     return;
@@ -11163,6 +11934,8 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `parkGazebo|${Math.round(prop.radius)}|${Math.round(prop.height)}`;
     case 'streetLamp':
       return `streetLamp|${Math.round(prop.armDirU * 10)}|${Math.round(prop.armDirV * 10)}|${prop.isAvenue ? 1 : 0}|${Math.round(prop.height)}`;
+    case 'busStopShelter':
+      return `busStopShelter|${prop.streetAxis}|${prop.sideSign}|${prop.travelDir}`;
   }
 }
 
@@ -11249,6 +12022,56 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
     maxX = Math.max(maxX, anchor.x + 12, tipGround.x + 12);
     minY = Math.min(minY, anchor.y - prop.height - 10, tipGround.y - prop.height - 10);
     maxY = Math.max(maxY, anchor.y + 8, tipGround.y + 6);
+  } else if (prop.propKind === 'busStopShelter') {
+    // Translation-invariant relative bounds around anchor so all stops sharing an orientation
+    // reuse one compact atlas slot cleanly (including roof overhang, trash bin & front D-15 sign pole).
+    const relPt = (along: number, perp: number, z: number) => {
+      const du = prop.streetAxis === 'u' ? prop.sideSign * perp : prop.travelDir * along;
+      const dv = prop.streetAxis === 'u' ? prop.travelDir * along : prop.sideSign * perp;
+      return {
+        dx: du + dv,
+        dy: (du - dv) * 0.5 - z,
+      };
+    };
+    const samples: ReadonlyArray<readonly [number, number, number]> = [
+      [-12.0, -3.8, 0],
+      [12.0, -3.8, 0],
+      [12.0, 3.4, 0],
+      [-12.0, 3.4, 0],
+      [-12.0, -3.8, prop.height + 2],
+      [12.0, -3.8, prop.height + 2],
+      [12.0, 3.4, prop.height + 2],
+      [-12.0, 3.4, prop.height + 2],
+      [-15.2, 1.0, 0],
+      [-15.2, 1.0, 7.5],
+      [16.2, -4.0, 0],
+      [16.2, -4.0, 24.5],
+    ];
+    let relMinX = Infinity;
+    let relMaxX = -Infinity;
+    let relMinY = Infinity;
+    let relMaxY = -Infinity;
+    for (let i = 0; i < samples.length; i++) {
+      const s = relPt(samples[i][0], samples[i][1], samples[i][2]);
+      if (s.dx < relMinX) relMinX = s.dx;
+      if (s.dx > relMaxX) relMaxX = s.dx;
+      if (s.dy < relMinY) relMinY = s.dy;
+      if (s.dy > relMaxY) relMaxY = s.dy;
+    }
+    const padMinX = Math.floor(relMinX - 8);
+    const padMaxX = Math.ceil(relMaxX + 8);
+    const padMinY = Math.floor(relMinY - 6);
+    const padMaxY = Math.ceil(relMaxY + 6);
+    return {
+      minX: anchor.x + padMinX,
+      minY: anchor.y + padMinY,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      offsetX: padMinX,
+      offsetY: padMinY,
+      worldWidth: Math.max(1, padMaxX - padMinX),
+      worldHeight: Math.max(1, padMaxY - padMinY),
+    };
   }
 
   minX = Math.floor(minX);
