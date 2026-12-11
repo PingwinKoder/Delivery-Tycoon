@@ -1789,6 +1789,45 @@ export type UrbanProp3D =
       maxX: number;
       minY: number;
       maxY: number;
+    }
+  | {
+      propKind: 'roadsideBillboard';
+      id: string;
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      sideSign: 1 | -1;
+      variant: 0 | 1 | 2 | 3;
+      width: number;
+      depth: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
+    }
+  | {
+      propKind: 'cityNeonSign';
+      id: string;
+      u: number;
+      v: number;
+      axis: 'u' | 'v';
+      sideSign: 1 | -1;
+      neonVariant: 'welcome' | 'market' | 'station';
+      neonColorHex: number;
+      height: number;
+      uMin: number;
+      uMax: number;
+      vMin: number;
+      vMax: number;
+      minX: number;
+      maxX: number;
+      minY: number;
+      maxY: number;
     };
 
 export type StaticScene3DItem =
@@ -8642,6 +8681,369 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
         })
       ) {
         pushStreetLamp(spec.u, spec.v, spec.height, spec.armDirU, spec.armDirV, false);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2L. BILLBOARDY PRZYDROŻNE (6–8 szt.) ORAZ NEONY MIEJSKIE (5 szt.)
+  //     Ustawiane na trawnikach/skwerach za chodnikiem przy głównych wjazdach
+  //     alei do miasta oraz przy placu Dworca Autobusowego (q_3_4).
+  // ---------------------------------------------------------------------------
+  {
+    const placedEntranceSigns: Array<{
+      u: number;
+      v: number;
+      kind: 'billboard' | 'neon';
+    }> = [];
+    const streetLampCoords: Array<{ u: number; v: number }> = [];
+    const existingOtherProps: Array<{ u: number; v: number }> = [];
+
+    for (let i = 0; i < urbanProps.length; i++) {
+      const p = urbanProps[i];
+      if (p.propKind === 'streetLamp') {
+        streetLampCoords.push({ u: p.u, v: p.v });
+      } else if (p.propKind !== 'parkFenceSegment' && p.propKind !== 'sportsMeshFenceSegment') {
+        existingOtherProps.push({ u: p.u, v: p.v });
+      }
+    }
+
+    const canPlaceEntranceSign = (
+      u: number,
+      v: number,
+      halfU: number,
+      halfV: number,
+      opts?: { allowNearBusStationPlaza?: boolean; minSameKindSpacing?: number; kind?: 'billboard' | 'neon' }
+    ): boolean => {
+      const centerPt = isoToCanvas(u, v);
+      if (!isPointInsideMap(centerPt, 36)) return false;
+
+      const box = {
+        uMin: round1(u - halfU),
+        uMax: round1(u + halfU),
+        vMin: round1(v - halfV),
+        vMax: round1(v + halfV),
+      };
+
+      const corners = [
+        isoToCanvas(box.uMin, box.vMin),
+        isoToCanvas(box.uMax, box.vMin),
+        isoToCanvas(box.uMax, box.vMax),
+        isoToCanvas(box.uMin, box.vMax),
+      ];
+      for (let i = 0; i < corners.length; i++) {
+        if (!isPointInsideMap(corners[i], 20)) return false;
+      }
+
+      // 1. Must sit outside active streets, sidewalks, residential access roads & roundabouts
+      if (rectOverlapsActiveStreet(box.uMin - 2.0, box.uMax + 2.0, box.vMin - 2.0, box.vMax + 2.0)) {
+        return false;
+      }
+      if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14.0)) return false;
+      for (let i = 0; i < RESIDENTIAL_ACCESS_ROADS.length; i++) {
+        const ar = RESIDENTIAL_ACCESS_ROADS[i];
+        const halfCorridor = ar.asphaltWidth * 0.5 + ar.sidewalkWidth + 2.5;
+        const arRect =
+          ar.axis === 'u'
+            ? {
+                uMin: ar.coord - halfCorridor,
+                uMax: ar.coord + halfCorridor,
+                vMin: Math.min(ar.startCoord, ar.endCoord),
+                vMax: Math.max(ar.startCoord, ar.endCoord),
+              }
+            : {
+                uMin: Math.min(ar.startCoord, ar.endCoord),
+                uMax: Math.max(ar.startCoord, ar.endCoord),
+                vMin: ar.coord - halfCorridor,
+                vMax: ar.coord + halfCorridor,
+              };
+        if (rectsOverlap(box, arRect, 0)) return false;
+      }
+
+      // 2. No overlap with any building
+      for (let i = 0; i < raw.length; i++) {
+        if (rectsOverlap(box, raw[i], 4.0)) return false;
+      }
+
+      // 3. No overlap with parking lots, delivery zones, service facilities, QuickBoxes, garages
+      for (let i = 0; i < parkingLots.length; i++) {
+        if (rectsOverlap(box, parkingLots[i], 4.5)) return false;
+        if (rectsOverlap(box, parkingLots[i].accessDriveway, 5.0)) return false;
+      }
+      for (let i = 0; i < deliveryZones.length; i++) {
+        if (rectsOverlap(box, deliveryZones[i].bay, 4.5)) return false;
+        if (rectsOverlap(box, deliveryZones[i].driveway, 5.0)) return false;
+      }
+      for (let i = 0; i < serviceFacilities.length; i++) {
+        if (rectsOverlap(box, serviceFacilities[i].yard, 4.5)) return false;
+        if (rectsOverlap(box, serviceFacilities[i].driveway, 5.0)) return false;
+      }
+      for (let i = 0; i < parcelLockerSlots.length; i++) {
+        if (rectsOverlap(box, parcelLockerSlots[i], 4.5)) return false;
+        if (rectsOverlap(box, parcelLockerSlots[i].driveway, 5.0)) return false;
+      }
+      for (let i = 0; i < garageDriveways.length; i++) {
+        if (rectsOverlap(box, garageDriveways[i], 4.5)) return false;
+      }
+
+      // 4. No overlap with bus stops, house yards, playgrounds, sports grounds, cafe terraces
+      for (let i = 0; i < busStops.length; i++) {
+        if (rectsOverlap(box, busStops[i].exclusionRect, 5.0)) return false;
+      }
+      for (let i = 0; i < houseYards.length; i++) {
+        if (rectsOverlap(box, houseYards[i], 3.5)) return false;
+      }
+      for (let i = 0; i < playgroundSquares.length; i++) {
+        if (rectsOverlap(box, playgroundSquares[i], 4.0)) return false;
+      }
+      for (let i = 0; i < schoolGrounds.length; i++) {
+        if (rectsOverlap(box, schoolGrounds[i], 4.0)) return false;
+      }
+      for (let i = 0; i < cafeTerraces.length; i++) {
+        if (rectsOverlap(box, cafeTerraces[i], 4.0)) return false;
+      }
+
+      // 5. Keep Base depot yard/driveway and Bus Station driveways/asphalt yard clear
+      const baseBox = {
+        uMin: -10,
+        uMax: BASE_DEPOT.u + 95,
+        vMin: BASE_DEPOT.v - 110,
+        vMax: BASE_DEPOT.v + 95,
+      };
+      if (rectsOverlap(box, baseBox, 4.0)) return false;
+      if (rectsOverlap(box, BUS_STATION.entryDriveway, 5.0)) return false;
+      if (rectsOverlap(box, BUS_STATION.exitDriveway, 5.0)) return false;
+      if (!opts?.allowNearBusStationPlaza && rectsOverlap(box, BUS_STATION.asphaltYard, 5.0)) {
+        return false;
+      }
+      if (opts?.allowNearBusStationPlaza && rectsOverlap(box, BUS_STATION.asphaltYard, 1.5)) {
+        return false;
+      }
+
+      // 6. Minimum 18u clearance from every street lamp
+      for (let i = 0; i < streetLampCoords.length; i++) {
+        if (Math.hypot(u - streetLampCoords[i].u, v - streetLampCoords[i].v) < 18) {
+          return false;
+        }
+      }
+
+      // 7. Clearance from existing trees/props and spacing between entrance signs
+      for (let i = 0; i < existingOtherProps.length; i++) {
+        if (Math.hypot(u - existingOtherProps[i].u, v - existingOtherProps[i].v) < 14) {
+          return false;
+        }
+      }
+      for (let i = 0; i < placedEntranceSigns.length; i++) {
+        const s = placedEntranceSigns[i];
+        const d = Math.hypot(u - s.u, v - s.v);
+        if (d < 42) return false;
+        if (
+          opts?.kind &&
+          opts.minSameKindSpacing &&
+          s.kind === opts.kind &&
+          d < opts.minSameKindSpacing
+        ) {
+          return false;
+        }
+      }
+
+      return true;
+    };
+
+    const avenueById = new Map<string, StreetSpec>(
+      ALL_STREETS.filter((s) => s.kind === 'avenue').map((s) => [s.id, s])
+    );
+
+    const getClippedAvenueBounds = (street: StreetSpec): [number, number] | null => {
+      return street.axis === 'u'
+        ? clipUStreetToMap(street.coord, 28)
+        : clipVStreetToMap(street.coord, 28);
+    };
+
+    // --- Pass 1: 5 Iconic City Neon Signs (`cityNeonSign`) ---
+    const neonTargets: ReadonlyArray<{
+      streetId: string;
+      end: 'min' | 'max' | 'bus_station';
+      neonVariant: 'welcome' | 'market' | 'station';
+      neonColorHex: number;
+      preferredSide: 1 | -1;
+    }> = [
+      // 1. al. Główna West entrance (SW entry into city) — Turquoise Welcome
+      { streetId: 'u_4', end: 'min', neonVariant: 'welcome', neonColorHex: 0x38bdf8, preferredSide: -1 },
+      // 2. al. Główna East entrance (NE entry into city) — Warm Amber Market
+      { streetId: 'u_4', end: 'max', neonVariant: 'market', neonColorHex: 0xfbbf24, preferredSide: 1 },
+      // 3. al. Północna North entrance — Turquoise Welcome
+      { streetId: 'u_2', end: 'min', neonVariant: 'welcome', neonColorHex: 0x38bdf8, preferredSide: -1 },
+      // 4. al. Dworcowa South entrance — Coral Welcome
+      { streetId: 'v_4', end: 'max', neonVariant: 'welcome', neonColorHex: 0xfb7185, preferredSide: 1 },
+      // 5. Bus Station plaza (q_3_4, along al. Dworcowa) — Warm Amber Station
+      { streetId: 'v_4', end: 'bus_station', neonVariant: 'station', neonColorHex: 0xfbbf24, preferredSide: 1 },
+    ];
+
+    let neonSeq = 0;
+    for (let ti = 0; ti < neonTargets.length; ti++) {
+      const target = neonTargets[ti];
+      const street = avenueById.get(target.streetId);
+      if (!street) continue;
+
+      const sidewalkOuter = street.asphaltWidth * 0.5 + street.sidewalkWidth;
+      const sideOffsets = [9.5, 11.5, 13.5, 7.5];
+      const sides: readonly (1 | -1)[] = [target.preferredSide, (target.preferredSide === 1 ? -1 : 1) as 1 | -1];
+
+      const alongCandidates: number[] = [];
+      if (target.end === 'bus_station') {
+        // Scan cleanly along the Bus Station frontage on al. Dworcowa (q_3_4)
+        const midU = (BUS_STATION.quarterBounds.uMin + BUS_STATION.quarterBounds.uMax) * 0.5;
+        for (let delta = 0; delta <= 180; delta += 12) {
+          alongCandidates.push(midU + delta);
+          if (delta > 0) alongCandidates.push(midU - delta);
+        }
+      } else {
+        const clip = getClippedAvenueBounds(street);
+        if (!clip) continue;
+        const [cMin, cMax] = clip;
+        for (let inset = 68; inset <= 420; inset += 14) {
+          alongCandidates.push(target.end === 'min' ? cMin + inset : cMax - inset);
+        }
+      }
+
+      let placed = false;
+      for (let oi = 0; oi < sideOffsets.length && !placed; oi++) {
+        const perpDist = sidewalkOuter + sideOffsets[oi];
+        for (let ai = 0; ai < alongCandidates.length && !placed; ai++) {
+          const along = alongCandidates[ai];
+          for (let si = 0; si < sides.length && !placed; si++) {
+            const sideSign = sides[si];
+            const u = round1(street.axis === 'u' ? street.coord + sideSign * perpDist : along);
+            const v = round1(street.axis === 'u' ? along : street.coord + sideSign * perpDist);
+            const halfU = street.axis === 'u' ? 3.5 : 6.0;
+            const halfV = street.axis === 'u' ? 6.0 : 3.5;
+
+            if (
+              !canPlaceEntranceSign(u, v, halfU, halfV, {
+                allowNearBusStationPlaza: target.end === 'bus_station',
+                kind: 'neon',
+                minSameKindSpacing: 160,
+              })
+            ) {
+              continue;
+            }
+
+            const c = isoToCanvas(u, v);
+            const height = 26;
+            urbanProps.push({
+              propKind: 'cityNeonSign',
+              id: `city_neon_${++neonSeq}`,
+              u,
+              v,
+              axis: street.axis,
+              sideSign,
+              neonVariant: target.neonVariant,
+              neonColorHex: target.neonColorHex,
+              height,
+              uMin: round1(u - halfU),
+              uMax: round1(u + halfU),
+              vMin: round1(v - halfV),
+              vMax: round1(v + halfV),
+              minX: c.x - 18,
+              maxX: c.x + 18,
+              minY: c.y - height - 10,
+              maxY: c.y + 10,
+            });
+            placedEntranceSigns.push({ u, v, kind: 'neon' });
+            placed = true;
+          }
+        }
+      }
+    }
+
+    // --- Pass 2: 6–8 Roadside Billboards (`roadsideBillboard`) at Major Avenue Entrances ---
+    const billboardTargets: ReadonlyArray<{
+      streetId: string;
+      end: 'min' | 'max';
+      variant: 0 | 1 | 2 | 3;
+      preferredSide: 1 | -1;
+    }> = [
+      { streetId: 'u_2', end: 'max', variant: 0, preferredSide: 1 }, // al. Północna E — City Welcome
+      { streetId: 'v_2', end: 'min', variant: 1, preferredSide: -1 }, // al. Zachodnia N — Market
+      { streetId: 'u_4', end: 'min', variant: 2, preferredSide: 1 }, // al. Główna W — Service/Fuel
+      { streetId: 'u_6', end: 'min', variant: 3, preferredSide: -1 }, // al. Południowa W — Cafe
+      { streetId: 'v_6', end: 'min', variant: 0, preferredSide: 1 }, // al. Przemysłowa N — City Welcome
+      { streetId: 'v_4', end: 'min', variant: 1, preferredSide: -1 }, // al. Dworcowa N — Market
+      { streetId: 'u_6', end: 'max', variant: 2, preferredSide: 1 }, // al. Południowa E — Service/Fuel
+      { streetId: 'v_6', end: 'max', variant: 3, preferredSide: -1 }, // al. Przemysłowa S — Cafe
+      { streetId: 'v_2', end: 'max', variant: 0, preferredSide: 1 }, // Fallback: al. Zachodnia S
+      { streetId: 'u_2', end: 'min', variant: 1, preferredSide: 1 }, // Fallback: al. Północna W
+    ];
+
+    const TARGET_BILLBOARD_COUNT = 8;
+    let billboardSeq = 0;
+
+    for (let bi = 0; bi < billboardTargets.length && billboardSeq < TARGET_BILLBOARD_COUNT; bi++) {
+      const target = billboardTargets[bi];
+      const street = avenueById.get(target.streetId);
+      if (!street) continue;
+
+      const clip = getClippedAvenueBounds(street);
+      if (!clip) continue;
+      const [cMin, cMax] = clip;
+
+      const sidewalkOuter = street.asphaltWidth * 0.5 + street.sidewalkWidth;
+      const perpOffsets = [11.5, 10.0, 13.0];
+      const sides: readonly (1 | -1)[] = [
+        target.preferredSide,
+        (target.preferredSide === 1 ? -1 : 1) as 1 | -1,
+      ];
+
+      let placed = false;
+      for (let oi = 0; oi < perpOffsets.length && !placed; oi++) {
+        const perpDist = sidewalkOuter + perpOffsets[oi];
+        for (let inset = 88; inset <= 460 && !placed; inset += 16) {
+          const along = target.end === 'min' ? cMin + inset : cMax - inset;
+          for (let si = 0; si < sides.length && !placed; si++) {
+            const sideSign = sides[si];
+            const u = round1(street.axis === 'u' ? street.coord + sideSign * perpDist : along);
+            const v = round1(street.axis === 'u' ? along : street.coord + sideSign * perpDist);
+            const halfU = street.axis === 'u' ? 4.5 : 11.5;
+            const halfV = street.axis === 'u' ? 11.5 : 4.5;
+
+            if (
+              !canPlaceEntranceSign(u, v, halfU, halfV, {
+                kind: 'billboard',
+                minSameKindSpacing: 165,
+              })
+            ) {
+              continue;
+            }
+
+            const c = isoToCanvas(u, v);
+            const width = 24;
+            const depth = 4.5;
+            const height = 23;
+            urbanProps.push({
+              propKind: 'roadsideBillboard',
+              id: `roadside_billboard_${++billboardSeq}`,
+              u,
+              v,
+              axis: street.axis,
+              sideSign,
+              variant: target.variant,
+              width,
+              depth,
+              height,
+              uMin: round1(u - halfU),
+              uMax: round1(u + halfU),
+              vMin: round1(v - halfV),
+              vMax: round1(v + halfV),
+              minX: c.x - 24,
+              maxX: c.x + 24,
+              minY: c.y - height - 12,
+              maxY: c.y + 12,
+            });
+            placedEntranceSigns.push({ u, v, kind: 'billboard' });
+            placed = true;
+          }
+        }
       }
     }
   }

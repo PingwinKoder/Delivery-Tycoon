@@ -145,7 +145,9 @@ export function renderBuildingFootprints(
       prop.propKind !== 'bikeRackProp' &&
       prop.propKind !== 'woodenPergola' &&
       prop.propKind !== 'parkGazebo' &&
-      prop.propKind !== 'busStopShelter'
+      prop.propKind !== 'busStopShelter' &&
+      prop.propKind !== 'roadsideBillboard' &&
+      prop.propKind !== 'cityNeonSign'
     ) {
       continue;
     }
@@ -206,7 +208,11 @@ export function renderBuildingFootprints(
                   ? 'rgba(180, 83, 9, 0.5)'
                   : prop.propKind === 'busStopShelter'
                     ? 'rgba(14, 165, 233, 0.52)'
-                    : 'rgba(234, 88, 12, 0.45)';
+                    : prop.propKind === 'roadsideBillboard'
+                      ? 'rgba(234, 179, 8, 0.55)'
+                      : prop.propKind === 'cityNeonSign'
+                        ? 'rgba(56, 189, 248, 0.65)'
+                        : 'rgba(234, 88, 12, 0.45)';
     ctx.fill();
     ctx.lineWidth = 1.4 * invScale;
     ctx.strokeStyle = '#1e293b';
@@ -9882,15 +9888,613 @@ function drawBusStopShelter3D(
 }
 
 /**
+ * Renders a crisp, cartoon-illustrated 3D roadside billboard (`propKind: 'roadsideBillboard'`)
+ * with concrete plinth, heavy graphite steel pylon, rear steel truss/frame depth, top overhang
+ * hood with 2 gooseneck spotlights, and 4 bold iconographic poster designs (no tiny illegible text).
+ */
+function drawRoadsideBillboard3D(
+  ctx: CanvasRenderingContext2D,
+  prop: Extract<UrbanProp3D, { propKind: 'roadsideBillboard' }>,
+  invScale: number
+) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Local isometric basis tilted ~18° toward oncoming avenue traffic for dynamic 3D roadside angle
+  const tilt = 0.31; // ~18 degrees
+  const cosT = Math.cos(tilt);
+  const sinT = Math.sin(tilt);
+  const alongDirU = prop.axis === 'u' ? -prop.sideSign * sinT : cosT;
+  const alongDirV = prop.axis === 'u' ? cosT : -prop.sideSign * sinT;
+  const perpDirU = prop.axis === 'u' ? -prop.sideSign * cosT : -sinT;
+  const perpDirV = prop.axis === 'u' ? -sinT : -prop.sideSign * cosT;
+
+  const ptZ = (along: number, perp: number, z: number): { x: number; y: number } => {
+    const p = isoToCanvas(
+      prop.u + alongDirU * along + perpDirU * perp,
+      prop.v + alongDirV * along + perpDirV * perp
+    );
+    return { x: p.x, y: p.y - z };
+  };
+
+  const fillPoly = (
+    pts: ReadonlyArray<{ x: number; y: number }>,
+    fill: string,
+    stroke?: string,
+    lineWidth = 1.0 * invScale
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  };
+
+  const halfW = prop.width * 0.46; // ~11.0u half-span
+  const halfD = 1.15;
+  const zBoardBot = 9.5;
+  const zBoardTop = prop.height; // 23
+
+  // 1. Ground contact shadow ellipse
+  const baseC = ptZ(0, 0, 0);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(baseC.x + 2.4, baseC.y + 1.4, 11.5, 4.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Concrete foundation plinth
+  const plW = 2.8;
+  const plD = 2.2;
+  const plH = 2.2;
+  const plFL = ptZ(-plW, halfD + 0.8, 0);
+  const plFR = ptZ(plW, halfD + 0.8, 0);
+  const plBR = ptZ(plW, -plD, 0);
+  const plBL = ptZ(-plW, -plD, 0);
+  const plTFL = ptZ(-plW, halfD + 0.8, plH);
+  const plTFR = ptZ(plW, halfD + 0.8, plH);
+  const plTBR = ptZ(plW, -plD, plH);
+  const plTBL = ptZ(-plW, -plD, plH);
+  fillPoly([plFL, plFR, plTFR, plTFL], '#94a3b8', '#1e293b', 0.9 * invScale);
+  fillPoly([plFR, plBR, plTBR, plTFR], '#64748b', '#1e293b', 0.9 * invScale);
+  fillPoly([plTFL, plTFR, plTBR, plTBL], '#cbd5e1', '#1e293b', 0.85 * invScale);
+
+  // 3. Heavy graphite steel central pylon + angled support gussets
+  const postW = 1.35;
+  const postD = 1.05;
+  const pFL = ptZ(-postW, postD, plH - 0.2);
+  const pFR = ptZ(postW, postD, plH - 0.2);
+  const pBR = ptZ(postW, -postD, plH - 0.2);
+  const pTFL = ptZ(-postW, postD, zBoardBot + 0.6);
+  const pTFR = ptZ(postW, postD, zBoardBot + 0.6);
+  const pTBR = ptZ(postW, -postD, zBoardBot + 0.6);
+  fillPoly([pFL, pFR, pTFR, pTFL], '#334155', '#1e293b', 1.05 * invScale);
+  fillPoly([pFR, pBR, pTBR, pTFR], '#1e293b', '#0f172a', 0.95 * invScale);
+
+  // Diagonal under-board steel truss struts
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.5 * invScale;
+  ctx.beginPath();
+  const sMid = ptZ(0, 0, zBoardBot - 3.6);
+  const sL = ptZ(-halfW * 0.56, 0, zBoardBot + 0.2);
+  const sR = ptZ(halfW * 0.56, 0, zBoardBot + 0.2);
+  ctx.moveTo(sMid.x, sMid.y);
+  ctx.lineTo(sL.x, sL.y);
+  ctx.moveTo(sMid.x, sMid.y);
+  ctx.lineTo(sR.x, sR.y);
+  ctx.stroke();
+
+  // Determine which broad face (+halfD vs -halfD) faces the isometric viewer
+  const posFaceC = ptZ(0, halfD, (zBoardBot + zBoardTop) * 0.5);
+  const negFaceC = ptZ(0, -halfD, (zBoardBot + zBoardTop) * 0.5);
+  const frontP = posFaceC.y >= negFaceC.y ? halfD : -halfD;
+  const backP = -frontP;
+
+  // 4. 3D metal billboard cabinet box (rear panel + side thickness + top roof cap)
+  const bBL = ptZ(-halfW, backP, zBoardBot);
+  const bBR = ptZ(halfW, backP, zBoardBot);
+  const bTL = ptZ(-halfW, backP, zBoardTop);
+  const bTR = ptZ(halfW, backP, zBoardTop);
+
+  const fBL = ptZ(-halfW, frontP, zBoardBot);
+  const fBR = ptZ(halfW, frontP, zBoardBot);
+  const fTL = ptZ(-halfW, frontP, zBoardTop);
+  const fTR = ptZ(halfW, frontP, zBoardTop);
+
+  // Rear backing & subtle metal truss ribs
+  fillPoly([bBL, bBR, bTR, bTL], '#334155', '#1e293b', 1.0 * invScale);
+
+  // Visible side edge thickness (left or right side facing camera)
+  const leftSideC = ptZ(-halfW, 0, (zBoardBot + zBoardTop) * 0.5);
+  const rightSideC = ptZ(halfW, 0, (zBoardBot + zBoardTop) * 0.5);
+  if (leftSideC.y >= rightSideC.y) {
+    fillPoly([bBL, fBL, fTL, bTL], '#475569', '#1e293b', 1.0 * invScale);
+  } else {
+    fillPoly([bBR, fBR, fTR, bTR], '#475569', '#1e293b', 1.0 * invScale);
+  }
+
+  // Front dark steel frame
+  fillPoly([fBL, fBR, fTR, fTL], '#1e293b', '#0f172a', 1.15 * invScale);
+
+  // Helper mapping normalized poster coordinates (u in [0..1] left->right, v in [0..1] bottom->top) onto the 3D board face
+  const insetW = halfW - 0.9;
+  const insetBot = zBoardBot + 0.9;
+  const insetTop = zBoardTop - 0.9;
+  const posterPt = (tx: number, tz: number) =>
+    ptZ(-insetW + tx * (insetW * 2), frontP, insetBot + tz * (insetTop - insetBot));
+
+  // 5. Crisp 4-variant illustrated poster graphics (bold iconographic shapes, zero unreadable tiny text)
+  const posterQuad = [posterPt(0, 0), posterPt(1, 0), posterPt(1, 1), posterPt(0, 1)];
+  if (prop.variant === 0) {
+    // Variant 0: Green-gold City Welcome banner (skyline silhouettes + golden sun + green trees)
+    fillPoly(posterQuad, '#15803d', '#0f172a', 0.7 * invScale);
+    // Warm golden upper sky band
+    fillPoly(
+      [posterPt(0, 0.44), posterPt(1, 0.44), posterPt(1, 1), posterPt(0, 1)],
+      '#fef3c7'
+    );
+    // Golden sun disc
+    const sunC = posterPt(0.78, 0.76);
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(sunC.x, sunC.y, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    // Stylized city skyline blocks
+    const blocks: ReadonlyArray<readonly [number, number, number, string]> = [
+      [0.14, 0.28, 0.72, '#1e3a8a'],
+      [0.30, 0.48, 0.88, '#0f172a'],
+      [0.50, 0.64, 0.68, '#334155'],
+    ];
+    for (let i = 0; i < blocks.length; i++) {
+      const [x0, x1, topZ, col] = blocks[i];
+      fillPoly(
+        [posterPt(x0, 0.34), posterPt(x1, 0.34), posterPt(x1, topZ), posterPt(x0, topZ)],
+        col
+      );
+    }
+    // Lower lush green park strip + 2 bright emerald tree crowns
+    fillPoly(
+      [posterPt(0, 0), posterPt(1, 0), posterPt(1, 0.36), posterPt(0, 0.36)],
+      '#16a34a'
+    );
+    for (const tx of [0.22, 0.74]) {
+      const tc = posterPt(tx, 0.42);
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(tc.x, tc.y, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crisp golden welcome accent bar
+    fillPoly(
+      [posterPt(0.06, 0.09), posterPt(0.94, 0.09), posterPt(0.94, 0.21), posterPt(0.06, 0.21)],
+      '#fbbf24'
+    );
+  } else if (prop.variant === 1) {
+    // Variant 1: Blue-white Local Market banner (stylized shopping basket + fresh produce)
+    fillPoly(posterQuad, '#f8fafc', '#0f172a', 0.7 * invScale);
+    // Bold royal-blue left diagonal/vertical panel
+    fillPoly(
+      [posterPt(0, 0), posterPt(0.46, 0), posterPt(0.56, 1), posterPt(0, 1)],
+      '#0284c7'
+    );
+    // Stylized orange-red shopping basket on right half
+    fillPoly(
+      [posterPt(0.56, 0.22), posterPt(0.88, 0.22), posterPt(0.92, 0.56), posterPt(0.52, 0.56)],
+      '#ea580c',
+      '#1e293b',
+      0.6 * invScale
+    );
+    // Fresh produce circles peeking above basket
+    const produce: ReadonlyArray<readonly [number, number, string]> = [
+      [0.62, 0.64, '#22c55e'],
+      [0.72, 0.68, '#facc15'],
+      [0.82, 0.63, '#ef4444'],
+    ];
+    for (let i = 0; i < produce.length; i++) {
+      const pc = posterPt(produce[i][0], produce[i][1]);
+      ctx.fillStyle = produce[i][2];
+      ctx.beginPath();
+      ctx.arc(pc.x, pc.y, 1.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crisp white promotional bars on left blue side
+    fillPoly(
+      [posterPt(0.08, 0.64), posterPt(0.42, 0.64), posterPt(0.42, 0.78), posterPt(0.08, 0.78)],
+      '#ffffff'
+    );
+    fillPoly(
+      [posterPt(0.08, 0.42), posterPt(0.36, 0.42), posterPt(0.36, 0.53), posterPt(0.08, 0.53)],
+      '#bae6fd'
+    );
+  } else if (prop.variant === 2) {
+    // Variant 2: Red-yellow Gas Station / Auto Service banner (fuel pump + wheel icon)
+    fillPoly(posterQuad, '#dc2626', '#0f172a', 0.7 * invScale);
+    // Bold energetic yellow diagonal stripe band
+    fillPoly(
+      [posterPt(0.38, 0), posterPt(1, 0), posterPt(1, 1), posterPt(0.52, 1)],
+      '#facc15'
+    );
+    // Stylized fuel pump silhouette on left crimson side
+    fillPoly(
+      [posterPt(0.12, 0.16), posterPt(0.34, 0.16), posterPt(0.34, 0.80), posterPt(0.12, 0.80)],
+      '#f8fafc',
+      '#1e293b',
+      0.65 * invScale
+    );
+    fillPoly(
+      [posterPt(0.16, 0.54), posterPt(0.30, 0.54), posterPt(0.30, 0.72), posterPt(0.16, 0.72)],
+      '#0ea5e9'
+    );
+    // Stylized auto tire/service wheel emblem on right yellow side
+    const whC = posterPt(0.74, 0.5);
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(whC.x, whC.y, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(whC.x, whC.y, 1.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Variant 3: Warm cream-brown Cafe banner (illustrated coffee cup, saucer & steam curls)
+    fillPoly(posterQuad, '#fef3c7', '#0f172a', 0.7 * invScale);
+    // Rich espresso brown bottom band
+    fillPoly(
+      [posterPt(0, 0), posterPt(1, 0), posterPt(1, 0.24), posterPt(0, 0.24)],
+      '#78350f'
+    );
+    // Warm coffee cup body
+    fillPoly(
+      [posterPt(0.32, 0.28), posterPt(0.66, 0.28), posterPt(0.70, 0.64), posterPt(0.28, 0.64)],
+      '#92400e',
+      '#1e293b',
+      0.65 * invScale
+    );
+    // Cream latte rim
+    fillPoly(
+      [posterPt(0.30, 0.57), posterPt(0.68, 0.57), posterPt(0.68, 0.64), posterPt(0.30, 0.64)],
+      '#fde68a'
+    );
+    // Saucer line & cup handle
+    const hA = posterPt(0.69, 0.56);
+    const hB = posterPt(0.78, 0.46);
+    const hC = posterPt(0.67, 0.36);
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.2 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(hA.x, hA.y);
+    ctx.quadraticCurveTo(hB.x, hB.y, hC.x, hC.y);
+    ctx.stroke();
+    // Two gentle steam curls above cup
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 0.85 * invScale;
+    for (const sx of [0.43, 0.56]) {
+      const s0 = posterPt(sx, 0.68);
+      const s1 = posterPt(sx + 0.04, 0.80);
+      const s2 = posterPt(sx - 0.02, 0.90);
+      ctx.beginPath();
+      ctx.moveTo(s0.x, s0.y);
+      ctx.quadraticCurveTo(s1.x, s1.y, s2.x, s2.y);
+      ctx.stroke();
+    }
+  }
+
+  // 6. Top protective overhang hood + 2 small gooseneck lighting fixtures
+  const hoodFrontP = frontP + (frontP > 0 ? 1.5 : -1.5);
+  const hBL = ptZ(-halfW - 0.3, backP, zBoardTop + 0.2);
+  const hBR = ptZ(halfW + 0.3, backP, zBoardTop + 0.2);
+  const hFR = ptZ(halfW + 0.3, hoodFrontP, zBoardTop - 0.2);
+  const hFL = ptZ(-halfW - 0.3, hoodFrontP, zBoardTop - 0.2);
+  fillPoly([hBL, hBR, hFR, hFL], '#334155', '#1e293b', 0.95 * invScale);
+
+  const lampFrontP = frontP + (frontP > 0 ? 2.4 : -2.4);
+  for (const lx of [-halfW * 0.48, halfW * 0.48]) {
+    const lRoot = ptZ(lx, frontP, zBoardTop + 0.1);
+    const lTip = ptZ(lx, lampFrontP, zBoardTop + 0.7);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.15 * invScale;
+    ctx.beginPath();
+    ctx.moveTo(lRoot.x, lRoot.y);
+    ctx.lineTo(lTip.x, lTip.y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 0.7 * invScale;
+    ctx.beginPath();
+    ctx.arc(lTip.x, lTip.y + 0.4, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a sleek vertical urban neon totem / city entrance pylon (`propKind: 'cityNeonSign'`)
+ * with twin steel columns, truss crossbars, charcoal housing, and glowing neon tube emblem
+ * (turquoise `#38bdf8`, warm amber `#fbbf24`, or coral `#fb7185`).
+ */
+function drawCityNeonSign3D(
+  ctx: CanvasRenderingContext2D,
+  prop: Extract<UrbanProp3D, { propKind: 'cityNeonSign' }>,
+  invScale: number
+) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const tilt = 0.24;
+  const cosT = Math.cos(tilt);
+  const sinT = Math.sin(tilt);
+  const alongDirU = prop.axis === 'u' ? -prop.sideSign * sinT : cosT;
+  const alongDirV = prop.axis === 'u' ? cosT : -prop.sideSign * sinT;
+  const perpDirU = prop.axis === 'u' ? -prop.sideSign * cosT : -sinT;
+  const perpDirV = prop.axis === 'u' ? -sinT : -prop.sideSign * cosT;
+
+  const ptZ = (along: number, perp: number, z: number): { x: number; y: number } => {
+    const p = isoToCanvas(
+      prop.u + alongDirU * along + perpDirU * perp,
+      prop.v + alongDirV * along + perpDirV * perp
+    );
+    return { x: p.x, y: p.y - z };
+  };
+
+  const fillPoly = (
+    pts: ReadonlyArray<{ x: number; y: number }>,
+    fill: string,
+    stroke?: string,
+    lineWidth = 1.0 * invScale
+  ) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  };
+
+  const neonHex = `#${prop.neonColorHex.toString(16).padStart(6, '0')}`;
+  const neonCoreHex =
+    prop.neonColorHex === 0x38bdf8
+      ? '#e0f2fe'
+      : prop.neonColorHex === 0xfbbf24
+        ? '#fef9c3'
+        : '#ffe4e6';
+
+  const halfW = 5.4;
+  const halfD = 1.15;
+  const zSignBot = 8.0;
+  const zSignTop = prop.height; // 26
+
+  // 1. Ground shadow ellipse
+  const baseC = ptZ(0, 0, 0);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(baseC.x + 2.0, baseC.y + 1.2, 7.6, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Concrete base plinth
+  const bW = 4.6;
+  const bD = 2.0;
+  const bH = 2.4;
+  fillPoly(
+    [ptZ(-bW, bD, 0), ptZ(bW, bD, 0), ptZ(bW, bD, bH), ptZ(-bW, bD, bH)],
+    '#94a3b8',
+    '#1e293b',
+    0.9 * invScale
+  );
+  fillPoly(
+    [ptZ(bW, bD, 0), ptZ(bW, -bD, 0), ptZ(bW, -bD, bH), ptZ(bW, bD, bH)],
+    '#64748b',
+    '#1e293b',
+    0.9 * invScale
+  );
+  fillPoly(
+    [ptZ(-bW, bD, bH), ptZ(bW, bD, bH), ptZ(bW, -bD, bH), ptZ(-bW, -bD, bH)],
+    '#cbd5e1',
+    '#1e293b',
+    0.85 * invScale
+  );
+
+  // 3. Twin vertical steel truss columns + horizontal crossbars beneath neon housing
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 2.0 * invScale;
+  for (const colA of [-halfW * 0.66, halfW * 0.66]) {
+    const cBot = ptZ(colA, 0, bH - 0.2);
+    const cTop = ptZ(colA, 0, zSignBot + 0.5);
+    ctx.beginPath();
+    ctx.moveTo(cBot.x, cBot.y);
+    ctx.lineTo(cTop.x, cTop.y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1.0 * invScale;
+  for (const zBar of [bH + 2.0, bH + 4.4]) {
+    const lPt = ptZ(-halfW * 0.66, 0, zBar);
+    const rPt = ptZ(halfW * 0.66, 0, zBar);
+    ctx.beginPath();
+    ctx.moveTo(lPt.x, lPt.y);
+    ctx.lineTo(rPt.x, rPt.y);
+    ctx.stroke();
+  }
+
+  // Pick camera-facing broad face for vivid neon tube presentation
+  const posFaceC = ptZ(0, halfD, (zSignBot + zSignTop) * 0.5);
+  const negFaceC = ptZ(0, -halfD, (zSignBot + zSignTop) * 0.5);
+  const frontP = posFaceC.y >= negFaceC.y ? halfD : -halfD;
+  const backP = -frontP;
+
+  const bBL = ptZ(-halfW, backP, zSignBot);
+  const bBR = ptZ(halfW, backP, zSignBot);
+  const bTL = ptZ(-halfW, backP, zSignTop);
+  const bTR = ptZ(halfW, backP, zSignTop);
+
+  const fBL = ptZ(-halfW, frontP, zSignBot);
+  const fBR = ptZ(halfW, frontP, zSignBot);
+  const fTL = ptZ(-halfW, frontP, zSignTop);
+  const fTR = ptZ(halfW, frontP, zSignTop);
+
+  // 4. Charcoal 3D totem cabinet housing
+  fillPoly([bBL, bBR, bTR, bTL], '#1e293b', '#0f172a', 1.0 * invScale);
+  const leftSideC = ptZ(-halfW, 0, (zSignBot + zSignTop) * 0.5);
+  const rightSideC = ptZ(halfW, 0, (zSignBot + zSignTop) * 0.5);
+  if (leftSideC.y >= rightSideC.y) {
+    fillPoly([bBL, fBL, fTL, bTL], '#334155', '#0f172a', 1.0 * invScale);
+  } else {
+    fillPoly([bBR, fBR, fTR, bTR], '#334155', '#0f172a', 1.0 * invScale);
+  }
+  // Top cap
+  fillPoly([bTL, bTR, fTR, fTL], '#475569', '#0f172a', 0.95 * invScale);
+  // Front dark charcoal neon backdrop
+  fillPoly([fBL, fBR, fTR, fTL], '#0f172a', '#1e293b', 1.15 * invScale);
+
+  // Local UV mapper on the front neon panel (tx in [0..1], tz in [0..1])
+  const inW = halfW - 0.75;
+  const inBot = zSignBot + 0.85;
+  const inTop = zSignTop - 0.85;
+  const panelPt = (tx: number, tz: number) =>
+    ptZ(-inW + tx * (inW * 2), frontP, inBot + tz * (inTop - inBot));
+
+  // Helper to stroke crisp glowing neon glass tubes (outer colored tube + bright inner filament)
+  const strokeNeonPath = (
+    pts: ReadonlyArray<{ x: number; y: number }>,
+    closed = false,
+    widthScale = 1.0
+  ) => {
+    const trace = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      if (closed) ctx.closePath();
+    };
+    ctx.strokeStyle = neonHex;
+    ctx.lineWidth = 2.05 * widthScale * invScale;
+    trace();
+    ctx.stroke();
+
+    ctx.strokeStyle = neonCoreHex;
+    ctx.lineWidth = 0.78 * widthScale * invScale;
+    trace();
+    ctx.stroke();
+  };
+
+  // 5. Outer neon perimeter border tube
+  strokeNeonPath(
+    [panelPt(0.05, 0.04), panelPt(0.95, 0.04), panelPt(0.95, 0.96), panelPt(0.05, 0.96)],
+    true,
+    0.9
+  );
+
+  // 6. Stylized neon emblem per variant (clean, unmistakable iconography)
+  if (prop.neonVariant === 'welcome') {
+    // Stylized neon skyline chevron + twin city towers
+    strokeNeonPath(
+      [panelPt(0.20, 0.24), panelPt(0.20, 0.62), panelPt(0.46, 0.62), panelPt(0.46, 0.24)],
+      false,
+      0.85
+    );
+    strokeNeonPath(
+      [panelPt(0.46, 0.24), panelPt(0.46, 0.78), panelPt(0.78, 0.78), panelPt(0.78, 0.24)],
+      false,
+      0.85
+    );
+    // Glowing horizontal accent bars below skyline
+    strokeNeonPath([panelPt(0.18, 0.14), panelPt(0.82, 0.14)], false, 0.8);
+    // Top glowing star dot
+    const starC = panelPt(0.32, 0.84);
+    ctx.fillStyle = neonHex;
+    ctx.beginPath();
+    ctx.arc(starC.x, starC.y, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = neonCoreHex;
+    ctx.beginPath();
+    ctx.arc(starC.x, starC.y, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.neonVariant === 'market') {
+    // Glowing diamond emblem + twin horizontal marquee neon tubes
+    strokeNeonPath(
+      [panelPt(0.50, 0.88), panelPt(0.82, 0.60), panelPt(0.50, 0.34), panelPt(0.18, 0.60)],
+      true,
+      0.92
+    );
+    strokeNeonPath([panelPt(0.20, 0.20), panelPt(0.80, 0.20)], false, 0.85);
+    strokeNeonPath([panelPt(0.28, 0.12), panelPt(0.72, 0.12)], false, 0.75);
+  } else {
+    // Bus Station totem: stylized rounded bus cab frame + glowing transit chevron arrow
+    strokeNeonPath(
+      [panelPt(0.22, 0.42), panelPt(0.78, 0.42), panelPt(0.78, 0.84), panelPt(0.22, 0.84)],
+      true,
+      0.88
+    );
+    // Windshield bar inside bus icon
+    strokeNeonPath([panelPt(0.28, 0.64), panelPt(0.72, 0.64)], false, 0.75);
+    // Transit directional chevron below
+    strokeNeonPath(
+      [panelPt(0.24, 0.26), panelPt(0.50, 0.14), panelPt(0.76, 0.26)],
+      false,
+      0.9
+    );
+  }
+
+  // 7. Top metallic finial spire + neon beacon tip
+  const spireBot = ptZ(0, 0, zSignTop);
+  const spireTop = ptZ(0, 0, zSignTop + 3.4);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.4 * invScale;
+  ctx.beginPath();
+  ctx.moveTo(spireBot.x, spireBot.y);
+  ctx.lineTo(spireTop.x, spireTop.y);
+  ctx.stroke();
+
+  ctx.fillStyle = neonHex;
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.65 * invScale;
+  ctx.beginPath();
+  ctx.arc(spireTop.x, spireTop.y, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
  * Renders pre-sorted 3D urban props (park fountain, black wrought-iron park fence,
- * trees, benches, park gazebo, park lamps, roadside street lamps, and bus stop shelters)
- * in exact isometric Painter's Algorithm order.
+ * trees, benches, park gazebo, park lamps, roadside street lamps, bus stop shelters,
+ * roadside billboards, and city neon signs) in exact isometric Painter's Algorithm order.
  */
 function drawUrbanProp3D(
   ctx: CanvasRenderingContext2D,
   prop: UrbanProp3D,
   invScale: number
 ) {
+  if (prop.propKind === 'roadsideBillboard') {
+    drawRoadsideBillboard3D(ctx, prop, invScale);
+    return;
+  }
+
+  if (prop.propKind === 'cityNeonSign') {
+    drawCityNeonSign3D(ctx, prop, invScale);
+    return;
+  }
+
   if (prop.propKind === 'busStopShelter') {
     drawBusStopShelter3D(ctx, prop, invScale);
     return;
@@ -11936,6 +12540,10 @@ function getUrbanPropArchetypeKey(prop: UrbanProp3D): string {
       return `streetLamp|${Math.round(prop.armDirU * 10)}|${Math.round(prop.armDirV * 10)}|${prop.isAvenue ? 1 : 0}|${Math.round(prop.height)}`;
     case 'busStopShelter':
       return `busStopShelter|${prop.streetAxis}|${prop.sideSign}|${prop.travelDir}`;
+    case 'roadsideBillboard':
+      return `roadsideBillboard|${prop.axis}|${prop.sideSign}|${prop.variant}`;
+    case 'cityNeonSign':
+      return `cityNeonSign|${prop.axis}|${prop.sideSign}|${prop.neonVariant}|${prop.neonColorHex}`;
   }
 }
 
@@ -12071,6 +12679,37 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
       offsetY: padMinY,
       worldWidth: Math.max(1, padMaxX - padMinX),
       worldHeight: Math.max(1, padMaxY - padMinY),
+    };
+  } else if (prop.propKind === 'roadsideBillboard') {
+    // Translation-invariant relative bounds around anchor for shared atlas sprites
+    const padMinX = -26;
+    const padMaxX = 28;
+    const padMinY = -Math.ceil(prop.height + 14);
+    const padMaxY = 14;
+    return {
+      minX: anchor.x + padMinX,
+      minY: anchor.y + padMinY,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      offsetX: padMinX,
+      offsetY: padMinY,
+      worldWidth: padMaxX - padMinX,
+      worldHeight: padMaxY - padMinY,
+    };
+  } else if (prop.propKind === 'cityNeonSign') {
+    const padMinX = -18;
+    const padMaxX = 20;
+    const padMinY = -Math.ceil(prop.height + 12);
+    const padMaxY = 12;
+    return {
+      minX: anchor.x + padMinX,
+      minY: anchor.y + padMinY,
+      anchorX: anchor.x,
+      anchorY: anchor.y,
+      offsetX: padMinX,
+      offsetY: padMinY,
+      worldWidth: padMaxX - padMinX,
+      worldHeight: padMaxY - padMinY,
     };
   }
 

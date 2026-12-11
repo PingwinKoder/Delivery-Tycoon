@@ -283,7 +283,14 @@ interface StaticLightPoint {
   bulbY: number;
   bulbRadius: number;
   bulbTint: number;
-  kind: 'streetLamp' | 'lamp' | 'gazebo' | 'quickbox' | 'busStopShelter';
+  kind:
+    | 'streetLamp'
+    | 'lamp'
+    | 'gazebo'
+    | 'quickbox'
+    | 'busStopShelter'
+    | 'roadsideBillboard'
+    | 'cityNeonSign';
   beamWidth?: number;
   beamHeight?: number;
   extraGlowX?: number;
@@ -718,6 +725,12 @@ export class PixiCityStage {
   private staticLampBeamSprites: CullableNightSpriteEntry[] = [];
   private buildingWindowSprites: CullableNightSpriteEntry[] = [];
   private ownedWindowAtlasCanvases: HTMLCanvasElement[] = [];
+
+  // Lightweight GPU ambient animation overlay for Park Central Fountain (frustum-culled to 0.001 ms off-screen)
+  private fountainAnimContainer: Container | null = null;
+  private fountainAnimGfx: Graphics | null = null;
+  private fountainNightGlow: Sprite | null = null;
+  private fountainMeta: { x: number; y: number; rx: number; ry: number } | null = null;
 
   private currentBuildingTintHex = 0xffffff;
   private lampsNightVisible = false;
@@ -1434,6 +1447,80 @@ export class PixiCityStage {
           extraGlowRadius: 8.5,
           extraGlowTint: 0xfff3d1,
         });
+      } else if (prop.propKind === 'roadsideBillboard') {
+        const bBack = isoToCanvas(prop.uMin, prop.vMax);
+        const bRight = isoToCanvas(prop.uMax, prop.vMax);
+        const bFront = isoToCanvas(prop.uMax, prop.vMin);
+        const bLeft = isoToCanvas(prop.uMin, prop.vMin);
+        casters.push({
+          kind: 'quad',
+          bx0: bBack.x,
+          by0: bBack.y,
+          bx1: bRight.x,
+          by1: bRight.y,
+          bx2: bFront.x,
+          by2: bFront.y,
+          bx3: bLeft.x,
+          by3: bLeft.y,
+          height: prop.height * 0.72,
+        });
+
+        const c = isoToCanvas(prop.u, prop.v);
+        const poolU = prop.axis === 'u' ? prop.u - prop.sideSign * 3.5 : prop.u;
+        const poolV = prop.axis === 'v' ? prop.v - prop.sideSign * 3.5 : prop.v;
+        const poolPt = isoToCanvas(poolU, poolV);
+        registerLight({
+          id: prop.id,
+          x: poolPt.x,
+          y: poolPt.y,
+          radiusX: 36,
+          radiusY: 24,
+          tint: 0xffe8b8,
+          alpha: 0.45,
+          bulbX: c.x,
+          bulbY: c.y - (prop.height - 2.5),
+          bulbRadius: 8.0,
+          bulbTint: 0xffefc8,
+          kind: 'roadsideBillboard',
+        });
+      } else if (prop.propKind === 'cityNeonSign') {
+        const bBack = isoToCanvas(prop.uMin, prop.vMax);
+        const bRight = isoToCanvas(prop.uMax, prop.vMax);
+        const bFront = isoToCanvas(prop.uMax, prop.vMin);
+        const bLeft = isoToCanvas(prop.uMin, prop.vMin);
+        casters.push({
+          kind: 'quad',
+          bx0: bBack.x,
+          by0: bBack.y,
+          bx1: bRight.x,
+          by1: bRight.y,
+          bx2: bFront.x,
+          by2: bFront.y,
+          bx3: bLeft.x,
+          by3: bLeft.y,
+          height: prop.height * 0.78,
+        });
+
+        const c = isoToCanvas(prop.u, prop.v);
+        const glowY = c.y - prop.height * 0.66;
+        registerLight({
+          id: prop.id,
+          x: c.x,
+          y: c.y,
+          radiusX: 52,
+          radiusY: 34,
+          tint: prop.neonColorHex,
+          alpha: 0.62,
+          bulbX: c.x,
+          bulbY: glowY,
+          bulbRadius: 15.5,
+          bulbTint: prop.neonColorHex,
+          kind: 'cityNeonSign',
+          extraGlowX: c.x,
+          extraGlowY: glowY,
+          extraGlowRadius: 7.5,
+          extraGlowTint: 0xffffff,
+        });
       } else if (
         prop.propKind === 'woodenPergola' ||
         prop.propKind === 'marketStall' ||
@@ -1657,17 +1744,39 @@ export class PixiCityStage {
         bulb.blendMode = 'add';
         bulb.position.set(lt.bulbX, lt.bulbY);
         const isShelter = lt.kind === 'busStopShelter';
-        const bulbW = isShelter ? lt.bulbRadius * 2.4 : lt.bulbRadius * 2;
-        const bulbH = isShelter ? lt.bulbRadius * 1.45 : lt.bulbRadius * 2;
+        const isBillboard = lt.kind === 'roadsideBillboard';
+        const isNeon = lt.kind === 'cityNeonSign';
+        const bulbW = isShelter
+          ? lt.bulbRadius * 2.4
+          : isBillboard
+            ? lt.bulbRadius * 2.5
+            : isNeon
+              ? lt.bulbRadius * 1.9
+              : lt.bulbRadius * 2;
+        const bulbH = isShelter
+          ? lt.bulbRadius * 1.45
+          : isBillboard
+            ? lt.bulbRadius * 1.35
+            : isNeon
+              ? lt.bulbRadius * 2.35
+              : lt.bulbRadius * 2;
         bulb.width = bulbW;
         bulb.height = bulbH;
         bulb.tint = lt.bulbTint;
-        bulb.zIndex = ownerZIndex + (isShelter ? 0.15 : 0.2);
+        bulb.zIndex = ownerZIndex + (isNeon ? 0.18 : isShelter ? 0.15 : isBillboard ? 0.16 : 0.2);
         bulb.visible = false;
         this.scene3DLayer.addChild(bulb);
         this.staticLampBulbSprites.push({
           sprite: bulb,
-          alphaScale: isShelter ? 0.62 : lt.kind === 'quickbox' ? 0.85 : 1.0,
+          alphaScale: isNeon
+            ? 1.55
+            : isBillboard
+              ? 0.55
+              : isShelter
+                ? 0.62
+                : lt.kind === 'quickbox'
+                  ? 0.85
+                  : 1.0,
           minX: lt.bulbX - bulbW * 0.5,
           maxX: lt.bulbX + bulbW * 0.5,
           minY: lt.bulbY - bulbH * 0.5,
@@ -1686,18 +1795,18 @@ export class PixiCityStage {
           extraGlow.position.set(lt.extraGlowX, lt.extraGlowY);
           const extraD = lt.extraGlowRadius * 2;
           extraGlow.width = extraD;
-          extraGlow.height = extraD;
+          extraGlow.height = isNeon ? extraD * 1.4 : extraD;
           extraGlow.tint = lt.extraGlowTint ?? lt.bulbTint;
-          extraGlow.zIndex = ownerZIndex + (isShelter ? 0.15 : 0.2);
+          extraGlow.zIndex = ownerZIndex + (isNeon ? 0.19 : isShelter ? 0.15 : 0.2);
           extraGlow.visible = false;
           this.scene3DLayer.addChild(extraGlow);
           this.staticLampBulbSprites.push({
             sprite: extraGlow,
-            alphaScale: 0.54,
+            alphaScale: isNeon ? 0.92 : 0.54,
             minX: lt.extraGlowX - lt.extraGlowRadius,
             maxX: lt.extraGlowX + lt.extraGlowRadius,
-            minY: lt.extraGlowY - lt.extraGlowRadius,
-            maxY: lt.extraGlowY + lt.extraGlowRadius,
+            minY: lt.extraGlowY - lt.extraGlowRadius * (isNeon ? 1.4 : 1),
+            maxY: lt.extraGlowY + lt.extraGlowRadius * (isNeon ? 1.4 : 1),
             inViewport: true,
           });
         }
@@ -1943,6 +2052,16 @@ export class PixiCityStage {
         staticEntry.maxY
       );
       attachStaticLightSprites(staticEntry.prop.id, propZIndex);
+
+      if (
+        staticEntry.prop.propKind === 'fountain' &&
+        (staticEntry.prop.id === 'park_central_fountain' || this.fountainAnimContainer === null)
+      ) {
+        const fc = isoToCanvas(staticEntry.prop.u, staticEntry.prop.v);
+        const rx = staticEntry.prop.radius * 1.42;
+        const ry = staticEntry.prop.radius * 0.71;
+        this.setupFountainAnimationOverlay(fc.x, fc.y, rx, ry, propZIndex + 0.05);
+      }
     };
 
     if (qbEntities.length > 0) {
@@ -3227,6 +3346,180 @@ export class PixiCityStage {
     for (const carSlot of this.npcCarPool.values()) {
       carSlot.sprite.visible = false;
     }
+    if (this.fountainAnimContainer) {
+      this.fountainAnimContainer.visible = false;
+    }
+  }
+
+  private setupFountainAnimationOverlay(
+    x: number,
+    y: number,
+    rx: number,
+    ry: number,
+    zIndex: number
+  ): void {
+    this.disposeFountainAnimationOverlay();
+    const container = new Container();
+    container.position.set(x, y);
+    container.zIndex = zIndex;
+    container.visible = false;
+
+    if (this.radialGlowTexture) {
+      const nightGlow = new Sprite(this.radialGlowTexture);
+      nightGlow.anchor.set(0.5, 0.5);
+      nightGlow.blendMode = 'add';
+      nightGlow.position.set(0, -5.9);
+      nightGlow.width = rx * 2.05;
+      nightGlow.height = ry * 2.05;
+      nightGlow.tint = 0x38bdf8;
+      nightGlow.alpha = 0;
+      nightGlow.visible = false;
+      container.addChild(nightGlow);
+      this.fountainNightGlow = nightGlow;
+    }
+
+    const gfx = new Graphics();
+    container.addChild(gfx);
+    this.scene3DLayer.addChild(container);
+    this.fountainAnimContainer = container;
+    this.fountainAnimGfx = gfx;
+    this.fountainMeta = { x, y, rx, ry };
+  }
+
+  private disposeFountainAnimationOverlay(): void {
+    if (this.fountainAnimContainer) {
+      if (this.fountainAnimContainer.parent) {
+        this.fountainAnimContainer.parent.removeChild(this.fountainAnimContainer);
+      }
+      this.fountainAnimContainer.destroy({ children: true, texture: false, textureSource: false });
+      this.fountainAnimContainer = null;
+    }
+    this.fountainAnimGfx = null;
+    this.fountainNightGlow = null;
+    this.fountainMeta = null;
+  }
+
+  /**
+   * Updates lightweight ambient GPU animations (Park Central Fountain water ripples, pulsing
+   * spray arcs, parabolic falling droplets, and cool night underwater illumination).
+   * Strictly frustum-culled to 0.001 ms when the fountain is outside `viewBounds`.
+   */
+  updateAmbientAnimations(
+    elapsedSec: number,
+    viewBounds: WorldViewBounds,
+    nightLightsIntensity: number
+  ): void {
+    const container = this.fountainAnimContainer;
+    const gfx = this.fountainAnimGfx;
+    const meta = this.fountainMeta;
+    if (!container || !gfx || !meta) return;
+
+    const cullMargin = 60;
+    if (
+      meta.x < viewBounds.minX - cullMargin ||
+      meta.x > viewBounds.maxX + cullMargin ||
+      meta.y < viewBounds.minY - cullMargin ||
+      meta.y > viewBounds.maxY + cullMargin
+    ) {
+      if (container.visible) {
+        container.visible = false;
+      }
+      return;
+    }
+
+    container.visible = true;
+
+    const nightInt = Math.max(0, Math.min(1, nightLightsIntensity));
+    if (this.fountainNightGlow) {
+      const showNight = nightInt > 0.01;
+      this.fountainNightGlow.visible = showNight;
+      if (showNight) {
+        this.fountainNightGlow.alpha =
+          0.36 * nightInt * (0.9 + 0.1 * Math.sin(elapsedSec * 2.4));
+      }
+    }
+
+    const { rx, ry } = meta;
+    const waterY = -5.9;
+    const upperWaterY = -20.5;
+    const pulse = Math.sin(elapsedSec * 4.4) * 0.95;
+    const spireTopY = -27.5 + pulse * 0.65;
+
+    const rippleColor = nightInt > 0.2 ? 0x7dd3fc : 0xe0f2fe;
+    const sprayColor = nightInt > 0.2 ? 0xbae6fd : 0xf0f9ff;
+
+    gfx.clear();
+
+    // 1. Two smoothly expanding water ripple rings on the lower stone basin water surface
+    for (let r = 0; r < 2; r++) {
+      const phase = (elapsedSec * 0.44 + r * 0.5) % 1;
+      const scale = 0.26 + phase * 0.56;
+      const alpha = Math.sin(phase * Math.PI) * (0.48 + 0.16 * nightInt);
+      if (alpha > 0.02) {
+        gfx
+          .ellipse(0, waterY, rx * scale, ry * scale)
+          .stroke({ width: 1.15, color: rippleColor, alpha });
+      }
+    }
+
+    // Subtle shimmer ring on the upper stone bowl
+    const upperShimmer = 0.16 + 0.08 * Math.sin(elapsedSec * 3.1);
+    gfx
+      .ellipse(0, upperWaterY, rx * upperShimmer, ry * upperShimmer)
+      .stroke({ width: 0.9, color: sprayColor, alpha: 0.45 });
+
+    // 2. Gently pulsing water spray arcs from the central spire into the lower basin
+    const arcAlpha = 0.52 + 0.16 * Math.sin(elapsedSec * 5.2);
+    const outerSpread = 10.2 + pulse * 0.55;
+    const innerSpread = 5.6 + pulse * 0.35;
+    const arcCtrlY = spireTopY - 4.2 - pulse * 0.4;
+
+    gfx
+      .moveTo(0, upperWaterY)
+      .lineTo(0, spireTopY)
+      .moveTo(0, spireTopY)
+      .quadraticCurveTo(-outerSpread * 0.6, arcCtrlY, -outerSpread, waterY + 0.2)
+      .moveTo(0, spireTopY)
+      .quadraticCurveTo(outerSpread * 0.6, arcCtrlY, outerSpread, waterY + 0.2)
+      .moveTo(0, spireTopY)
+      .quadraticCurveTo(-innerSpread * 0.55, arcCtrlY + 1.0, -innerSpread, waterY + 2.0)
+      .moveTo(0, spireTopY)
+      .quadraticCurveTo(innerSpread * 0.55, arcCtrlY + 1.0, innerSpread, waterY + 2.0)
+      .stroke({ width: 1.15, color: sprayColor, alpha: arcAlpha });
+
+    // Sparkling crest crown at the spire tip
+    gfx
+      .circle(0, spireTopY, 1.45 + 0.35 * Math.sin(elapsedSec * 7.5))
+      .fill({ color: 0xffffff, alpha: 0.72 });
+
+    // 3. Six delicate parabolic falling water droplets + basin splash specks
+    const dropletTargets: ReadonlyArray<readonly [number, number]> = [
+      [-10.4, waterY + 0.2],
+      [10.4, waterY + 0.2],
+      [-6.0, waterY + 2.2],
+      [6.0, waterY + 2.2],
+      [-8.2, waterY - 1.4],
+      [8.2, waterY - 1.4],
+    ];
+    for (let k = 0; k < dropletTargets.length; k++) {
+      const t = (elapsedSec * 0.88 + k / dropletTargets.length) % 1;
+      const [endX, endY] = dropletTargets[k];
+      const ctrlX = endX * 0.56;
+      const ctrlY = spireTopY - 4.6;
+      const omt = 1 - t;
+      const dx = 2 * omt * t * ctrlX + t * t * endX;
+      const dy = omt * omt * spireTopY + 2 * omt * t * ctrlY + t * t * endY;
+      const dropAlpha = t < 0.12 ? t / 0.12 : t > 0.88 ? (1 - t) / 0.12 : 0.85;
+
+      gfx.circle(dx, dy, 1.05).fill({ color: 0xffffff, alpha: dropAlpha * 0.82 });
+
+      if (t > 0.85) {
+        const splashP = (t - 0.85) / 0.15;
+        gfx
+          .ellipse(endX, endY, 1.2 + splashP * 2.6, 0.6 + splashP * 1.3)
+          .stroke({ width: 0.85, color: rippleColor, alpha: (1 - splashP) * 0.65 });
+      }
+    }
   }
 
   /**
@@ -4313,8 +4606,9 @@ export class PixiCityStage {
   }
 
   private clearScene3DLayers(): void {
-    // 1. Release dynamic shadow GPU Mesh & reset shadow descriptors
+    // 1. Release dynamic shadow GPU Mesh, fountain animation overlay & reset shadow descriptors
     this.disposeShadowMesh();
+    this.disposeFountainAnimationOverlay();
     this.shadowCasters = [];
     this.sceneStaticLights = [];
     this.streetLampLightCoords = [];

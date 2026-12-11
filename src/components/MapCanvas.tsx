@@ -3191,8 +3191,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         const lightingMinutes = isOverview
           ? 10 * 60 + 30
           : (propsRef.current.gameMinutesRef?.current ?? 10 * 60 + 30);
-        const busInteriorNight =
-          !isOverview && computeDayNightLighting(lightingMinutes).nightLightsIntensity > 0.15;
+        const currentNightLightsIntensity = isOverview
+          ? 0
+          : computeDayNightLighting(lightingMinutes).nightLightsIntensity;
+        const busInteriorNight = !isOverview && currentNightLightsIntensity > 0.15;
         const busesForGpu: PixiCityBusInput[] = [];
         const busFleet = cityBusesRef.current;
         if (busFleet) {
@@ -3277,6 +3279,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           npcCarsForGpu
         );
         pixiStage.updateViewportCulling(viewBounds);
+        pixiStage.updateAmbientAnimations(now * 0.001, viewBounds, currentNightLightsIntensity);
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
 
         // Lightweight 2D overlay canvas: delivery destination pins & Base marker only
