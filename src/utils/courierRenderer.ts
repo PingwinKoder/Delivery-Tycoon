@@ -90,6 +90,8 @@ export interface DeliveryVanRenderOptions {
   condition?: VanCondition;
   /** Van tier controlling roof height (Lite/Standard/Pro) and 1/2/3 horizontal livery stripes */
   tier?: VanTier;
+  /** Optional external supply-van livery ('player' default orange vs independent supermarket suppliers) */
+  livery?: 'player' | 'supply_green' | 'supply_blue';
   /** Optional 1-based courier slot index (#1–#6) shown in the floating label (e.g. "#2 • 14/20") */
   courierSlotIndex?: number;
   /** Current number of packages onboard (draws crisp cargo counter when provided) */
@@ -653,6 +655,7 @@ export function drawIsometricDeliveryVan(
     isDelivering = false,
     condition = 'used',
     tier = 'standard',
+    livery = 'player',
     courierSlotIndex,
     cargoCount,
     cargoCapacity = 12,
@@ -725,22 +728,76 @@ export function drawIsometricDeliveryVan(
             [4.95 + driveBob, 5.6 + driveBob],
           ];
 
-  // Condition-specific color palette (Used: warm cream-white + dark plastic vs New: crisp pure white + body-colored trim)
-  const litBodyFill = isNew ? '#ffffff' : '#f1efe9';
-  const shadedBodyFill = isNew ? '#e2e8f0' : '#d6d3cb';
-  const roofFill = isNew ? '#ffffff' : '#ebe8e0';
-  const noseFill = isNew ? '#f8fafc' : '#e7e4dc';
-  const hoodFill = isNew ? '#ffffff' : '#edeae2';
-  const windshieldFrameFill = isNew ? '#f1f5f9' : '#d6d3cb';
-  const rearBodyFill = isNew ? '#e2e8f0' : '#d6d3cb';
-  const glassFill = isNew ? '#0ea5e9' : '#38bdf8';
+  // Condition & livery-specific color palette
+  // - player: crisp white/cream + company orange stripes
+  // - supply_green: crisp white cold-chain supplier + forest-green stripes & roof chiller unit
+  // - supply_blue: warm cream wholesale supplier + deep navy stripes
+  const isSupplyGreen = livery === 'supply_green';
+  const isSupplyBlue = livery === 'supply_blue';
+  const isSupplyVan = isSupplyGreen || isSupplyBlue;
+
+  const litBodyFill = isSupplyGreen
+    ? '#f8fafc'
+    : isSupplyBlue
+      ? '#fefce8'
+      : isNew
+        ? '#ffffff'
+        : '#f1efe9';
+  const shadedBodyFill = isSupplyGreen
+    ? '#e2e8f0'
+    : isSupplyBlue
+      ? '#e7e5d8'
+      : isNew
+        ? '#e2e8f0'
+        : '#d6d3cb';
+  const roofFill = isSupplyGreen
+    ? '#ffffff'
+    : isSupplyBlue
+      ? '#fef9e7'
+      : isNew
+        ? '#ffffff'
+        : '#ebe8e0';
+  const noseFill = isSupplyGreen
+    ? '#f1f5f9'
+    : isSupplyBlue
+      ? '#f5f2e4'
+      : isNew
+        ? '#f8fafc'
+        : '#e7e4dc';
+  const hoodFill = isSupplyGreen
+    ? '#ffffff'
+    : isSupplyBlue
+      ? '#fcf9ec'
+      : isNew
+        ? '#ffffff'
+        : '#edeae2';
+  const windshieldFrameFill = isSupplyGreen
+    ? '#e2e8f0'
+    : isSupplyBlue
+      ? '#e7e5d8'
+      : isNew
+        ? '#f1f5f9'
+        : '#d6d3cb';
+  const rearBodyFill = isSupplyGreen
+    ? '#e2e8f0'
+    : isSupplyBlue
+      ? '#e5e2d5'
+      : isNew
+        ? '#e2e8f0'
+        : '#d6d3cb';
+  const glassFill = isSupplyVan ? '#38bdf8' : isNew ? '#0ea5e9' : '#38bdf8';
+
+  const stripeLitFill = isSupplyGreen ? '#16a34a' : isSupplyBlue ? '#1d4ed8' : '#f97316';
+  const stripeShadeFill = isSupplyGreen ? '#15803d' : isSupplyBlue ? '#1e3a8a' : '#ea580c';
+  const noseAccentFill = isSupplyGreen ? '#16a34a' : isSupplyBlue ? '#1e40af' : '#f97316';
+  const roofAccentFill = isSupplyGreen ? '#15803d' : isSupplyBlue ? '#1e3a8a' : '#f97316';
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 1. Subtle orange handoff ring when stopped at a city delivery/pickup point
-  if (isDelivering) {
+  // 1. Subtle orange handoff ring when stopped at a city delivery/pickup point (player couriers only)
+  if (isDelivering && !isSupplyVan) {
     ctx.strokeStyle = 'rgba(249, 115, 22, 0.88)';
     ctx.fillStyle = 'rgba(249, 115, 22, 0.15)';
     ctx.lineWidth = 1.35;
@@ -796,7 +853,7 @@ export function drawIsometricDeliveryVan(
     const sideCoord = sideSign * halfW;
     const isLitSide = sideSign === -1;
     const bodyFill = isLitSide ? litBodyFill : shadedBodyFill;
-    const stripeFill = isLitSide ? '#f97316' : '#ea580c';
+    const stripeFill = isLitSide ? stripeLitFill : stripeShadeFill;
 
     // Main side silhouette with smooth rounded wheel-arch cutouts over rear & front axles
     const { bottomPts, rearArchPts, frontArchPts } = buildBottomEdgeWithWheelArches(
@@ -973,7 +1030,7 @@ export function drawIsometricDeliveryVan(
       ctx.lineTo(trimB.x, trimB.y);
       ctx.stroke();
 
-      // Sleek orange brand accent bar across upper nose
+      // Sleek brand accent bar across upper nose
       fillPoly(
         [
           pt(frontL, -halfW + 0.2, zHood - 0.78),
@@ -981,7 +1038,7 @@ export function drawIsometricDeliveryVan(
           pt(frontL, halfW - 0.2, zHood - 0.18),
           pt(frontL, -halfW + 0.2, zHood - 0.18),
         ],
-        '#f97316'
+        noseAccentFill
       );
 
       // Sharp modern LED headlights (#e0f2fe + cyan LED signature #38bdf8)
@@ -1043,7 +1100,7 @@ export function drawIsometricDeliveryVan(
         ctx.stroke();
       }
 
-      // Orange accent bar across upper nose
+      // Brand accent bar across upper nose
       fillPoly(
         [
           pt(frontL, -halfW + 0.2, zHood - 0.85),
@@ -1051,7 +1108,7 @@ export function drawIsometricDeliveryVan(
           pt(frontL, halfW - 0.2, zHood - 0.15),
           pt(frontL, -halfW + 0.2, zHood - 0.15),
         ],
-        '#f97316'
+        noseAccentFill
       );
 
       // Classic rectangular warm halogen headlights
@@ -1144,7 +1201,7 @@ export function drawIsometricDeliveryVan(
       0.9 * s
     );
 
-    // Matching 1 / 2 / 3 company orange rear stripes
+    // Matching 1 / 2 / 3 livery rear stripes
     for (const [zBot, zTop] of stripeBands) {
       fillPoly(
         [
@@ -1153,7 +1210,7 @@ export function drawIsometricDeliveryVan(
           pt(rearL, halfW - 0.18, zTop),
           pt(rearL, -halfW + 0.18, zTop),
         ],
-        '#ea580c'
+        stripeShadeFill
       );
     }
 
@@ -1237,19 +1294,59 @@ export function drawIsometricDeliveryVan(
     }
   }
 
-  // Subtle orange company roof accent bar near cab edge
-  fillPoly(
-    [
-      pt(cabSplitL - 2.25, -halfW + 0.75, zRoof),
-      pt(cabSplitL - 0.55, -halfW + 0.75, zRoof),
-      pt(cabSplitL - 0.55, halfW - 0.75, zRoof),
-      pt(cabSplitL - 2.25, halfW - 0.75, zRoof),
-    ],
-    '#f97316'
-  );
+  // Roof accent bar / cold-chain chiller unit near cab edge
+  if (isSupplyVan) {
+    // Low-profile cold-chain refrigeration pod on roof for supermarket supply vans
+    const podB = cabSplitL - 3.0;
+    const podF = cabSplitL - 0.4;
+    const podW = halfW - 1.25;
+    const podTop = zRoof + 1.35;
+    fillPoly(
+      [
+        pt(podB, -podW, zRoof),
+        pt(podF, -podW, zRoof),
+        pt(podF, -podW, podTop),
+        pt(podB, -podW, podTop),
+      ],
+      '#cbd5e1',
+      '#1e293b',
+      0.8 * s
+    );
+    fillPoly(
+      [
+        pt(podB, -podW, podTop),
+        pt(podF, -podW, podTop),
+        pt(podF, podW, podTop),
+        pt(podB, podW, podTop),
+      ],
+      '#f8fafc',
+      '#1e293b',
+      0.85 * s
+    );
+    fillPoly(
+      [
+        pt(podB + 0.45, -podW + 0.45, podTop),
+        pt(podF - 0.45, -podW + 0.45, podTop),
+        pt(podF - 0.45, podW - 0.45, podTop),
+        pt(podB + 0.45, podW - 0.45, podTop),
+      ],
+      roofAccentFill
+    );
+  } else {
+    // Subtle orange company roof accent bar near cab edge
+    fillPoly(
+      [
+        pt(cabSplitL - 2.25, -halfW + 0.75, zRoof),
+        pt(cabSplitL - 0.55, -halfW + 0.75, zRoof),
+        pt(cabSplitL - 0.55, halfW - 0.75, zRoof),
+        pt(cabSplitL - 2.25, halfW - 0.75, zRoof),
+      ],
+      roofAccentFill
+    );
+  }
 
-  // 5. Crisp floating courier & onboard cargo badge (`#2 • 14/20`) when active on route
-  if (typeof cargoCount === 'number') {
+  // 5. Crisp floating courier & onboard cargo badge (`#2 • 14/20`) when active on route (player vans only)
+  if (!isSupplyVan && typeof cargoCount === 'number') {
     const anchor = pt(-1.6, 0, zRoof + 4.8);
     drawCourierFloatingBadge(ctx, anchor, cargoCount, cargoCapacity, invScale, courierSlotIndex);
   }

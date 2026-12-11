@@ -159,6 +159,8 @@ export interface PixiCityBusInput {
 
 export interface PixiNpcCarInput {
   id: string;
+  vehicleRole?: 'car' | 'supply_van';
+  livery?: 'supply_green' | 'supply_blue';
   bodyType: 'hatchback' | 'sedan' | 'suv' | 'kombi';
   colorHex: string;
   x: number;
@@ -170,6 +172,8 @@ export interface PixiNpcCarInput {
   angle: number;
   wheelPhase: number;
   isBraking?: boolean;
+  /** False when parked in a lot or unloading in a delivery bay (switches off night headlights/taillights) */
+  lightsOn?: boolean;
 }
 
 export interface PixiDynamicEntitiesInput {
@@ -2468,15 +2472,29 @@ export class PixiCityStage {
           slot.sprite.tint = state.buildingAmbientTintHex;
         }
 
+        if (car.lightsOn === false) continue;
+
+        const isSupplyVan = car.vehicleRole === 'supply_van';
         const cosA = Math.cos(car.angle);
         const sinA = Math.sin(car.angle);
-        const hx = car.x + cosA * 7.6;
-        const hy = car.y + sinA * 7.6 - 3.6;
-        const rx = car.x - cosA * 7.4;
-        const ry = car.y - sinA * 7.4 - 3.6;
+        const frontOff = isSupplyVan ? 8.4 : 7.6;
+        const rearOff = isSupplyVan ? 8.2 : 7.4;
+        const zOff = isSupplyVan ? 4.0 : 3.6;
+        const hx = car.x + cosA * frontOff;
+        const hy = car.y + sinA * frontOff - zOff;
+        const rx = car.x - cosA * rearOff;
+        const ry = car.y - sinA * rearOff - zOff;
 
-        pushHeadlightCone(hx, hy, car.angle, 74, 42, 0xfff4d6, 0.78 * nightInt);
-        pushVehicleBloom(hx, hy, 7.2, 0xfff4d6, bloomScale * 1.25, carZ + 0.2);
+        pushHeadlightCone(
+          hx,
+          hy,
+          car.angle,
+          isSupplyVan ? 86 : 74,
+          isSupplyVan ? 48 : 42,
+          0xfff4d6,
+          0.78 * nightInt
+        );
+        pushVehicleBloom(hx, hy, isSupplyVan ? 8.0 : 7.2, 0xfff4d6, bloomScale * 1.25, carZ + 0.2);
         pushVehicleBloom(
           rx,
           ry,
@@ -3098,37 +3116,57 @@ export class PixiCityStage {
         }
 
         visibleNpcCarIds.add(car.id);
+        const isSupplyVan = car.vehicleRole === 'supply_van';
+        const worldW = isSupplyVan ? PARKED_VAN_WORLD_W : NPC_CAR_WORLD_W;
+        const worldH = isSupplyVan ? PARKED_VAN_WORLD_H : NPC_CAR_WORLD_H;
+        const originX = isSupplyVan ? PARKED_VAN_ORIGIN_X : NPC_CAR_ORIGIN_X;
+        const originY = isSupplyVan ? PARKED_VAN_ORIGIN_Y : NPC_CAR_ORIGIN_Y;
         const prevSlot = this.npcCarPool.get(car.id) ?? null;
-        const slot = this.ensureDynamicSlot(prevSlot, NPC_CAR_WORLD_W, NPC_CAR_WORLD_H, spriteScale);
+        const slot = this.ensureDynamicSlot(prevSlot, worldW, worldH, spriteScale);
         if (slot !== prevSlot) {
           this.npcCarPool.set(car.id, slot);
         }
 
         const wasVisible = slot.sprite.visible;
         const angleBucket = Math.round(car.angle * 28);
-        const carStateKey = `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
+        const carStateKey = isSupplyVan
+          ? `npc_van:${car.livery ?? 'supply_green'}:${angleBucket}:${spriteScale}`
+          : `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
         if (slot.lastStateKey !== carStateKey) {
           const cCtx = slot.ctx;
           cCtx.setTransform(1, 0, 0, 1, 0, 0);
           cCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
           cCtx.save();
           cCtx.scale(spriteScale, spriteScale);
-          drawIsometricNpcCar(cCtx, {
-            x: NPC_CAR_ORIGIN_X,
-            y: NPC_CAR_ORIGIN_Y,
-            angle: car.angle,
-            wheelPhase: 0,
-            bodyType: car.bodyType,
-            colorHex: car.colorHex,
-            isBraking: car.isBraking,
-          });
+          if (isSupplyVan) {
+            drawIsometricDeliveryVan(cCtx, {
+              x: originX,
+              y: originY,
+              angle: car.angle,
+              wheelPhase: 0,
+              condition: 'new',
+              tier: 'standard',
+              livery: car.livery ?? 'supply_green',
+              cargoCount: undefined,
+            });
+          } else {
+            drawIsometricNpcCar(cCtx, {
+              x: originX,
+              y: originY,
+              angle: car.angle,
+              wheelPhase: 0,
+              bodyType: car.bodyType,
+              colorHex: car.colorHex,
+              isBraking: car.isBraking,
+            });
+          }
           cCtx.restore();
           slot.source.update();
           slot.lastStateKey = carStateKey;
         }
 
-        slot.sprite.x = car.x - NPC_CAR_ORIGIN_X;
-        slot.sprite.y = car.y - NPC_CAR_ORIGIN_Y;
+        slot.sprite.x = car.x - originX;
+        slot.sprite.y = car.y - originY;
         const needsZUpdate =
           !wasVisible ||
           slot.lastScene3DKey !== this.currentScene3DKey ||
