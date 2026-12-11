@@ -92,6 +92,7 @@ import {
   COURIER_SLOT_INDICES,
   type CourierFleetStatusSnapshot,
   type CourierStartPoint,
+  type CourierTrafficObstacle,
   DELIVERY_PAUSE_SECONDS,
   type DeliveryStopInput,
   type FleetCourierSlotState,
@@ -1826,6 +1827,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
 
     const reusableArrowInput: ArrowInputVector = { x: 0, y: 0 };
     const reusableViewBounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+    const reusableCourierObstacles: CourierTrafficObstacle[] = [];
     const reusableBusObstacles: BusTrafficVehicleObstacle[] = [];
     const reusableNpcObstacles: NpcTrafficObstacle[] = [];
     let cachedIdleDepot: BaseDepotSpec | null = null;
@@ -1902,9 +1904,66 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
-      // Step every active courier (#1–#6) independently
+      // Step every active courier (#1–#6) independently with road-traffic yielding awareness
       let shouldFlushWearNow = false;
       if (simDt > 0) {
+        reusableCourierObstacles.length = 0;
+        if (cityBusesRef.current) {
+          const busesList = cityBusesRef.current.buses;
+          for (let i = 0; i < busesList.length; i++) {
+            const bus = busesList[i];
+            reusableCourierObstacles.push({
+              id: bus.id,
+              x: bus.x,
+              y: bus.y,
+              angle: bus.angle,
+              isLarge: true,
+              isOffLane:
+                bus.phase === 'parked_depot' ||
+                bus.phase === 'dwelling_stop' ||
+                bus.phase === 'waiting_merge',
+              priority: 'bus',
+            });
+          }
+        }
+        if (npcTrafficRef.current) {
+          const npcList = npcTrafficRef.current.cars;
+          for (let i = 0; i < npcList.length; i++) {
+            const car = npcList[i];
+            if (!car.active) continue;
+            reusableCourierObstacles.push({
+              id: car.id,
+              x: car.x,
+              y: car.y,
+              angle: car.angle,
+              isLarge: false,
+              isOffLane: false,
+              priority: 'npc',
+            });
+          }
+        }
+        for (const sIdx of COURIER_SLOT_INDICES) {
+          const otherEntry = fleet[sIdx];
+          if (
+            !otherEntry ||
+            !otherEntry.inRoute ||
+            !otherEntry.courier.active ||
+            otherEntry.courier.phase === 'idle'
+          ) {
+            continue;
+          }
+          const oc = otherEntry.courier;
+          reusableCourierObstacles.push({
+            id: `courier_${sIdx}`,
+            x: oc.x,
+            y: oc.y,
+            angle: oc.angle,
+            isLarge: oc.vehicleType === 'van',
+            isOffLane: oc.phase === 'delivering' || oc.missionKind === 'park_rack',
+            priority: 'courier',
+          });
+        }
+
         const ecoBeforeStep = propsRef.current.economyStateRef?.current;
         for (const slotIndex of COURIER_SLOT_INDICES) {
           const entry = fleet[slotIndex];
@@ -1957,7 +2016,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
             };
           }
 
-          const stepRes = stepCourierMissionWithSimDt(entry.courier, simDt);
+          const stepRes = stepCourierMissionWithSimDt(
+            entry.courier,
+            simDt,
+            reusableCourierObstacles
+          );
           entry.courier = stepRes.state;
           entry.inRoute = stepRes.state.active;
 

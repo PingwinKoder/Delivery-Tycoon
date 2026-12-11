@@ -134,6 +134,16 @@ export interface CourierTaskSelectionOptions {
   vehicle?: ActiveVehicleSelection;
 }
 
+export interface CourierTrafficObstacle {
+  id: string;
+  x: number;
+  y: number;
+  angle: number;
+  isLarge?: boolean;
+  isOffLane?: boolean;
+  priority: 'courier' | 'bus' | 'npc';
+}
+
 export interface CourierState {
   /** 1-based courier slot index (1 = Właściciel, 2..6 = Kurier #2..#6) */
   courierId: number;
@@ -195,6 +205,10 @@ export interface CourierState {
   cargo: CourierCargoItem[];
   /** True when the courier was recalled to Base due to end of seasonal workday */
   isForcedReturn: boolean;
+  /** Accumulated simulation seconds stopped/blocked by road traffic (anti-deadlock failsafe) */
+  trafficBlockedTimer?: number;
+  /** Remaining simulation seconds of temporary crossing/roundabout release to prevent delivery deadlock */
+  trafficReleaseTimer?: number;
 }
 
 export const COURIER_SLOT_INDICES = [1, 2, 3, 4, 5, 6] as const;
@@ -222,15 +236,15 @@ export interface DeliveryStopInput {
   items: CourierCargoItem[];
 }
 
-/** Bicycle courier cruising speed reduced by 10% (from 126 to 113 world px/s) */
-export const DEFAULT_COURIER_SPEED = 113;
+/** Bicycle courier cruising speed in world px/s */
+export const DEFAULT_COURIER_SPEED = 88;
 /** City & Cargo scooter cruising speeds in world px/s */
-export const SCOOTER_CITY_SPEED = SCOOTER_MODELS.scooter_city.speedPxPerSec; // 152
-export const SCOOTER_CARGO_SPEED = SCOOTER_MODELS.scooter_cargo.speedPxPerSec; // 168
-/** Delivery van cruising speed on city roads (~208 world px/s) */
-export const VAN_COURIER_SPEED = 208;
+export const SCOOTER_CITY_SPEED = SCOOTER_MODELS.scooter_city.speedPxPerSec; // 128
+export const SCOOTER_CARGO_SPEED = SCOOTER_MODELS.scooter_cargo.speedPxPerSec; // 142
+/** Delivery van cruising speed on city roads (170 world px/s) */
+export const VAN_COURIER_SPEED = 170;
 export const VAN_SPEED_MULTIPLIER = VAN_COURIER_SPEED / DEFAULT_COURIER_SPEED;
-export const DELIVERY_PAUSE_SECONDS = 1.8;
+export const DELIVERY_PAUSE_SECONDS = 1.4;
 /** Mechanic garage stop durations in simulation seconds */
 export const BIKE_REPAIR_SERVICE_PAUSE_SECONDS =
   BIKE_REPAIR_GAME_MINUTES / BASE_GAME_MINUTES_PER_REAL_SECOND;

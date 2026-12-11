@@ -1,6 +1,6 @@
 import type { Point, RoadEdge, RoadGraph, RoadNode } from '../types/roadGraph';
 import { BUS_STOPS, type BusStopLandmarkTag, type BusStopSpec } from './buildings';
-import { BUS_STATION, type BusBaySpot, canvasToIso, isoToCanvas } from './cityMap';
+import { BUS_STATION, type BusBaySpot, ROUNDABOUTS, canvasToIso, isoToCanvas } from './cityMap';
 import { applyRightHandLaneOffsets } from './trafficLanes';
 
 export type CityBusLineNumber = '101' | '102';
@@ -80,14 +80,15 @@ export interface CityBusFleetState {
 // Bus physical & simulation constants
 const BUS_HALF_LENGTH = 13.8;
 const BUS_HALF_WIDTH = 5.1;
-const BUS_CRUISE_SPEED = 46;
-const BUS_MANEUVER_SPEED = 24;
+const BUS_CRUISE_SPEED = 112;
+const BUS_CORNER_SPEED = 78;
+const BUS_MANEUVER_SPEED = 42;
 const BUS_STOP_DWELL_SEC = 5.5;
 const BUS_MERGE_MAX_WAIT_SEC = 8.0;
 const BUS_DEPOT_DAY_LAYOVER_SEC = 4.0;
 const BUS_CLEARANCE_MARGIN_ISO = 3.0;
-const BUS_FOLLOW_DIST = 32;
-const BUS_FOLLOW_STOP_DIST = 18;
+const BUS_FOLLOW_DIST = 46;
+const BUS_FOLLOW_STOP_DIST = 28;
 const BUS_FOLLOW_LATERAL_TOL = 11;
 const BUS_NIGHT_STOP_MINUTE = 23 * 60 + 45; // 23:45 — finish loop and park at depot
 const BUS_NIGHT_HARD_START_MINUTE = 30; // 00:30 — night parking window starts
@@ -314,6 +315,59 @@ function sampleLegAtDistance(
     y: last.y,
     angle: Math.atan2(last.y - prev.y, last.x - prev.x),
   };
+}
+
+/**
+ * Computes smooth look-ahead steering angle between rear-axle (-7 px) and front-axle (+12 px)
+ * points along the bus route leg so long buses enter curves and roundabouts smoothly.
+ */
+function computeBusLookAheadAngle(
+  leg: CityBusRouteLeg,
+  dist: number,
+  fallbackAngle: number
+): number {
+  const pBack = sampleLegAtDistance(leg, Math.max(0, dist - 7));
+  const pFront = sampleLegAtDistance(leg, Math.min(leg.totalLength, dist + 12));
+  const dx = pFront.x - pBack.x;
+  const dy = pFront.y - pBack.y;
+  if (dx * dx + dy * dy < 0.25) {
+    return fallbackAngle;
+  }
+  return Math.atan2(dy, dx);
+}
+
+/**
+ * Smoothly slows the bus to ~78 px/s when approaching sharp corners or circulating on roundabouts.
+ */
+function computeBusCornerSpeedCap(
+  leg: CityBusRouteLeg,
+  dist: number,
+  busU: number,
+  busV: number
+): number {
+  if (leg.kind !== 'road' || leg.totalLength <= 10) {
+    return leg.speedLimit;
+  }
+
+  // Slow naturally when on or entering a roundabout ring
+  for (let r = 0; r < ROUNDABOUTS.length; r++) {
+    const rb = ROUNDABOUTS[r];
+    if (Math.hypot(busU - rb.u, busV - rb.v) <= rb.outerAsphaltRadius + 16) {
+      return Math.min(leg.speedLimit, BUS_CORNER_SPEED);
+    }
+  }
+
+  // Look ahead ~28..36 px along the leg to anticipate corners smoothly
+  const curAngle = computeBusLookAheadAngle(leg, dist, 0);
+  const aheadDist = Math.min(leg.totalLength, dist + 32);
+  const aheadAngle = computeBusLookAheadAngle(leg, aheadDist, curAngle);
+  const turnRad = Math.abs(normalizeAngle(aheadAngle - curAngle));
+
+  if (turnRad <= 0.14) {
+    return leg.speedLimit;
+  }
+  const severity = clamp((turnRad - 0.14) / 0.72, 0, 1);
+  return leg.speedLimit - (leg.speedLimit - BUS_CORNER_SPEED) * severity;
 }
 
 function buildGraphAdjacency(graph: RoadGraph): {
@@ -1385,8 +1439,9 @@ export function stepCityBusFleet(
     }
 
     const followFactor = computeFollowingSpeedFactor(bus, fleet.buses, activeCouriers);
-    const targetSpeed = leg.speedLimit * followFactor;
-    const accelRate = targetSpeed < bus.speed ? 72 : 38;
+    const cornerSpeedCap = computeBusCornerSpeedCap(leg, bus.legDist, bus.u, bus.v);
+    const targetSpeed = Math.min(leg.speedLimit, cornerSpeedCap) * followFactor;
+    const accelRate = targetSpeed < bus.speed ? 135 : 68;
     const maxDelta = accelRate * simDt;
     if (targetSpeed > bus.speed) {
       bus.speed = Math.min(targetSpeed, bus.speed + maxDelta);
@@ -1454,11 +1509,13 @@ export function stepCityBusFleet(
       }
 
       const nextSample = sampleLegAtDistance(nextLeg, bus.legDist);
-      const smoothAngle = lerpAngle(bus.angle, nextSample.angle, Math.min(1, simDt * 10));
+      const nextLookAngle = computeBusLookAheadAngle(nextLeg, bus.legDist, nextSample.angle);
+      const smoothAngle = lerpAngle(bus.angle, nextLookAngle, Math.min(1, simDt * 12));
       syncBusSpatialState(bus, nextSample.x, nextSample.y, smoothAngle);
     } else {
       const sample = sampleLegAtDistance(leg, bus.legDist);
-      const smoothAngle = lerpAngle(bus.angle, sample.angle, Math.min(1, simDt * 11));
+      const lookAngle = computeBusLookAheadAngle(leg, bus.legDist, sample.angle);
+      const smoothAngle = lerpAngle(bus.angle, lookAngle, Math.min(1, simDt * 12));
       syncBusSpatialState(bus, sample.x, sample.y, smoothAngle);
     }
   }

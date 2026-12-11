@@ -233,6 +233,8 @@ interface DynamicSpriteSlot {
   scale: number;
   lastStateKey: string | null;
   lastScene3DKey: string | null;
+  lastZCalcX: number;
+  lastZCalcY: number;
 }
 
 type ShadowCaster =
@@ -345,6 +347,18 @@ function lerpTintHex(fromHex: number, toHex: number, t: number): number {
   const r = Math.round(r0 + (r1 - r0) * t);
   const g = Math.round(g0 + (g1 - g0) * t);
   const b = Math.round(b0 + (b1 - b0) * t);
+  return (r << 16) | (g << 8) | b;
+}
+
+/**
+ * Quantizes an RGB tint hex to steps of 8 per channel (~28 smooth steps between day & night)
+ * so dawn/dusk transitions never re-tint scene sprites every single frame on mobile GPUs.
+ */
+function quantizeTintHex(tintHex: number): number {
+  if (tintHex === 0xffffff) return 0xffffff;
+  const r = Math.min(255, Math.round(((tintHex >> 16) & 0xff) / 8) * 8);
+  const g = Math.min(255, Math.round(((tintHex >> 8) & 0xff) / 8) * 8);
+  const b = Math.min(255, Math.round((tintHex & 0xff) / 8) * 8);
   return (r << 16) | (g << 8) | b;
 }
 
@@ -706,6 +720,9 @@ export class PixiCityStage {
   private windowsNightVisible = false;
   private lastAppliedLampIntensityKey = -1;
   private lastAppliedWindowAlphaKey = -1;
+  private currentLampBulbAlpha = 0;
+  private currentLampBeamAlpha = 0;
+  private currentWindowAlpha = 0;
 
   private currentScene3DKey: string | null = null;
   private pendingScene3D: PendingScene3DSync | null = null;
@@ -2860,7 +2877,11 @@ export class PixiCityStage {
         this.activeCourierPool.set(c.slotIndex, slot);
       }
 
-      const courierStateKey = `${c.vehicleType}|${Math.round(c.angle * 28)}|${Math.floor(c.wheelPhase * 5) & 7}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.condition ?? ''}|${c.tier ?? ''}|${c.scooterModelId ?? ''}|${spriteScale}`;
+      const isVan = c.vehicleType === 'van';
+      const wheelBucket = isVan ? Math.floor(c.wheelPhase * 1.0) & 3 : 0;
+      const courierStateKey = isVan
+        ? `${c.vehicleType}|${Math.round(c.angle * 28)}|${wheelBucket}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.condition ?? ''}|${c.tier ?? ''}|${spriteScale}`
+        : `${c.vehicleType}|${Math.round(c.angle * 28)}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.scooterModelId ?? ''}|${spriteScale}`;
       if (slot.lastStateKey !== courierStateKey) {
         const cCtx = slot.ctx;
         cCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2874,12 +2895,12 @@ export class PixiCityStage {
           (ACTIVE_COURIER_ORIGIN_X - c.x) * spriteScale,
           (ACTIVE_COURIER_ORIGIN_Y - c.y) * spriteScale
         );
-        if (c.vehicleType === 'van') {
+        if (isVan) {
           drawIsometricDeliveryVan(cCtx, {
             x: c.x,
             y: c.y,
             angle: c.angle,
-            wheelPhase: c.wheelPhase,
+            wheelPhase: wheelBucket * (Math.PI * 0.5),
             isDelivering: c.isDelivering,
             condition: c.condition ?? 'used',
             tier: c.tier ?? 'standard',
@@ -2893,7 +2914,7 @@ export class PixiCityStage {
             y: c.y,
             angle: c.angle,
             withRider: c.withRider,
-            wheelPhase: c.wheelPhase,
+            wheelPhase: 0,
             modelId: c.scooterModelId ?? 'scooter_city',
             isDelivering: c.isDelivering,
             courierSlotIndex: c.slotIndex,
@@ -2906,7 +2927,7 @@ export class PixiCityStage {
             y: c.y,
             angle: c.angle,
             withRider: c.withRider,
-            wheelPhase: c.wheelPhase,
+            wheelPhase: 0,
             isDelivering: c.isDelivering,
             courierSlotIndex: c.slotIndex,
             cargoCount: undefined,
@@ -3000,10 +3021,13 @@ export class PixiCityStage {
 
         const prevSlot = this.busPool.get(bus.id) ?? null;
         const slot = this.ensureDynamicSlot(prevSlot, BUS_WORLD_W, BUS_WORLD_H, spriteScale);
-        this.busPool.set(bus.id, slot);
+        if (slot !== prevSlot) {
+          this.busPool.set(bus.id, slot);
+        }
 
+        const wasVisible = slot.sprite.visible;
         const angleBucket = Math.round(bus.angle * 40);
-        const wheelBucket = Math.round(bus.wheelPhase * 4);
+        const wheelBucket = Math.floor(bus.wheelPhase * 1.0) & 3;
         const busStateKey = `bus:${bus.lineNumber}:${angleBucket}:${wheelBucket}:${bus.leftBlinkerOn ? 1 : 0}:${bus.isStopped ? 1 : 0}:${bus.interiorLightsOn ? 1 : 0}:${spriteScale}`;
         if (slot.lastStateKey !== busStateKey) {
           const bCtx = slot.ctx;
@@ -3015,7 +3039,7 @@ export class PixiCityStage {
             x: BUS_ORIGIN_X,
             y: BUS_ORIGIN_Y,
             angle: bus.angle,
-            wheelPhase: bus.wheelPhase,
+            wheelPhase: wheelBucket * (Math.PI * 0.5),
             lineNumber: bus.lineNumber,
             interiorLightsOn: Boolean(bus.interiorLightsOn),
             leftBlinkerOn: bus.leftBlinkerOn,
@@ -3028,9 +3052,19 @@ export class PixiCityStage {
 
         slot.sprite.x = bus.x - BUS_ORIGIN_X;
         slot.sprite.y = bus.y - BUS_ORIGIN_Y;
-        const busZ = this.computeDynamicZIndex(bus);
-        if (Math.abs(slot.sprite.zIndex - busZ) > 1e-4) {
-          slot.sprite.zIndex = busZ;
+        const needsZUpdate =
+          !wasVisible ||
+          slot.lastScene3DKey !== this.currentScene3DKey ||
+          Number.isNaN(slot.lastZCalcX) ||
+          Math.hypot(bus.x - slot.lastZCalcX, bus.y - slot.lastZCalcY) >= 7;
+        if (needsZUpdate) {
+          const busZ = this.computeDynamicZIndex(bus);
+          if (Math.abs(slot.sprite.zIndex - busZ) > 1e-4) {
+            slot.sprite.zIndex = busZ;
+          }
+          slot.lastZCalcX = bus.x;
+          slot.lastZCalcY = bus.y;
+          slot.lastScene3DKey = this.currentScene3DKey;
         }
         slot.sprite.visible = true;
       }
@@ -3072,8 +3106,9 @@ export class PixiCityStage {
           this.npcCarPool.set(car.id, slot);
         }
 
-        const angleBucket = Math.round(car.angle * 16);
-        const wheelBucket = Math.floor(car.wheelPhase * 3) & 3;
+        const wasVisible = slot.sprite.visible;
+        const angleBucket = Math.round(car.angle * 28);
+        const wheelBucket = Math.floor(car.wheelPhase * 0.75) & 3;
         const carStateKey = `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${wheelBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
         if (slot.lastStateKey !== carStateKey) {
           const cCtx = slot.ctx;
@@ -3085,7 +3120,7 @@ export class PixiCityStage {
             x: NPC_CAR_ORIGIN_X,
             y: NPC_CAR_ORIGIN_Y,
             angle: car.angle,
-            wheelPhase: car.wheelPhase,
+            wheelPhase: wheelBucket * (Math.PI * 0.5),
             bodyType: car.bodyType,
             colorHex: car.colorHex,
             isBraking: car.isBraking,
@@ -3097,9 +3132,19 @@ export class PixiCityStage {
 
         slot.sprite.x = car.x - NPC_CAR_ORIGIN_X;
         slot.sprite.y = car.y - NPC_CAR_ORIGIN_Y;
-        const carZ = this.computeDynamicZIndex(car);
-        if (Math.abs(slot.sprite.zIndex - carZ) > 1e-4) {
-          slot.sprite.zIndex = carZ;
+        const needsZUpdate =
+          !wasVisible ||
+          slot.lastScene3DKey !== this.currentScene3DKey ||
+          Number.isNaN(slot.lastZCalcX) ||
+          Math.hypot(car.x - slot.lastZCalcX, car.y - slot.lastZCalcY) >= 7;
+        if (needsZUpdate) {
+          const carZ = this.computeDynamicZIndex(car);
+          if (Math.abs(slot.sprite.zIndex - carZ) > 1e-4) {
+            slot.sprite.zIndex = carZ;
+          }
+          slot.lastZCalcX = car.x;
+          slot.lastZCalcY = car.y;
+          slot.lastScene3DKey = this.currentScene3DKey;
         }
         slot.sprite.visible = true;
       }
@@ -3221,6 +3266,7 @@ export class PixiCityStage {
     const sprites = this.staticSprites;
     const items = this.staticDepthItems;
     const count = Math.min(sprites.length, items.length);
+    const activeTint = this.currentBuildingTintHex;
     for (let i = 0; i < count; i++) {
       const item = items[i];
       const visible = !(
@@ -3231,41 +3277,60 @@ export class PixiCityStage {
       );
       const sp = sprites[i];
       if (sp.visible !== visible) {
+        if (visible && sp.tint !== activeTint) {
+          sp.tint = activeTint;
+        }
         sp.visible = visible;
       }
     }
 
     // Frustum culling for in-scene additive night sprites (bulbs, lamp cones & glowing windows)
+    // Sync current dawn/dusk alpha immediately whenever a sprite enters the viewport.
     const lampsActive = this.lampsNightVisible;
+    const bulbAlpha = this.currentLampBulbAlpha;
     const bulbs = this.staticLampBulbSprites;
     for (let i = 0; i < bulbs.length; i++) {
       const e = bulbs[i];
       const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
       e.inViewport = inView;
       const vis = lampsActive && inView;
+      if (vis) {
+        const targetAlpha = bulbAlpha * e.alphaScale;
+        if (Math.abs(e.sprite.alpha - targetAlpha) > 1e-4) {
+          e.sprite.alpha = targetAlpha;
+        }
+      }
       if (e.sprite.visible !== vis) {
         e.sprite.visible = vis;
       }
     }
 
+    const beamAlpha = this.currentLampBeamAlpha;
     const beams = this.staticLampBeamSprites;
     for (let i = 0; i < beams.length; i++) {
       const e = beams[i];
       const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
       e.inViewport = inView;
       const vis = lampsActive && inView;
+      if (vis && Math.abs(e.sprite.alpha - beamAlpha) > 1e-4) {
+        e.sprite.alpha = beamAlpha;
+      }
       if (e.sprite.visible !== vis) {
         e.sprite.visible = vis;
       }
     }
 
     const windowsActive = this.windowsNightVisible;
+    const winAlpha = this.currentWindowAlpha;
     const windows = this.buildingWindowSprites;
     for (let i = 0; i < windows.length; i++) {
       const e = windows[i];
       const inView = !(e.maxX < sMinX || e.minX > sMaxX || e.maxY < sMinY || e.minY > sMaxY);
       e.inViewport = inView;
       const vis = windowsActive && inView;
+      if (vis && Math.abs(e.sprite.alpha - winAlpha) > 1e-4) {
+        e.sprite.alpha = winAlpha;
+      }
       if (e.sprite.visible !== vis) {
         e.sprite.visible = vis;
       }
@@ -3521,8 +3586,8 @@ export class PixiCityStage {
     mesh.tint = shadowTintHex;
 
     if (
-      Math.abs(shadowDx - this.lastShadowDx) <= 0.0008 &&
-      Math.abs(shadowDy - this.lastShadowDy) <= 0.0008
+      Math.abs(shadowDx - this.lastShadowDx) <= 0.0016 &&
+      Math.abs(shadowDy - this.lastShadowDy) <= 0.0016
     ) {
       return;
     }
@@ -3814,46 +3879,65 @@ export class PixiCityStage {
   }
 
   private applyBuildingAmbientTint(tintHex: number): void {
-    if (tintHex === this.currentBuildingTintHex) return;
-    this.currentBuildingTintHex = tintHex;
+    const quantized = quantizeTintHex(tintHex);
+    if (quantized === this.currentBuildingTintHex) return;
+    this.currentBuildingTintHex = quantized;
 
-    for (let i = 0; i < this.staticSprites.length; i++) {
-      this.staticSprites[i].tint = tintHex;
+    // Update tint ONLY on static sprites currently visible in the viewport (off-screen sprites sync on entry)
+    const sprites = this.staticSprites;
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      if (sp.visible) {
+        sp.tint = quantized;
+      }
     }
     if (this.bikeRackSlot) {
-      this.bikeRackSlot.sprite.tint = tintHex;
+      this.bikeRackSlot.sprite.tint = quantized;
     }
     for (const slot of this.parkedVanPool.values()) {
-      slot.sprite.tint = tintHex;
+      slot.sprite.tint = quantized;
     }
     for (const slot of this.busPool.values()) {
-      slot.sprite.tint = tintHex;
+      slot.sprite.tint = quantized;
     }
     for (const slot of this.npcCarPool.values()) {
-      slot.sprite.tint = tintHex;
+      slot.sprite.tint = quantized;
     }
   }
 
   private applyStaticLampLightVisibility(nightIntensity: number): void {
-    const key = nightIntensity <= 0.01 ? 0 : Math.round(nightIntensity * 200);
+    const key = nightIntensity <= 0.01 ? 0 : Math.round(nightIntensity * 28);
     if (key === this.lastAppliedLampIntensityKey) return;
     this.lastAppliedLampIntensityKey = key;
 
     const visible = key > 0;
     this.lampsNightVisible = visible;
-    const bulbBaseAlpha = 0.22 * nightIntensity;
-    for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
-      const entry = this.staticLampBulbSprites[i];
-      entry.sprite.visible = visible && entry.inViewport;
+    const bulbBaseAlpha = visible ? 0.22 * nightIntensity : 0;
+    const beamAlpha = visible ? 0.08 * nightIntensity : 0;
+    this.currentLampBulbAlpha = bulbBaseAlpha;
+    this.currentLampBeamAlpha = beamAlpha;
+
+    const bulbs = this.staticLampBulbSprites;
+    for (let i = 0; i < bulbs.length; i++) {
+      const entry = bulbs[i];
+      if (!entry.inViewport) {
+        if (entry.sprite.visible) entry.sprite.visible = false;
+        continue;
+      }
+      entry.sprite.visible = visible;
       if (visible) {
         entry.sprite.alpha = bulbBaseAlpha * entry.alphaScale;
       }
     }
 
-    const beamAlpha = 0.08 * nightIntensity;
-    for (let i = 0; i < this.staticLampBeamSprites.length; i++) {
-      const entry = this.staticLampBeamSprites[i];
-      entry.sprite.visible = visible && entry.inViewport;
+    const beams = this.staticLampBeamSprites;
+    for (let i = 0; i < beams.length; i++) {
+      const entry = beams[i];
+      if (!entry.inViewport) {
+        if (entry.sprite.visible) entry.sprite.visible = false;
+        continue;
+      }
+      entry.sprite.visible = visible;
       if (visible) {
         entry.sprite.alpha = beamAlpha;
       }
@@ -3861,15 +3945,22 @@ export class PixiCityStage {
   }
 
   private applyBuildingWindowVisibility(warmWindowAlpha: number): void {
-    const key = warmWindowAlpha <= 0.01 ? 0 : Math.round(warmWindowAlpha * 200);
+    const key = warmWindowAlpha <= 0.01 ? 0 : Math.round(warmWindowAlpha * 28);
     if (key === this.lastAppliedWindowAlphaKey) return;
     this.lastAppliedWindowAlphaKey = key;
 
     const visible = key > 0;
     this.windowsNightVisible = visible;
-    for (let i = 0; i < this.buildingWindowSprites.length; i++) {
-      const entry = this.buildingWindowSprites[i];
-      entry.sprite.visible = visible && entry.inViewport;
+    this.currentWindowAlpha = visible ? warmWindowAlpha : 0;
+
+    const windows = this.buildingWindowSprites;
+    for (let i = 0; i < windows.length; i++) {
+      const entry = windows[i];
+      if (!entry.inViewport) {
+        if (entry.sprite.visible) entry.sprite.visible = false;
+        continue;
+      }
+      entry.sprite.visible = visible;
       if (visible) {
         entry.sprite.alpha = warmWindowAlpha;
       }
@@ -4095,6 +4186,8 @@ export class PixiCityStage {
       scale,
       lastStateKey: null,
       lastScene3DKey: null,
+      lastZCalcX: NaN,
+      lastZCalcY: NaN,
     };
   }
 
@@ -4197,6 +4290,9 @@ export class PixiCityStage {
     this.windowsNightVisible = false;
     this.lastAppliedLampIntensityKey = -1;
     this.lastAppliedWindowAlphaKey = -1;
+    this.currentLampBulbAlpha = 0;
+    this.currentLampBeamAlpha = 0;
+    this.currentWindowAlpha = 0;
 
     // 2. Remove & destroy ONLY static sprites + in-scene lamp bulbs/beams & glowing window sprites
     for (let i = 0; i < this.staticSprites.length; i++) {

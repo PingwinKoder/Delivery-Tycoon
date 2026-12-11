@@ -100,19 +100,20 @@ const CAR_HALF_LENGTH = 8.2;
 const CAR_HALF_WIDTH = 4.1;
 const MIN_SPAWN_SPACING = 65;
 
-const AVENUE_BASE_SPEED = 62; // ~56..68 px/s with per-car multiplier
-const LOCAL_BASE_SPEED = 48; // ~44..52 px/s with per-car multiplier
+const AVENUE_BASE_SPEED = 145; // ~133..157 px/s with per-car multiplier
+const LOCAL_BASE_SPEED = 108; // ~99..117 px/s with per-car multiplier
+const ROUNDABOUT_BASE_SPEED = 92; // smooth roundabout ring cruising speed
 
-const FOLLOW_DIST_CAR = 30;
-const FOLLOW_DIST_LARGE = 34;
-const FOLLOW_STOP_CAR = 20;
-const FOLLOW_STOP_LARGE = 23;
+const FOLLOW_DIST_CAR = 44;
+const FOLLOW_DIST_LARGE = 50;
+const FOLLOW_STOP_CAR = 23;
+const FOLLOW_STOP_LARGE = 27;
 const FOLLOW_LATERAL_CAR = 9.5;
 const FOLLOW_LATERAL_LARGE = 11.5;
 
 const ROUNDABOUT_YIELD_DIST_MIN = 86;
 const ROUNDABOUT_YIELD_DIST_MAX = 108;
-const ROUNDABOUT_CONFLICT_RADIUS = 52;
+const ROUNDABOUT_CONFLICT_RADIUS = 68;
 const DEADLOCK_TIMEOUT_SEC = 2.2;
 const DEADLOCK_RELEASE_SEC = 1.4;
 const PERIPHERY_MARGIN_PX = 310;
@@ -473,9 +474,11 @@ function compileClosedLoopFromWaypoints(
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
     const spec = classifyRoadSegment(a, b);
     const baseSpeed =
-      spec.roadClass === 'avenue' || spec.roadClass === 'roundabout'
-        ? AVENUE_BASE_SPEED
-        : LOCAL_BASE_SPEED;
+      spec.roadClass === 'roundabout'
+        ? ROUNDABOUT_BASE_SPEED
+        : spec.roadClass === 'avenue'
+          ? AVENUE_BASE_SPEED
+          : LOCAL_BASE_SPEED;
     const mid: Point = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
     const isPeriphery = !isPointInsideMap(mid, PERIPHERY_MARGIN_PX);
     if (isPeriphery) hasPeriphery = true;
@@ -590,6 +593,43 @@ function sampleLoopAtDistance(
     isPeriphery: loop.segIsPeriphery[0] ?? false,
     wrappedDist: 0,
   };
+}
+
+/**
+ * Computes smooth look-ahead steering angle from rear-axle (-5 px) to front-axle (+9 px)
+ * along the closed loop so cars glide smoothly through intersections and roundabouts.
+ */
+function computeCarLookAheadAngle(
+  loop: NpcTrafficRouteLoop,
+  routeDist: number,
+  fallbackAngle: number
+): number {
+  const pBack = sampleLoopAtDistance(loop, routeDist - 5);
+  const pFront = sampleLoopAtDistance(loop, routeDist + 9);
+  const dx = pFront.x - pBack.x;
+  const dy = pFront.y - pBack.y;
+  if (dx * dx + dy * dy < 0.25) {
+    return fallbackAngle;
+  }
+  return Math.atan2(dy, dx);
+}
+
+/**
+ * Anticipates upcoming curves (~30 px ahead) and gently reduces speed into 90° corners and roundabouts.
+ */
+function computeCarCornerSpeedFactor(
+  loop: NpcTrafficRouteLoop,
+  routeDist: number
+): number {
+  const curAngle = computeCarLookAheadAngle(loop, routeDist, 0);
+  const aheadAngle = computeCarLookAheadAngle(loop, routeDist + 30, curAngle);
+  const turnRad = Math.abs(normalizeAngle(aheadAngle - curAngle));
+  if (turnRad <= 0.16) {
+    return 1;
+  }
+  const severity = clamp((turnRad - 0.16) / 0.78, 0, 1);
+  // Smoothly reduce speed down to ~66% on tight 90° turns
+  return 1 - 0.34 * severity;
 }
 
 function syncCarSpatialState(car: NpcCarEntity, x: number, y: number, angle: number): void {
@@ -1121,7 +1161,8 @@ export function stepNpcTrafficState(
       car.deadlockReleaseTimer = Math.max(0, car.deadlockReleaseTimer - simDt);
     }
 
-    const cruiseSpeed = currentSample.baseSpeed * car.speedMultiplier;
+    const cornerFactor = computeCarCornerSpeedFactor(loop, car.routeDist);
+    const cruiseSpeed = currentSample.baseSpeed * car.speedMultiplier * cornerFactor;
     let followSpeedFactor = 1;
     let blockedBySameLaneFollow = false;
     let blockedByCrossingOrRoundabout = false;
@@ -1155,7 +1196,7 @@ export function stepNpcTrafficState(
       const dx = obs.x - car.x;
       const dy = obs.y - car.y;
       const dist = Math.hypot(dx, dy);
-      if (dist <= 0.5 || dist > 44) continue;
+      if (dist <= 0.5 || dist > 56) continue;
 
       const fwdDot = (dx * fwdX + dy * fwdY) / dist;
       const lateral = Math.abs(-dx * fwdY + dy * fwdX);
@@ -1225,7 +1266,7 @@ export function stepNpcTrafficState(
     }
 
     const targetSpeed = cruiseSpeed * speedFactor;
-    const accelRate = targetSpeed < car.speed ? 120 : 54;
+    const accelRate = targetSpeed < car.speed ? 210 : 95;
     const maxDelta = accelRate * simDt;
     if (targetSpeed > car.speed) {
       car.speed = Math.min(targetSpeed, car.speed + maxDelta);
@@ -1240,7 +1281,8 @@ export function stepNpcTrafficState(
     car.wheelPhase += moveDist * 0.32;
 
     const nextSample = sampleLoopAtDistance(loop, car.routeDist);
-    const smoothAngle = lerpAngle(car.angle, nextSample.angle, Math.min(1, simDt * 13));
+    const lookAheadAngle = computeCarLookAheadAngle(loop, car.routeDist, nextSample.angle);
+    const smoothAngle = lerpAngle(car.angle, lookAheadAngle, Math.min(1, simDt * 14));
     syncCarSpatialState(car, nextSample.x, nextSample.y, smoothAngle);
   }
 }

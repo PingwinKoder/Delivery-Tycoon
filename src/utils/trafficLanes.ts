@@ -204,7 +204,7 @@ export function getLaneLateralOffsetIso(
       if (laneIndex === 1) {
         return 8.0; // Cleanly centered in left lane between centerline (+2) and dashed divider (+13.5)
       }
-      return vehicleClass === 'bicycle' ? 20.5 : 19.2;
+      return vehicleClass === 'bicycle' ? 22.2 : 19.2;
     }
 
     case 'roundabout': {
@@ -213,12 +213,12 @@ export function getLaneLateralOffsetIso(
       if (laneIndex === 1) {
         return vehicleClass === 'bicycle' ? -10.5 : -11.5; // r ≈ 50.5 / 49.5 on inner ring
       }
-      return vehicleClass === 'bicycle' ? 14.5 : 11.5; // r ≈ 75.5 / 72.5 on outer ring
+      return vehicleClass === 'bicycle' ? 16.0 : 11.5; // r ≈ 77.0 / 72.5 on outer ring
     }
 
     case 'local': {
       // Asphalt half-width = 16 (dashed centerline at 0, shoulder at ±13.4)
-      return vehicleClass === 'bicycle' ? 10.6 : 8.0;
+      return vehicleClass === 'bicycle' ? 11.8 : 8.0;
     }
 
     case 'access': {
@@ -668,7 +668,7 @@ export function applyRightHandLaneOffsets(
         prev.tEnd = Math.max(0, sIn.len - (rP0 - rb.ringRadius));
         prev.endPoint = p0;
 
-        const filletSteps = 5;
+        const filletSteps = 8;
         item.entryCurve = [];
         for (let k = 0; k <= filletSteps; k++) {
           item.entryCurve.push(evalQuadBezier(p0, p1, p2, k / filletSteps));
@@ -719,7 +719,7 @@ export function applyRightHandLaneOffsets(
         next.tStart = Math.min(sOut.len, Math.max(0, rQ2 - rb.ringRadius));
         next.startPoint = q2;
 
-        const filletSteps = 5;
+        const filletSteps = 8;
         item.exitCurve = [];
         for (let k = 0; k <= filletSteps; k++) {
           item.exitCurve.push(evalQuadBezier(q0, q1, q2, k / filletSteps));
@@ -842,7 +842,7 @@ export function applyRightHandLaneOffsets(
       const R = item.radius;
       const arcSpan = item.arcEndAngle - item.arcStartAngle;
       if (arcSpan > 0.02) {
-        const arcSteps = Math.max(2, Math.ceil(arcSpan / (Math.PI / 18))); // ~10° increments
+        const arcSteps = Math.max(2, Math.ceil(arcSpan / (Math.PI / 36))); // ~5° increments
         for (let k = 0; k <= arcSteps; k++) {
           const theta = item.arcStartAngle + (arcSpan * k) / arcSteps;
           pushIso({

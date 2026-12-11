@@ -1,7 +1,7 @@
 import { type Building, formatBuildingAddress } from '../../types/building';
 import type { ActiveVehicleSelection, ScooterModelId } from '../../types/orders';
 import type { Point, RoadGraph } from '../../types/roadGraph';
-import type { BaseDepotSpec } from '../cityMap';
+import { type BaseDepotSpec, ROUNDABOUTS, canvasToIso } from '../cityMap';
 import { BASE_GAME_MINUTES_PER_REAL_SECOND } from '../gameClock';
 import {
   BIKE_REPAIR_GAME_MINUTES,
@@ -47,6 +47,7 @@ import {
   type CourierStartPoint,
   type CourierState,
   type CourierStepResult,
+  type CourierTrafficObstacle,
   type DeliveryStopInput,
   getCourierCapacityForVehicle,
   getCourierSpeedForVehicle,
@@ -1399,6 +1400,147 @@ function computeDesiredCourierSpeed(
   return Math.max(MIN_APPROACH_SPEED, desiredSpeed);
 }
 
+/**
+ * Computes polite road-traffic speed factor (0..1) and updates anti-deadlock timers for a driving courier:
+ * 1. Roundabout entry yield (give way to vehicles already circulating on the ring from the left within 64 px).
+ * 2. Safe same-lane following distance (vans/scooters behind traffic, bikes behind curb-side bikes/scooters while
+ *    ignoring cars driving further from the curb at lateral > 6.5).
+ * 3. Avoiding T-boning a crossing vehicle directly ahead inside an intersection.
+ * 4. Anti-deadlock failsafe (> 2.2s blocked -> 1.6s crossing/roundabout release so deliveries never stall).
+ */
+function computeCourierTrafficSpeedControl(
+  state: CourierState,
+  dt: number,
+  trafficObstacles: readonly CourierTrafficObstacle[] | undefined
+): {
+  speedFactor: number;
+  nextBlockedTimer: number;
+  nextReleaseTimer: number;
+} {
+  let releaseTimer = Math.max(0, (state.trafficReleaseTimer ?? 0) - dt);
+  let blockedTimer = state.trafficBlockedTimer ?? 0;
+
+  if (
+    !trafficObstacles ||
+    trafficObstacles.length === 0 ||
+    state.missionKind === 'park_rack' ||
+    (state.phase !== 'outbound' && state.phase !== 'returning')
+  ) {
+    return { speedFactor: 1, nextBlockedTimer: 0, nextReleaseTimer: releaseTimer };
+  }
+
+  const selfId = `courier_${state.courierId}`;
+  const fwdX = Math.cos(state.angle);
+  const fwdY = Math.sin(state.angle);
+  const isBike = state.vehicleType === 'bike';
+  const isVan = state.vehicleType === 'van';
+
+  let followFactor = 1;
+  let blockedByCrossingOrRoundabout = false;
+
+  // 1. Roundabout entry yield (distIso 84..108, heading inward toward center, conflict radius 64 px)
+  if (releaseTimer <= 0) {
+    const isoPos = canvasToIso(state.x, state.y);
+    const rawU = fwdX * 0.5 + fwdY;
+    const rawV = fwdX * 0.5 - fwdY;
+    const isoLen = Math.hypot(rawU, rawV) || 1;
+    const uFwd = rawU / isoLen;
+    const vFwd = rawV / isoLen;
+
+    for (let r = 0; r < ROUNDABOUTS.length; r++) {
+      const rb = ROUNDABOUTS[r];
+      const du = isoPos.u - rb.u;
+      const dv = isoPos.v - rb.v;
+      const distIso = Math.hypot(du, dv);
+      if (distIso < 84 || distIso > 108) continue;
+
+      const inwardDot = (du * uFwd + dv * vFwd) / distIso;
+      if (inwardDot > -0.55) continue;
+
+      const courierTheta = Math.atan2(dv, du);
+      for (let i = 0; i < trafficObstacles.length; i++) {
+        const obs = trafficObstacles[i];
+        if (obs.isOffLane || obs.id === selfId) continue;
+
+        const worldDist = Math.hypot(obs.x - state.x, obs.y - state.y);
+        if (worldDist > 64) continue;
+
+        const oIso = canvasToIso(obs.x, obs.y);
+        const oDu = oIso.u - rb.u;
+        const oDv = oIso.v - rb.v;
+        const oDist = Math.hypot(oDu, oDv);
+        if (oDist < rb.innerCurbRadius - 6 || oDist > rb.outerAsphaltRadius + 8) continue;
+
+        const obsTheta = Math.atan2(oDv, oDu);
+        let dTheta = courierTheta - obsTheta;
+        while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+        while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+
+        if (dTheta >= -0.15 && dTheta <= 1.25) {
+          blockedByCrossingOrRoundabout = true;
+          break;
+        }
+      }
+      if (blockedByCrossingOrRoundabout) break;
+    }
+  }
+
+  // 2 & 3. Same-lane following distance & crossing collision avoidance
+  const maxSameLaneLateral = isBike ? 6.5 : 9.5;
+  for (let i = 0; i < trafficObstacles.length; i++) {
+    const obs = trafficObstacles[i];
+    if (obs.isOffLane || obs.id === selfId) continue;
+
+    const dx = obs.x - state.x;
+    const dy = obs.y - state.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= 0.5 || dist > 44) continue;
+
+    const fwdDot = (dx * fwdX + dy * fwdY) / dist;
+    if (fwdDot <= 0.65) continue;
+
+    const lateral = Math.abs(-dx * fwdY + dy * fwdX);
+    const headingDot = fwdX * Math.cos(obs.angle) + fwdY * Math.sin(obs.angle);
+
+    // Case A: Same-lane following ahead (always checked; bikes ignore traffic further from curb)
+    if (fwdDot > 0.78 && headingDot > 0.45) {
+      if (lateral > maxSameLaneLateral) continue;
+      const triggerDist = isVan || obs.isLarge ? 40 : 32;
+      if (dist >= triggerDist) continue;
+      const stopDist = isVan || obs.isLarge ? 26 : 22;
+      const f = Math.max(0, Math.min(1, (dist - stopDist) / (triggerDist - stopDist)));
+      if (f < followFactor) {
+        followFactor = f;
+      }
+      continue;
+    }
+
+    // Case B: Crossing vehicle passing directly in front of courier's nose at an intersection
+    if (releaseTimer <= 0 && dist < 28 && headingDot > -0.65 && lateral < 13) {
+      blockedByCrossingOrRoundabout = true;
+    }
+  }
+
+  // 4. Anti-deadlock failsafe for player couriers (> 2.2s stopped -> 1.6s crossing/roundabout release)
+  let speedFactor = blockedByCrossingOrRoundabout ? 0 : followFactor;
+  if (speedFactor < 0.08 && blockedByCrossingOrRoundabout) {
+    blockedTimer += dt;
+    if (blockedTimer >= 2.2) {
+      releaseTimer = 1.6;
+      blockedTimer = 0;
+      speedFactor = Math.min(followFactor, 0.85);
+    }
+  } else if (state.currentSpeed > 10 || !blockedByCrossingOrRoundabout) {
+    blockedTimer = Math.max(0, blockedTimer - dt * 2.0);
+  }
+
+  return {
+    speedFactor,
+    nextBlockedTimer: blockedTimer,
+    nextReleaseTimer: releaseTimer,
+  };
+}
+
 export function computeScaledSimDt(rawRealDt: number, speedMultiplier = 1): number {
   if (!Number.isFinite(rawRealDt) || !Number.isFinite(speedMultiplier) || speedMultiplier <= 0) {
     return 0;
@@ -1416,7 +1558,8 @@ function stepCourierBySimDtInternal(
   state: CourierState,
   dt: number,
   events: CourierSimEvent[],
-  metrics: { distanceMoved: number }
+  metrics: { distanceMoved: number },
+  trafficObstacles?: readonly CourierTrafficObstacle[]
 ): CourierState {
   if (!state.active || state.phase === 'idle' || dt <= 0) {
     return state;
@@ -1459,7 +1602,7 @@ function stepCourierBySimDtInternal(
           state.wheelPhase
         );
         return leftoverDt > 1e-6
-          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics)
+          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics, trafficObstacles)
           : returnState;
       }
 
@@ -1483,7 +1626,7 @@ function stepCourierBySimDtInternal(
           state.wheelPhase
         );
         return leftoverDt > 1e-6
-          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics)
+          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics, trafficObstacles)
           : returnState;
       }
 
@@ -1502,7 +1645,7 @@ function stepCourierBySimDtInternal(
             }
           );
           return leftoverDt > 1e-6
-            ? stepCourierBySimDtInternal(nextLegState, leftoverDt, events, metrics)
+            ? stepCourierBySimDtInternal(nextLegState, leftoverDt, events, metrics, trafficObstacles)
             : nextLegState;
         }
         if (state.cargo.length > 0) {
@@ -1595,7 +1738,7 @@ function stepCourierBySimDtInternal(
             }
           );
           return leftoverDt > 1e-6
-            ? stepCourierBySimDtInternal(nextLegState, leftoverDt, events, metrics)
+            ? stepCourierBySimDtInternal(nextLegState, leftoverDt, events, metrics, trafficObstacles)
             : nextLegState;
         }
 
@@ -1607,14 +1750,14 @@ function stepCourierBySimDtInternal(
           state.wheelPhase
         );
         return leftoverDt > 1e-6
-          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics)
+          ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics, trafficObstacles)
           : returnState;
       }
     }
 
     const returnState = beginReturnLeg(state, state.wheelPhase);
     return leftoverDt > 1e-6
-      ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics)
+      ? stepCourierBySimDtInternal(returnState, leftoverDt, events, metrics, trafficObstacles)
       : returnState;
   }
 
@@ -1646,18 +1789,25 @@ function stepCourierBySimDtInternal(
     );
   }
 
-  // Smooth acceleration, corner slowdown & stop braking (scales naturally with 1x/2x/4x simDt)
-  const desiredSpeed = computeDesiredCourierSpeed(
+  // Smooth acceleration, corner slowdown, stop braking & polite road-traffic yielding
+  const baseDesiredSpeed = computeDesiredCourierSpeed(
     state,
     state.segmentIndex,
     state.distanceInSegment
   );
+  const trafficCtrl = computeCourierTrafficSpeedControl(state, dt, trafficObstacles);
+  const desiredSpeed = baseDesiredSpeed * trafficCtrl.speedFactor;
   const prevSpeed = Math.max(0, state.currentSpeed);
+  const decelRate =
+    trafficCtrl.speedFactor < 0.5 ? Math.max(COURIER_DECELERATION, 260) : COURIER_DECELERATION;
   const nextSpeed =
     desiredSpeed >= prevSpeed
       ? Math.min(desiredSpeed, prevSpeed + COURIER_ACCELERATION * dt)
-      : Math.max(desiredSpeed, prevSpeed - COURIER_DECELERATION * dt);
-  const effectiveSpeed = Math.max(MIN_APPROACH_SPEED * 0.5, (prevSpeed + nextSpeed) * 0.5);
+      : Math.max(desiredSpeed, prevSpeed - decelRate * dt);
+  const effectiveSpeed =
+    trafficCtrl.speedFactor < 0.99
+      ? Math.max(0, (prevSpeed + nextSpeed) * 0.5)
+      : Math.max(MIN_APPROACH_SPEED * 0.5, (prevSpeed + nextSpeed) * 0.5);
 
   let remainingStep = effectiveSpeed * dt;
   const prevTraveled = state.traveledDistance;
@@ -1828,19 +1978,28 @@ function stepCourierBySimDtInternal(
     traveledDistance: Math.min(state.totalDistance, traveled),
     currentSpeed: nextSpeed,
     wheelPhase: nextWheelPhase,
+    trafficBlockedTimer: trafficCtrl.nextBlockedTimer,
+    trafficReleaseTimer: trafficCtrl.nextReleaseTimer,
   };
 }
 
 export function stepCourierMissionWithSimDt(
   state: CourierState,
-  simDt: number
+  simDt: number,
+  trafficObstacles?: readonly CourierTrafficObstacle[]
 ): CourierStepResult {
   if (!Number.isFinite(simDt) || simDt <= 0) {
     return { state, events: [], distanceMoved: 0 };
   }
   const events: CourierSimEvent[] = [];
   const metrics = { distanceMoved: 0 };
-  const nextState = stepCourierBySimDtInternal(state, simDt, events, metrics);
+  const nextState = stepCourierBySimDtInternal(
+    state,
+    simDt,
+    events,
+    metrics,
+    trafficObstacles
+  );
   return { state: nextState, events, distanceMoved: metrics.distanceMoved };
 }
 
