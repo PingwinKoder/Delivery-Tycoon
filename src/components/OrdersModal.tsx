@@ -977,6 +977,23 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                         : t(language, 'orders.expiringLastDayTooltip');
                       const translatedClient = translateOrderText(language, task.clientName);
                       const translatedAddress = translateOrderText(language, task.pickupAddress);
+                      const isSpecialTask = Boolean(task.isSpecial);
+                      const isLongTermTask = !isSpecialTask && task.kind === 'long_term';
+                      const scheduleTypeBadge = isSpecialTask
+                        ? t(language, 'orders.scheduleTypeSpecialBadge')
+                        : isLongTermTask
+                          ? t(language, 'orders.scheduleTypeLongBadge')
+                          : t(language, 'orders.scheduleTypeShortBadge');
+                      const scheduleTypeFull = isSpecialTask
+                        ? t(language, 'orders.scheduleTypeSpecialFull')
+                        : isLongTermTask
+                          ? t(language, 'orders.scheduleTypeLongFull')
+                          : t(language, 'orders.scheduleTypeShortFull');
+                      const scheduleTypeClass = isSpecialTask
+                        ? 'bg-violet-500/20 text-violet-300 border-violet-400/45'
+                        : isLongTermTask
+                          ? 'bg-sky-500/20 text-sky-300 border-sky-400/45'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-400/40';
                       return (
                         <li
                           key={`${selectedDay.weekdayIndex}-${task.taskId}`}
@@ -993,6 +1010,13 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                               !
                             </span>
                           )}
+                          <span
+                            title={scheduleTypeFull}
+                            aria-label={scheduleTypeFull}
+                            className={`shrink-0 whitespace-nowrap text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] px-1 py-[1px] rounded border font-bold tracking-tight leading-none ${scheduleTypeClass}`}
+                          >
+                            {scheduleTypeBadge}
+                          </span>
                           <p
                             className="flex-1 min-w-0 truncate text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm leading-tight text-slate-100"
                           >

@@ -14,7 +14,7 @@ export function getGameMinutesPerRealSecond(speed: EffectiveGameSpeed): number {
   return speed * BASE_GAME_MINUTES_PER_REAL_SECOND;
 }
 
-export const INITIAL_BALANCE = 1500;
+export const INITIAL_BALANCE = 1000;
 
 export const WORKDAY_START_HOUR = 8;
 /** Standard workday start minute-of-day: 08:00 (480 minutes) */
@@ -225,7 +225,7 @@ export function getGameClockDisplay(totalMinutes: number): GameClockDisplay {
 }
 
 /**
- * Formats an account balance in USD with space thousands separators (e.g. "$1 500").
+ * Formats an account balance in USD with space thousands separators (e.g. "$1 000").
  */
 export function formatBalanceUsd(amount: number): string {
   const isNegative = amount < 0;

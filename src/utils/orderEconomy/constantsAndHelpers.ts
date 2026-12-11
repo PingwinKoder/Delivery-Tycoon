@@ -834,13 +834,13 @@ export function getVehicleWearEventMultiplier(
 
 /** Offer inflow schedule constants */
 export const INITIAL_OFFERS_COUNT = 2;
-export const EARLY_OFFERS_DAY_LIMIT = 14;
+export const EARLY_OFFERS_DAY_LIMIT = 7;
 export const EARLY_OFFERS_INTERVAL_DAYS = 3;
 export const EARLY_OFFERS_BATCH_SIZE = 2;
 export const LATE_OFFERS_INTERVAL_DAYS = 2;
 export const LATE_OFFERS_BATCH_MIN = 2;
 export const LATE_OFFERS_BATCH_MAX = 4;
-/** Hard daily cap on new regular offers generated per day from Day 15 onward */
+/** Hard daily cap on new regular offers generated per day from Day 8 onward */
 export const DAILY_OFFERS_MAX = 3;
 export const MAX_PENDING_OFFERS = 7;
 export const SHORT_TERM_OFFER_EXPIRY_DAYS = 2;
@@ -948,7 +948,7 @@ export function nextRng(state: number): { value: number; nextState: number } {
   return { value, nextState };
 }
 
-/** Generates a non-zero 32-bit seed from the system clock (Date.now()) for Day 15+ random offer generation */
+/** Generates a non-zero 32-bit seed from the system clock (Date.now()) for Day 8+ random offer generation */
 export function createClockRandomSeed(): number {
   const now = Date.now();
   let h = (now ^ Math.floor(now / 0x100000000) ^ 0x9e3779b9) >>> 0;

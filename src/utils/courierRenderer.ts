@@ -2397,7 +2397,30 @@ export function drawIsometricNpcCar(
     ctx.stroke();
   };
 
-  // Draw visible vertical faces back-to-front
+  // Helper for compact exterior side mirrors (far mirror drawn before cabin, near mirror on top)
+  const drawMirror = (sideSign: -1 | 1) => {
+    const base = pt(hoodL - 1.05, sideSign * halfW, zBelt + 0.35);
+    const tip = pt(hoodL - 1.15, sideSign * (halfW + 0.85), zBelt + 0.55);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.2 * s;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+  };
+
+  // Full 360° Painter's Algorithm (far end -> far mirror -> near side & near end -> roof -> near mirror & wheels)
+  // 2. Always draw the far end first as the base behind the cabin so hood/trunk never pop in/out during rotation
+  if (frontFacingViewer) {
+    drawRearFace();
+  } else {
+    drawFrontFace();
+  }
+
+  // 3. Far-side exterior mirror before cabin body so it never bleeds through the hull
+  drawMirror(farSideSign);
+
+  // 4. Near-side wall and near end sorted back-to-front by screen Y
   const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
   const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
 
@@ -2411,7 +2434,7 @@ export function drawIsometricNpcCar(
     drawSideFace(nearSideSign);
   }
 
-  // 2. Car roof top
+  // 5. Car roof top & SUV roof rails always on top of both windshields
   fillPoly(
     [
       pt(roofRearL, -cabinHalfW, zRoof),
@@ -2424,7 +2447,6 @@ export function drawIsometricNpcCar(
     1.05 * s
   );
 
-  // SUV roof rails along left & right edges
   if (isSuv) {
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 1.05 * s;
@@ -2438,23 +2460,8 @@ export function drawIsometricNpcCar(
     }
   }
 
-  // 3. Compact exterior side mirrors
-  const drawMirror = (sideSign: -1 | 1) => {
-    const base = pt(hoodL - 1.05, sideSign * halfW, zBelt + 0.35);
-    const tip = pt(hoodL - 1.15, sideSign * (halfW + 0.85), zBelt + 0.55);
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1.2 * s;
-    ctx.beginPath();
-    ctx.moveTo(base.x, base.y);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.stroke();
-  };
+  // 6. Near-side mirror & near-side wheels cleanly anchored over wheel wells
   drawMirror(nearSideSign);
-  if (frontFacingViewer) {
-    drawMirror(farSideSign);
-  }
-
-  // 4. Near-side wheels cleanly anchored over wheel wells
   drawWheel(wheelAxleRear, nearSideSign, true);
   drawWheel(wheelAxleFront, nearSideSign, true);
 

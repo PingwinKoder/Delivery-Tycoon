@@ -164,6 +164,8 @@ export interface WeeklyScheduleTask {
   orderNumber: number;
   weekdayIndex: number;
   kind: OrderKind;
+  /** True when this task belongs to a rare special short-term order */
+  isSpecial?: boolean;
   clientName: string;
   pickupAddress: string;
   /** Short Polish task label ("Realizacja" or "Serwis") */
@@ -734,7 +736,7 @@ export interface OrderEconomyState {
   nextSpecialOfferGameDay?: number;
   /** Alternates target warehouse tier for Tier 2/3 special orders (false = current tier, true = tier + 1) */
   specialOfferHigherTierNext?: boolean;
-  /** Rolling memory of daily regular offer counts rolled from Day 15 onward (up to last 4 days) */
+  /** Rolling memory of daily regular offer counts rolled from Day 8 onward (up to last 4 days) */
   recentDailyOfferCounts?: number[];
   /** Last processed world clock timestamp in total minutes */
   lastProcessedMinutes: number;
@@ -742,9 +744,9 @@ export interface OrderEconomyState {
   lastSettledMonthKey: string;
   /** Monotonic sequence counter for deterministic unique order IDs */
   nextOrderSeq: number;
-  /** Deterministic PRNG state used during Days 1–14 for repeatable onboarding offers */
+  /** Deterministic PRNG state used during Days 1–7 for repeatable onboarding offers */
   rngState: number;
-  /** System-clock-seeded PRNG state used from Day 15 onward for fully randomized offers */
+  /** System-clock-seeded PRNG state used from Day 8 onward for fully randomized offers */
   randomRngState: number;
   /** Saved per-weekday (0 = Pon .. 6 = Nd) priority order of active order IDs for courier dispatch */
   weeklyPriorityOrder: Record<number, string[]>;

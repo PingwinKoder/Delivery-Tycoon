@@ -1488,8 +1488,8 @@ function processDailyOfferLifecycle(
   }
 
   // 4. Hybrid regular offer inflow schedule:
-  //    - Days 1–14: steady 1-1-0 3-day cycle (days 1,2,4,5,7,8,10,11,13,14 -> 1 offer; days 3,6,9,12 -> 0 offers)
-  //    - Day 15+: daily weighted roll of 0 / 1 / 2 / 3 offers with previous-day memory & 30-day satisfaction weighting
+  //    - Days 1–7: steady 1-1-0 3-day cycle (days 1,2,4,5,7 -> 1 offer; days 3,6 -> 0 offers)
+  //    - Day 8+: daily weighted roll of 0 / 1 / 2 / 3 offers with previous-day memory & 30-day satisfaction weighting
   const isEarlyPeriod = date.gameDay <= EARLY_OFFERS_DAY_LIMIT;
 
   if (isEarlyPeriod) {
@@ -2895,6 +2895,7 @@ export function getScheduledTasksForWeekday(
       orderNumber: order.orderNumber,
       weekdayIndex,
       kind: order.kind,
+      isSpecial: order.kind === 'short_term' && Boolean(order.isSpecial),
       clientName: order.clientName,
       pickupAddress: order.pickupLocation.address,
       taskLabel: item.taskLabel,
