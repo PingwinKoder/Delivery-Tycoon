@@ -2878,9 +2878,8 @@ export class PixiCityStage {
       }
 
       const isVan = c.vehicleType === 'van';
-      const wheelBucket = isVan ? Math.floor(c.wheelPhase * 1.0) & 3 : 0;
       const courierStateKey = isVan
-        ? `${c.vehicleType}|${Math.round(c.angle * 28)}|${wheelBucket}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.condition ?? ''}|${c.tier ?? ''}|${spriteScale}`
+        ? `${c.vehicleType}|${Math.round(c.angle * 28)}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.condition ?? ''}|${c.tier ?? ''}|${spriteScale}`
         : `${c.vehicleType}|${Math.round(c.angle * 28)}|${c.withRider ? 1 : 0}|${c.isDelivering ? 1 : 0}|${c.scooterModelId ?? ''}|${spriteScale}`;
       if (slot.lastStateKey !== courierStateKey) {
         const cCtx = slot.ctx;
@@ -2900,7 +2899,7 @@ export class PixiCityStage {
             x: c.x,
             y: c.y,
             angle: c.angle,
-            wheelPhase: wheelBucket * (Math.PI * 0.5),
+            wheelPhase: 0,
             isDelivering: c.isDelivering,
             condition: c.condition ?? 'used',
             tier: c.tier ?? 'standard',
@@ -3027,8 +3026,7 @@ export class PixiCityStage {
 
         const wasVisible = slot.sprite.visible;
         const angleBucket = Math.round(bus.angle * 40);
-        const wheelBucket = Math.floor(bus.wheelPhase * 1.0) & 3;
-        const busStateKey = `bus:${bus.lineNumber}:${angleBucket}:${wheelBucket}:${bus.leftBlinkerOn ? 1 : 0}:${bus.isStopped ? 1 : 0}:${bus.interiorLightsOn ? 1 : 0}:${spriteScale}`;
+        const busStateKey = `bus:${bus.lineNumber}:${angleBucket}:${bus.leftBlinkerOn ? 1 : 0}:${bus.isStopped ? 1 : 0}:${bus.interiorLightsOn ? 1 : 0}:${spriteScale}`;
         if (slot.lastStateKey !== busStateKey) {
           const bCtx = slot.ctx;
           bCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3039,7 +3037,7 @@ export class PixiCityStage {
             x: BUS_ORIGIN_X,
             y: BUS_ORIGIN_Y,
             angle: bus.angle,
-            wheelPhase: wheelBucket * (Math.PI * 0.5),
+            wheelPhase: 0,
             lineNumber: bus.lineNumber,
             interiorLightsOn: Boolean(bus.interiorLightsOn),
             leftBlinkerOn: bus.leftBlinkerOn,
@@ -3108,8 +3106,7 @@ export class PixiCityStage {
 
         const wasVisible = slot.sprite.visible;
         const angleBucket = Math.round(car.angle * 28);
-        const wheelBucket = Math.floor(car.wheelPhase * 0.75) & 3;
-        const carStateKey = `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${wheelBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
+        const carStateKey = `npc:${car.bodyType}:${car.colorHex}:${angleBucket}:${car.isBraking ? 1 : 0}:${spriteScale}`;
         if (slot.lastStateKey !== carStateKey) {
           const cCtx = slot.ctx;
           cCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3120,7 +3117,7 @@ export class PixiCityStage {
             x: NPC_CAR_ORIGIN_X,
             y: NPC_CAR_ORIGIN_Y,
             angle: car.angle,
-            wheelPhase: wheelBucket * (Math.PI * 0.5),
+            wheelPhase: 0,
             bodyType: car.bodyType,
             colorHex: car.colorHex,
             isBraking: car.isBraking,

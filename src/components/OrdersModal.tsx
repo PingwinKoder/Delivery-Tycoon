@@ -1381,6 +1381,8 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
   const resignPenalty = roundCurrency(
     (order.kind === 'short_term' ? order.totalExpectedPayout : order.totalContractValue) * 0.5
   );
+  const weeklyFullPayout =
+    order.kind === 'long_term' ? roundCurrency(order.packagesPerWeek * order.ratePerPackage) : 0;
   const remainingText = formatTimeRemaining(order.endMinutes, gameMinutes, language);
   const endDate = getCalendarDateFromGameDay(order.endGameDay);
   const endDateShort = `${endDate.dayOfMonth} ${getMonthName(language, endDate.monthIndex, true)}`;
@@ -1491,12 +1493,22 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
 
       {/* 3. Combined progress & payout row */}
       <div className="flex items-baseline justify-between gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums pt-0.5">
-        <span className="text-slate-200 truncate">{progressText}</span>
-        <span className="font-bold text-emerald-400 shrink-0">
-          {order.kind === 'long_term'
-            ? `${formatCurrencyUsd(order.accruedMonthlyPayout, false)}${t(language, 'orders.perMonthShort')}`
-            : formatCurrencyUsd(order.totalExpectedPayout)}
-        </span>
+        <span className="text-slate-200 truncate min-w-0">{progressText}</span>
+        {order.kind === 'long_term' ? (
+          <div className="flex flex-wrap items-baseline justify-end gap-x-1 shrink-0 text-right leading-tight">
+            <span className="font-bold text-emerald-400 whitespace-nowrap">
+              {formatCurrencyUsd(order.totalContractValue)}
+            </span>
+            <span className="text-slate-400 font-mono-nums whitespace-nowrap">
+              ({formatCurrencyUsd(weeklyFullPayout, false)}
+              {t(language, 'orders.perWeekShort')})
+            </span>
+          </div>
+        ) : (
+          <span className="font-bold text-emerald-400 shrink-0 whitespace-nowrap">
+            {formatCurrencyUsd(order.totalExpectedPayout)}
+          </span>
+        )}
       </div>
 
       {/* 4. Compact satisfaction bar */}

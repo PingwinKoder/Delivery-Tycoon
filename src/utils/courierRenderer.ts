@@ -221,7 +221,7 @@ export function drawIsometricBicycle(
     y,
     angle,
     withRider,
-    wheelPhase,
+    wheelPhase: _wheelPhase,
     isDelivering = false,
     courierSlotIndex,
     cargoCount,
@@ -229,6 +229,7 @@ export function drawIsometricBicycle(
     invScale = 1,
     scale = DEFAULT_BICYCLE_SCALE,
   } = opts;
+  void _wheelPhase;
 
   const { fwdX, fwdY, sideX, sideY } = buildIsoBasis(angle);
   const s = scale;
@@ -245,7 +246,7 @@ export function drawIsometricBicycle(
     ctx.stroke();
   };
 
-  const ridingBob = withRider && !isDelivering ? Math.abs(Math.sin(wheelPhase * 1.4)) * 0.65 : 0;
+  const ridingBob = 0;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -294,11 +295,11 @@ export function drawIsometricBicycle(
     ctx.lineWidth = 2.0 * s;
     ctx.stroke();
 
-    // Subtle spinning crossed spokes
+    // Static crossed spokes (no wheel-spin animation)
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.78)';
     ctx.lineWidth = 0.8 * s;
     for (let k = 0; k < 2; k++) {
-      const a = wheelPhase + (k * Math.PI) / 2;
+      const a = 0.4 + (k * Math.PI) / 2;
       line(
         pt(centerFwd + Math.cos(a) * (r - 0.8), 0, centerUp + Math.sin(a) * (r - 0.8)),
         pt(centerFwd - Math.cos(a) * (r - 0.8), 0, centerUp - Math.sin(a) * (r - 0.8))
@@ -354,8 +355,8 @@ export function drawIsometricBicycle(
     const hipL = pt(-2.8, -1.8, 11.5 + ridingBob);
     const hipR = pt(-2.8, 1.8, 11.5 + ridingBob);
 
-    // Simple alternating pedal legs
-    const pedal = isDelivering ? 0 : Math.sin(wheelPhase * 1.4) * 1.4;
+    // Static pedal stance (wheelPhase intentionally ignored)
+    const pedal = 0;
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 2.4 * s;
     line(hipL, pt(-0.8, -1.5, 4.6 + pedal));
@@ -483,6 +484,159 @@ function buildExactIsoGroundBasis(angle: number): {
 }
 
 /**
+ * Draws a true 3D orthographic-isometric vehicle wheel (inner sidewall, 3D tread cylinder band,
+ * outer tire sidewall, static 3D rim, and static 3D center hub) projected strictly via `pt(fwd, side, up)`
+ * with zero 2D `ctx.arc`/`ctx.ellipse` circles and zero wheel-spin animation.
+ */
+function drawIsometricWheel3D(
+  ctx: CanvasRenderingContext2D,
+  pt: (fwd: number, side: number, up: number) => Vec2,
+  fillPoly: (pts: readonly Vec2[], fill: string, stroke?: string, lineWidth?: number) => void,
+  opts: {
+    axleFwd: number;
+    sideSign: number;
+    halfW: number;
+    radius: number;
+    centerZ: number;
+    tireThickness: number;
+    s: number;
+    rimFill: string;
+    rimStroke: string;
+    hubFill: string;
+    isNear: boolean;
+  }
+) {
+  const {
+    axleFwd,
+    sideSign,
+    halfW,
+    radius,
+    centerZ,
+    tireThickness,
+    s,
+    rimFill,
+    rimStroke,
+    hubFill,
+    isNear,
+  } = opts;
+
+  const steps = 12;
+  const wheelSideOuter = sideSign * (halfW - 0.24);
+  const wheelSideInner = sideSign * Math.max(0.2, halfW - 0.24 - tireThickness);
+
+  // Dark recessed wheel-well backing cavity behind near-side wheel so no bright gap shows inside the fender arch
+  if (isNear) {
+    const wellPts: Vec2[] = [];
+    const wellR = radius * 1.12;
+    for (let i = 0; i <= 8; i++) {
+      const a = (i / 8) * Math.PI;
+      wellPts.push(pt(axleFwd - Math.cos(a) * wellR, wheelSideInner, centerZ + Math.sin(a) * wellR));
+    }
+    wellPts.push(pt(axleFwd + wellR, wheelSideInner, Math.max(0.1, centerZ - radius * 0.35)));
+    wellPts.push(pt(axleFwd - wellR, wheelSideInner, Math.max(0.1, centerZ - radius * 0.35)));
+    fillPoly(wellPts, '#090d16');
+  }
+
+  const innerRing: Vec2[] = [];
+  const outerRing: Vec2[] = [];
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const fwd = axleFwd + ca * radius;
+    const up = centerZ + sa * radius;
+    innerRing.push(pt(fwd, wheelSideInner, up));
+    outerRing.push(pt(fwd, wheelSideOuter, up));
+  }
+
+  // 1. Inner tire disc & full 3D tread band connecting inner -> outer sidewall (shows realistic narrow profile head-on/tail-on)
+  fillPoly(innerRing, '#0f172a');
+  for (let i = 0; i < steps; i++) {
+    const next = (i + 1) % steps;
+    fillPoly([innerRing[i], innerRing[next], outerRing[next], outerRing[i]], '#0f172a', '#0f172a', 0.35 * s);
+  }
+
+  // 2. Outer tire sidewall projected in 3D
+  fillPoly(outerRing, '#1e293b', '#0f172a', 0.85 * s);
+
+  // 3. Static 3D alloy/steel rim polygon
+  const rimR = radius * 0.56;
+  const rimRing: Vec2[] = [];
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    rimRing.push(pt(axleFwd + Math.cos(a) * rimR, wheelSideOuter, centerZ + Math.sin(a) * rimR));
+  }
+  fillPoly(rimRing, rimFill, rimStroke, 0.6 * s);
+
+  // 4. Static 3D center hubcap polygon
+  const hubR = radius * 0.22;
+  const hubRing: Vec2[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    hubRing.push(pt(axleFwd + Math.cos(a) * hubR, wheelSideOuter, centerZ + Math.sin(a) * hubR));
+  }
+  fillPoly(hubRing, hubFill);
+}
+
+/**
+ * Generates the bottom edge of a vehicle's side wall with two smooth rounded wheel-arch cutouts
+ * carved upward over `rearAxleL` and `frontAxleL`, plus returns the two arch polylines for fender trim.
+ */
+function buildBottomEdgeWithWheelArches(
+  pt: (fwd: number, side: number, up: number) => Vec2,
+  sideCoord: number,
+  rearL: number,
+  frontL: number,
+  zChassis: number,
+  rearAxleL: number,
+  frontAxleL: number,
+  archHalfW: number,
+  archRise: number
+): { bottomPts: Vec2[]; rearArchPts: Vec2[]; frontArchPts: Vec2[] } {
+  const buildArch = (axleL: number): Vec2[] => {
+    const archSteps = 6;
+    const pts: Vec2[] = [];
+    for (let i = 0; i <= archSteps; i++) {
+      const t = i / archSteps;
+      const theta = t * Math.PI;
+      const fwd = axleL - Math.cos(theta) * archHalfW;
+      const up = zChassis + Math.sin(theta) * archRise;
+      pts.push(pt(fwd, sideCoord, up));
+    }
+    return pts;
+  };
+
+  const rearArchPts = buildArch(rearAxleL);
+  const frontArchPts = buildArch(frontAxleL);
+
+  const bottomPts: Vec2[] = [
+    pt(rearL, sideCoord, zChassis),
+    ...rearArchPts,
+    ...frontArchPts,
+    pt(frontL, sideCoord, zChassis),
+  ];
+
+  return { bottomPts, rearArchPts, frontArchPts };
+}
+
+function strokePolyline(
+  ctx: CanvasRenderingContext2D,
+  pts: readonly Vec2[],
+  stroke: string,
+  lineWidth: number
+) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+}
+
+/**
  * Renders a crisp, sharp-outlined isometric delivery van (20-package class) matching the game's
  * illustrated aesthetic: dark `#1e293b` contours, white body, company orange livery stripe,
  * sloped windshield, wheels, headlights/taillights, and optional live cargo counter (`X/20`).
@@ -495,7 +649,7 @@ export function drawIsometricDeliveryVan(
     x,
     y,
     angle,
-    wheelPhase,
+    wheelPhase: _wheelPhase,
     isDelivering = false,
     condition = 'used',
     tier = 'standard',
@@ -505,6 +659,7 @@ export function drawIsometricDeliveryVan(
     invScale = 1,
     scale = DEFAULT_VAN_SCALE,
   } = opts;
+  void _wheelPhase;
 
   const isNew = condition === 'new';
 
@@ -537,8 +692,8 @@ export function drawIsometricDeliveryVan(
     }
   };
 
-  // Subtle chassis bounce only while moving
-  const driveBob = !isDelivering && wheelPhase !== 0 ? Math.abs(Math.sin(wheelPhase * 1.1)) * 0.3 : 0;
+  // Zero vertical bounce so straight-driving vans never redraw offscreen textures
+  const driveBob = 0;
 
   // Dimensions in isometric units (fits comfortably inside 11.5 x 22 Base parking stall)
   const rearL = -8.6;
@@ -546,6 +701,8 @@ export function drawIsometricDeliveryVan(
   const hoodL = 6.2;
   const frontL = 8.7;
   const halfW = 4.15;
+  const rearAxleL = -5.0;
+  const frontAxleL = 5.2;
 
   const roofBaseHeight = tier === 'lite' ? 10.1 : tier === 'pro' ? 12.4 : 11.2;
   const zChassis = 2.0 + driveBob;
@@ -613,89 +770,64 @@ export function drawIsometricDeliveryVan(
   const nearSideSign = leftFacingViewer ? -1 : 1;
   const farSideSign = -nearSideSign;
 
-  // Helper to draw a crisp isometric wheel at (axleFwd, sideSign * halfW)
-  const drawWheel = (axleFwd: number, sideSign: number) => {
-    const r = 2.05;
-    const wheelSide = sideSign * (halfW - 0.25);
-    const steps = 10;
-    ctx.beginPath();
-    for (let i = 0; i <= steps; i++) {
-      const a = (i / steps) * Math.PI * 2;
-      const p = pt(axleFwd + Math.cos(a) * r, wheelSide, r + Math.sin(a) * r);
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
-    ctx.closePath();
-    ctx.fillStyle = '#0f172a';
-    ctx.fill();
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 0.85 * s;
-    ctx.stroke();
-
-    const hub = pt(axleFwd, wheelSide, r);
-    if (isNew) {
-      // Modern black alloy rim with dark-gray metallic spokes
-      ctx.beginPath();
-      ctx.arc(hub.x, hub.y, 1.05 * s, 0, Math.PI * 2);
-      ctx.fillStyle = '#0f172a';
-      ctx.fill();
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 0.6 * s;
-      ctx.stroke();
-
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 0.55 * s;
-      for (let k = 0; k < 3; k++) {
-        const spAngle = wheelPhase * 0.5 + (k * Math.PI) / 3;
-        const dx = Math.cos(spAngle) * 0.85 * s;
-        const dy = Math.sin(spAngle) * 0.85 * s;
-        ctx.beginPath();
-        ctx.moveTo(hub.x - dx, hub.y - dy);
-        ctx.lineTo(hub.x + dx, hub.y + dy);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(hub.x, hub.y, 0.32 * s, 0, Math.PI * 2);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fill();
-    } else {
-      // Classic steel rim (#475569) with crisp silver outer ring
-      ctx.beginPath();
-      ctx.arc(hub.x, hub.y, 1.0 * s, 0, Math.PI * 2);
-      ctx.fillStyle = '#475569';
-      ctx.fill();
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 0.65 * s;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(hub.x, hub.y, 0.35 * s, 0, Math.PI * 2);
-      ctx.fillStyle = '#1e293b';
-      ctx.fill();
-    }
+  // Helper to draw a true 3D isometric van wheel tucked beneath the fender arch
+  const drawWheel = (axleFwd: number, sideSign: number, isNear: boolean) => {
+    drawIsometricWheel3D(ctx, pt, fillPoly, {
+      axleFwd,
+      sideSign,
+      halfW,
+      radius: 2.05,
+      centerZ: 2.05,
+      tireThickness: 1.45,
+      s,
+      rimFill: isNew ? '#0f172a' : isNear ? '#475569' : '#334155',
+      rimStroke: isNew ? '#64748b' : '#cbd5e1',
+      hubFill: isNew ? '#94a3b8' : '#1e293b',
+      isNear,
+    });
   };
 
   // Draw far-side wheels peeking cleanly under the chassis
-  drawWheel(-5.0, farSideSign);
-  drawWheel(5.2, farSideSign);
+  drawWheel(rearAxleL, farSideSign, false);
+  drawWheel(frontAxleL, farSideSign, false);
 
-  // 3. Draw vertical hull faces sorted back-to-front (only the 2 viewer-facing faces + sloped hood/windshield)
+  // 3. Draw vertical hull faces with carved wheel-arch cutouts so wheels sit physically inside fenders
   const drawSideFace = (sideSign: number) => {
     const sideCoord = sideSign * halfW;
     const isLitSide = sideSign === -1;
     const bodyFill = isLitSide ? litBodyFill : shadedBodyFill;
     const stripeFill = isLitSide ? '#f97316' : '#ea580c';
 
-    // Main side silhouette (cargo box + sloped cab hood)
+    // Main side silhouette with smooth rounded wheel-arch cutouts over rear & front axles
+    const { bottomPts, rearArchPts, frontArchPts } = buildBottomEdgeWithWheelArches(
+      pt,
+      sideCoord,
+      rearL,
+      frontL,
+      zChassis,
+      rearAxleL,
+      frontAxleL,
+      2.32,
+      1.92
+    );
     const hullPts = [
-      pt(rearL, sideCoord, zChassis),
-      pt(frontL, sideCoord, zChassis),
+      ...bottomPts,
       pt(frontL, sideCoord, zHood),
       pt(hoodL, sideCoord, zBelt),
       pt(cabSplitL, sideCoord, zRoof),
       pt(rearL, sideCoord, zRoof),
     ];
-    fillPoly(hullPts, bodyFill, '#1e293b', 1.2 * s);
+    fillPoly(hullPts, bodyFill);
+
+    // Clip lower sill, stripes & seams cleanly to the fender-cutout hull silhouette
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(hullPts[0].x, hullPts[0].y);
+    for (let i = 1; i < hullPts.length; i++) {
+      ctx.lineTo(hullPts[i].x, hullPts[i].y);
+    }
+    ctx.closePath();
+    ctx.clip();
 
     if (isNew) {
       // New van: clean body-colored sill with subtle slim aerodynamic skirt accent
@@ -770,7 +902,9 @@ export function drawIsometricDeliveryVan(
       ctx.stroke();
     }
 
-    // Re-stroke crisp outer hull outline so inner strips never bleed past border
+    ctx.restore();
+
+    // Re-stroke crisp outer hull outline & wheel-arch fender edges
     ctx.beginPath();
     ctx.moveTo(hullPts[0].x, hullPts[0].y);
     for (let i = 1; i < hullPts.length; i++) {
@@ -780,6 +914,9 @@ export function drawIsometricDeliveryVan(
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 1.2 * s;
     ctx.stroke();
+
+    strokePolyline(ctx, rearArchPts, '#1e293b', 1.35 * s);
+    strokePolyline(ctx, frontArchPts, '#1e293b', 1.35 * s);
   };
 
   const drawFrontFace = () => {
@@ -1048,6 +1185,17 @@ export function drawIsometricDeliveryVan(
     drawTailLight(1);
   };
 
+  // Painter's Algorithm 360°: far end -> near-side 3D wheels recessed inside arches -> near side & near end -> roof
+  if (frontFacingViewer) {
+    drawRearFace();
+  } else {
+    drawFrontFace();
+  }
+
+  // Draw near-side 3D wheels BEFORE side hull so fenders naturally cover the upper half of each tire
+  drawWheel(rearAxleL, nearSideSign, true);
+  drawWheel(frontAxleL, nearSideSign, true);
+
   // Draw the two visible faces back-to-front
   const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
   const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
@@ -1100,11 +1248,7 @@ export function drawIsometricDeliveryVan(
     '#f97316'
   );
 
-  // 5. Near-side wheels cleanly anchored along the lower wheel arches
-  drawWheel(-5.0, nearSideSign);
-  drawWheel(5.2, nearSideSign);
-
-  // 6. Crisp floating courier & onboard cargo badge (`#2 • 14/20`) when active on route
+  // 5. Crisp floating courier & onboard cargo badge (`#2 • 14/20`) when active on route
   if (typeof cargoCount === 'number') {
     const anchor = pt(-1.6, 0, zRoof + 4.8);
     drawCourierFloatingBadge(ctx, anchor, cargoCount, cargoCapacity, invScale, courierSlotIndex);
@@ -1128,13 +1272,14 @@ export function drawIsometricCityBus(
     x,
     y,
     angle,
-    wheelPhase,
+    wheelPhase: _wheelPhase,
     lineNumber,
     interiorLightsOn = false,
     leftBlinkerOn = false,
     isStopped = false,
     scale = DEFAULT_CITY_BUS_SCALE,
   } = opts;
+  void _wheelPhase;
 
   const { fwdX, fwdY, sideX, sideY } = buildExactIsoGroundBasis(angle);
   const s = scale;
@@ -1246,65 +1391,28 @@ export function drawIsometricCityBus(
   };
   const isFrontSunlit = fwdX * -0.65 + fwdY * 0.76 >= 0;
 
-  // Heavy city bus wheel helper (2 axles: rear at -7.8, front at +7.8)
+  // Heavy city bus 3D isometric wheel helper (2 axles: rear at -7.9, front at +7.9)
+  const busRearAxleL = -7.9;
+  const busFrontAxleL = 7.9;
   const drawWheel = (axleL: number, sideSign: -1 | 1, isNear: boolean) => {
-    const sideCoord = sideSign * (halfW - 0.12);
-    const center = pt(axleL, sideCoord, 2.25);
-    const rx = 2.55 * s;
-    const ry = 2.35 * s;
-
-    // Dark recessed wheel well arch on near side
-    if (isNear) {
-      const archPts = [
-        pt(axleL - 2.95, sideCoord, zChassis),
-        pt(axleL - 2.35, sideCoord, zChassis + 2.35),
-        pt(axleL + 2.35, sideCoord, zChassis + 2.35),
-        pt(axleL + 2.95, sideCoord, zChassis),
-      ];
-      fillPoly(archPts, '#0f172a');
-    }
-
-    // Rubber tire
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e293b';
-    ctx.fill();
-    ctx.lineWidth = 1.05 * s;
-    ctx.strokeStyle = '#0f172a';
-    ctx.stroke();
-
-    // Steel/alloy bus rim
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
-    ctx.fillStyle = isNear ? '#cbd5e1' : '#94a3b8';
-    ctx.fill();
-    ctx.lineWidth = 0.65 * s;
-    ctx.strokeStyle = '#334155';
-    ctx.stroke();
-
-    // Animated rotating lug/spoke marks
-    if (isNear) {
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 0.72 * s;
-      for (let k = 0; k < 3; k++) {
-        const a = wheelPhase + (k * Math.PI) / 3;
-        const dx = Math.cos(a) * rx * 0.44;
-        const dy = Math.sin(a) * ry * 0.44;
-        ctx.beginPath();
-        ctx.moveTo(center.x - dx, center.y - dy);
-        ctx.lineTo(center.x + dx, center.y + dy);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(center.x, center.y, 0.72 * s, 0, Math.PI * 2);
-      ctx.fillStyle = '#334155';
-      ctx.fill();
-    }
+    drawIsometricWheel3D(ctx, pt, fillPoly, {
+      axleFwd: axleL,
+      sideSign,
+      halfW,
+      radius: 2.35,
+      centerZ: 2.35,
+      tireThickness: 1.75,
+      s,
+      rimFill: isNear ? '#cbd5e1' : '#94a3b8',
+      rimStroke: '#334155',
+      hubFill: '#334155',
+      isNear,
+    });
   };
 
   // Far-side wheels first so chassis properly occludes them
-  drawWheel(-7.9, farSideSign, false);
-  drawWheel(7.9, farSideSign, false);
+  drawWheel(busRearAxleL, farSideSign, false);
+  drawWheel(busFrontAxleL, farSideSign, false);
 
   const drawSideFace = (sideSign: -1 | 1) => {
     const sideCoord = sideSign * halfW;
@@ -1317,15 +1425,35 @@ export function drawIsometricCityBus(
     const accentFill = lit ? palette.accentLit : palette.accentShade;
     const glassFill = lit ? windowFillLit : windowFillShade;
 
-    // 1. Main upper white/cream hull silhouette
+    // 1. Main upper white/cream hull silhouette with carved wheel-arch cutouts over rear & front axles
+    const { bottomPts, rearArchPts, frontArchPts } = buildBottomEdgeWithWheelArches(
+      pt,
+      sideCoord,
+      rearL,
+      frontL,
+      zChassis,
+      busRearAxleL,
+      busFrontAxleL,
+      2.75,
+      2.3
+    );
     const hullPts = [
-      pt(rearL, sideCoord, zChassis),
-      pt(frontL, sideCoord, zChassis),
+      ...bottomPts,
       pt(frontL, sideCoord, zBelt + 0.5),
       pt(frontTopL, sideCoord, zRoof),
       pt(rearL, sideCoord, zRoof),
     ];
-    fillPoly(hullPts, upperFill, '#1e293b', 1.2 * s);
+    fillPoly(hullPts, upperFill);
+
+    // Clip lower livery, skirt, doors & windows cleanly to the fender-cutout hull silhouette
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(hullPts[0].x, hullPts[0].y);
+    for (let i = 1; i < hullPts.length; i++) {
+      ctx.lineTo(hullPts[i].x, hullPts[i].y);
+    }
+    ctx.closePath();
+    ctx.clip();
 
     // 2. Municipal colored lower livery panel (chassis -> beltline)
     fillPoly(
@@ -1482,7 +1610,9 @@ export function drawIsometricCityBus(
       }
     }
 
-    // Re-stroke crisp outer hull contour
+    ctx.restore();
+
+    // Re-stroke crisp outer hull contour & rounded wheel-arch fender rims
     ctx.beginPath();
     ctx.moveTo(hullPts[0].x, hullPts[0].y);
     for (let i = 1; i < hullPts.length; i++) {
@@ -1492,6 +1622,9 @@ export function drawIsometricCityBus(
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 1.25 * s;
     ctx.stroke();
+
+    strokePolyline(ctx, rearArchPts, '#1e293b', 1.45 * s);
+    strokePolyline(ctx, frontArchPts, '#1e293b', 1.45 * s);
   };
 
   const drawFrontFace = () => {
@@ -1790,6 +1923,39 @@ export function drawIsometricCityBus(
     );
   };
 
+  // Helper for exterior side mirrors mounted on forward stalks
+  const drawSideMirror = (sideSign: -1 | 1) => {
+    const base = pt(frontL - 0.4, sideSign * halfW, zWinTop - 1.3);
+    const armTip = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 1.1);
+    const mirrorBot = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 2.65);
+
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.05 * s;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.lineTo(armTip.x, armTip.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.75 * s;
+    ctx.beginPath();
+    ctx.moveTo(armTip.x, armTip.y);
+    ctx.lineTo(mirrorBot.x, mirrorBot.y);
+    ctx.stroke();
+  };
+
+  // Painter's Algorithm 360°: far end -> far mirror -> near-side 3D wheels recessed inside arches -> near side & near end -> roof -> near mirror
+  if (frontFacingViewer) {
+    drawRearFace();
+  } else {
+    drawFrontFace();
+  }
+  drawSideMirror(farSideSign);
+
+  // Near-side 3D wheels drawn BEFORE near side wall so fender cutouts cleanly cover the upper half of each tire
+  drawWheel(busRearAxleL, nearSideSign, true);
+  drawWheel(busFrontAxleL, nearSideSign, true);
+
   // Draw the two visible vertical faces in back-to-front order
   const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
   const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
@@ -1898,34 +2064,8 @@ export function drawIsometricCityBus(
     0.75 * s
   );
 
-  // 4. Exterior side mirrors mounted on forward stalks
-  const drawSideMirror = (sideSign: -1 | 1) => {
-    const base = pt(frontL - 0.4, sideSign * halfW, zWinTop - 1.3);
-    const armTip = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 1.1);
-    const mirrorBot = pt(frontL + 1.0, sideSign * (halfW + 1.25), zWinTop - 2.65);
-
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1.05 * s;
-    ctx.beginPath();
-    ctx.moveTo(base.x, base.y);
-    ctx.lineTo(armTip.x, armTip.y);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.75 * s;
-    ctx.beginPath();
-    ctx.moveTo(armTip.x, armTip.y);
-    ctx.lineTo(mirrorBot.x, mirrorBot.y);
-    ctx.stroke();
-  };
+  // 4. Near-side exterior mirror on top
   drawSideMirror(nearSideSign);
-  if (frontFacingViewer) {
-    drawSideMirror(farSideSign);
-  }
-
-  // 5. Near-side wheels cleanly seated inside wheel arches
-  drawWheel(-7.9, nearSideSign, true);
-  drawWheel(7.9, nearSideSign, true);
 
   ctx.restore();
 }
@@ -1962,12 +2102,13 @@ export function drawIsometricNpcCar(
     x,
     y,
     angle,
-    wheelPhase,
+    wheelPhase: _wheelPhase,
     bodyType,
     colorHex,
     isBraking = false,
     scale = DEFAULT_NPC_CAR_SCALE,
   } = opts;
+  void _wheelPhase;
 
   const { fwdX, fwdY, sideX, sideY } = buildExactIsoGroundBasis(angle);
   const s = scale;
@@ -2060,60 +2201,30 @@ export function drawIsometricNpcCar(
   };
   const isFrontSunlit = fwdX * -0.65 + fwdY * 0.76 >= 0;
 
-  // Wheel helper with animated rotating hub/spokes
+  // True 3D isometric wheel helper (recessed inside wheel-arch cutouts, static 3D rim)
   const wheelAxleFront = frontL - 2.95;
   const wheelAxleRear = rearL + 2.95;
-  const wheelRx = (isSuv ? 1.95 : 1.7) * s;
-  const wheelRy = (isSuv ? 1.8 : 1.55) * s;
-  const wheelZ = isSuv ? 1.95 : 1.55;
+  const wheelRadius = isSuv ? 1.95 : 1.65;
+  const wheelZ = wheelRadius;
+  const tireThickness = isSuv ? 1.45 : 1.25;
 
   const drawWheel = (axleL: number, sideSign: -1 | 1, isNear: boolean) => {
-    const sideCoord = sideSign * (halfW - 0.08);
-    const center = pt(axleL, sideCoord, wheelZ);
-
-    if (isNear && isSuv) {
-      // Chunkier dark SUV wheel arch flare
-      fillPoly(
-        [
-          pt(axleL - 2.35, sideCoord, zChassis - 0.1),
-          pt(axleL - 1.8, sideCoord, zChassis + 1.6),
-          pt(axleL + 1.8, sideCoord, zChassis + 1.6),
-          pt(axleL + 2.35, sideCoord, zChassis - 0.1),
-        ],
-        '#0f172a'
-      );
-    }
-
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, wheelRx, wheelRy, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e293b';
-    ctx.fill();
-    ctx.lineWidth = 0.9 * s;
-    ctx.strokeStyle = '#0f172a';
-    ctx.stroke();
-
-    // Alloy wheel rim
-    ctx.beginPath();
-    ctx.ellipse(center.x, center.y, wheelRx * 0.56, wheelRy * 0.56, 0, 0, Math.PI * 2);
-    ctx.fillStyle = isNear ? '#cbd5e1' : '#94a3b8';
-    ctx.fill();
-
-    if (isNear) {
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 0.6 * s;
-      for (let k = 0; k < 2; k++) {
-        const a = wheelPhase + (k * Math.PI) / 2;
-        const dx = Math.cos(a) * wheelRx * 0.45;
-        const dy = Math.sin(a) * wheelRy * 0.45;
-        ctx.beginPath();
-        ctx.moveTo(center.x - dx, center.y - dy);
-        ctx.lineTo(center.x + dx, center.y + dy);
-        ctx.stroke();
-      }
-    }
+    drawIsometricWheel3D(ctx, pt, fillPoly, {
+      axleFwd: axleL,
+      sideSign,
+      halfW,
+      radius: wheelRadius,
+      centerZ: wheelZ,
+      tireThickness,
+      s,
+      rimFill: isNear ? '#cbd5e1' : '#94a3b8',
+      rimStroke: '#475569',
+      hubFill: '#334155',
+      isNear,
+    });
   };
 
-  // Far-side wheels first
+  // Far-side wheels first (tucked cleanly beneath the chassis)
   drawWheel(wheelAxleRear, farSideSign, false);
   drawWheel(wheelAxleFront, farSideSign, false);
 
@@ -2124,16 +2235,36 @@ export function drawIsometricNpcCar(
     const bodyFill = lit ? paintLit : paintShade;
     const winFill = lit ? glassLit : glassShade;
 
-    // 1. Lower car body profile
+    // 1. Lower car body profile with rounded wheel-arch cutouts over rear & front axles
+    const { bottomPts, rearArchPts, frontArchPts } = buildBottomEdgeWithWheelArches(
+      pt,
+      sideCoord,
+      rearL,
+      frontL,
+      zChassis,
+      wheelAxleRear,
+      wheelAxleFront,
+      isSuv ? 2.25 : 1.95,
+      isSuv ? 1.85 : 1.65
+    );
     const lowerPts = [
-      pt(rearL, sideCoord, zChassis),
-      pt(frontL, sideCoord, zChassis),
+      ...bottomPts,
       pt(frontL, sideCoord, zHood),
       pt(hoodL, sideCoord, zBelt),
       pt(trunkL, sideCoord, zBelt),
       pt(rearL, sideCoord, zHood + 0.15),
     ];
-    fillPoly(lowerPts, bodyFill, '#1e293b', 1.05 * s);
+    fillPoly(lowerPts, bodyFill);
+
+    // Clip lower sill cladding & door seam cleanly to the wheel-arch-cutout lower body
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(lowerPts[0].x, lowerPts[0].y);
+    for (let i = 1; i < lowerPts.length; i++) {
+      ctx.lineTo(lowerPts[i].x, lowerPts[i].y);
+    }
+    ctx.closePath();
+    ctx.clip();
 
     // Lower sill trim / SUV dark cladding
     fillPoly(
@@ -2145,6 +2276,34 @@ export function drawIsometricNpcCar(
       ],
       bumperFill
     );
+
+    // Subtle door seam & side body crease
+    const doorBot = pt(-0.3, sideCoord, zChassis + 0.8);
+    const doorTop = pt(-0.3, sideCoord, zBelt - 0.1);
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.36)';
+    ctx.lineWidth = 0.7 * s;
+    ctx.beginPath();
+    ctx.moveTo(doorBot.x, doorBot.y);
+    ctx.lineTo(doorTop.x, doorTop.y);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Crisp outer lower-body contour & wheel-arch fender trim (wider dark flare on SUV)
+    ctx.beginPath();
+    ctx.moveTo(lowerPts[0].x, lowerPts[0].y);
+    for (let i = 1; i < lowerPts.length; i++) {
+      ctx.lineTo(lowerPts[i].x, lowerPts[i].y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.05 * s;
+    ctx.stroke();
+
+    const archTrimColor = isSuv ? '#0f172a' : '#1e293b';
+    const archTrimWidth = (isSuv ? 1.85 : 1.25) * s;
+    strokePolyline(ctx, rearArchPts, archTrimColor, archTrimWidth);
+    strokePolyline(ctx, frontArchPts, archTrimColor, archTrimWidth);
 
     // 2. Greenhouse / cabin upper side wall
     const greenhousePts = [
@@ -2179,16 +2338,6 @@ export function drawIsometricNpcCar(
     if (isKombi || isSuv) {
       drawPillar(-4.1, -4.3, 0.95 * s);
     }
-
-    // Subtle door seam & side body crease
-    const doorBot = pt(-0.3, sideCoord, zChassis + 0.8);
-    const doorTop = pt(-0.3, sideCoord, zBelt - 0.1);
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.36)';
-    ctx.lineWidth = 0.7 * s;
-    ctx.beginPath();
-    ctx.moveTo(doorBot.x, doorBot.y);
-    ctx.lineTo(doorTop.x, doorTop.y);
-    ctx.stroke();
   };
 
   const drawFrontFace = () => {
@@ -2409,7 +2558,7 @@ export function drawIsometricNpcCar(
     ctx.stroke();
   };
 
-  // Full 360° Painter's Algorithm (far end -> far mirror -> near side & near end -> roof -> near mirror & wheels)
+  // Full 360° Painter's Algorithm (far end -> far mirror -> near-side 3D wheels inside arches -> near side & near end -> roof -> near mirror)
   // 2. Always draw the far end first as the base behind the cabin so hood/trunk never pop in/out during rotation
   if (frontFacingViewer) {
     drawRearFace();
@@ -2420,7 +2569,11 @@ export function drawIsometricNpcCar(
   // 3. Far-side exterior mirror before cabin body so it never bleeds through the hull
   drawMirror(farSideSign);
 
-  // 4. Near-side wall and near end sorted back-to-front by screen Y
+  // 4. Near-side 3D wheels recessed inside wheel-arch cutouts BEFORE side body so fenders cover the upper tire
+  drawWheel(wheelAxleRear, nearSideSign, true);
+  drawWheel(wheelAxleFront, nearSideSign, true);
+
+  // 5. Near-side wall (with fender cutouts) and near end sorted back-to-front by screen Y
   const nearSideY = nearSideSign === -1 ? leftSideCenter.y : rightSideCenter.y;
   const endY = frontFacingViewer ? frontCenter.y : rearCenter.y;
 
@@ -2434,7 +2587,7 @@ export function drawIsometricNpcCar(
     drawSideFace(nearSideSign);
   }
 
-  // 5. Car roof top & SUV roof rails always on top of both windshields
+  // 6. Car roof top & SUV roof rails always on top of both windshields
   fillPoly(
     [
       pt(roofRearL, -cabinHalfW, zRoof),
@@ -2460,10 +2613,8 @@ export function drawIsometricNpcCar(
     }
   }
 
-  // 6. Near-side mirror & near-side wheels cleanly anchored over wheel wells
+  // 7. Near-side mirror on top
   drawMirror(nearSideSign);
-  drawWheel(wheelAxleRear, nearSideSign, true);
-  drawWheel(wheelAxleFront, nearSideSign, true);
 
   ctx.restore();
 }
@@ -2481,7 +2632,7 @@ export function drawIsometricScooter(
     y,
     angle,
     withRider,
-    wheelPhase,
+    wheelPhase: _wheelPhase,
     modelId = 'scooter_city',
     isDelivering = false,
     courierSlotIndex,
@@ -2490,6 +2641,7 @@ export function drawIsometricScooter(
     invScale = 1,
     scale = DEFAULT_SCOOTER_SCALE,
   } = opts;
+  void _wheelPhase;
 
   const isCargo = modelId === 'scooter_cargo';
   const { fwdX, fwdY, sideX, sideY } = buildIsoBasis(angle);
@@ -2524,7 +2676,7 @@ export function drawIsometricScooter(
     ctx.stroke();
   };
 
-  const roadVibe = withRider && !isDelivering ? Math.abs(Math.sin(wheelPhase * 1.1)) * 0.3 : 0;
+  const roadVibe = 0;
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -2572,11 +2724,13 @@ export function drawIsometricScooter(
     ctx.lineWidth = 1.1 * s;
     ctx.stroke();
 
-    const hub = pt(centerFwd, 0, centerUp);
-    ctx.beginPath();
-    ctx.arc(hub.x, hub.y, 1.3 * s, 0, Math.PI * 2);
-    ctx.fillStyle = '#94a3b8';
-    ctx.fill();
+    const hubR = r * 0.44;
+    const hubPts: Vec2[] = [];
+    for (let i = 0; i < 10; i++) {
+      const theta = (i / 10) * Math.PI * 2;
+      hubPts.push(pt(centerFwd + Math.cos(theta) * hubR, 0, centerUp + Math.sin(theta) * hubR));
+    }
+    fillPoly(hubPts, '#94a3b8');
   };
 
   const rearAxle = pt(-6.6, 0, 3.0);
