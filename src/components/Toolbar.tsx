@@ -142,50 +142,52 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
       }}
       className={`pointer-events-none fixed inset-x-0 top-0 z-20 ${headerMotionClass}`}
     >
-      {/* Top-center docked status bar (flush to top: 0, solid #182030, rounded bottom corners only) */}
+      {/* Top-center docked status bar (exact compact centered size, kraft cardboard & brushed metal finish) */}
       <div className="flex justify-center pl-1.5 pr-[54px] min-[560px]:px-2 [@media(max-height:540px)]:px-1.5">
         <div
-          className={`${interactiveClass} max-w-full flex flex-col min-[560px]:flex-row items-center gap-1 min-[560px]:gap-1.5 sm:gap-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 [@media(max-height:540px)]:gap-1.5 px-2.5 min-[560px]:px-2 sm:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(max-height:540px)]:px-2 py-1 min-[560px]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 [@media(max-height:540px)]:py-1 rounded-b-xl rounded-t-none bg-[#182030] [@media(max-height:540px)]:bg-slate-900/95 border-x border-b border-t-0 border-slate-700/90 shadow-lg`}
+          className={`${interactiveClass} max-w-full flex flex-col min-[560px]:flex-row items-center gap-1 min-[560px]:gap-1.5 sm:gap-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 [@media(max-height:540px)]:gap-1.5 px-2.5 min-[560px]:px-2 sm:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(max-height:540px)]:px-2 py-1 min-[560px]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 [@media(max-height:540px)]:py-1 rounded-b-xl rounded-t-none dt-kraft-bar border-x-[1.5px] border-b-[1.5px] border-t-0`}
         >
-          {/* Balance + Date/Clock group */}
+          {/* Balance + Satisfaction + Date/Clock group */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 [@media(max-height:540px)]:gap-1.5 min-w-0">
-            {/* Account Balance directly on bar surface */}
-            <div
-              aria-label={t(language, 'hud.balanceAria', { amount: formattedBalance })}
-              className="text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-xs font-bold text-emerald-400 tabular-nums whitespace-nowrap shrink-0"
-            >
-              {formattedBalance}
+            {/* Account Balance & Satisfaction on cream paper slip */}
+            <div className="flex items-center gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1.5 px-1.5 sm:px-2 py-0.5 rounded-md bg-[#f8f2e6] border border-[#a98d68] shadow-[inset_0_1px_1px_rgba(72,54,36,0.1)] shrink-0">
+              <div
+                aria-label={t(language, 'hud.balanceAria', { amount: formattedBalance })}
+                className="text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-xs font-extrabold text-[#166534] tabular-nums whitespace-nowrap shrink-0"
+              >
+                {formattedBalance}
+              </div>
+
+              <div className="w-px h-3.5 min-[560px]:h-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:h-3.5 bg-[#bfa98b] shrink-0" aria-hidden="true" />
+
+              {/* Client Satisfaction Smiley + % Badge */}
+              {(() => {
+                const satPct = Math.round(Math.max(0, Math.min(100, companySatisfaction)));
+                const satColorClass =
+                  satPct >= 80
+                    ? 'text-[#15803d]'
+                    : satPct >= 60
+                      ? 'text-[#b45309]'
+                      : 'text-[#b91c1c]';
+                const SatIcon = satPct >= 80 ? Smile : satPct >= 60 ? Meh : Frown;
+                return (
+                  <div
+                    aria-label={t(language, 'hud.satisfactionAria', { percent: satPct })}
+                    className={`flex items-center gap-0.5 sm:gap-1 text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[14.5px] [@media(max-height:540px)]:text-xs font-bold tabular-nums whitespace-nowrap shrink-0 ${satColorClass}`}
+                  >
+                    <SatIcon
+                      className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{satPct}%</span>
+                  </div>
+                );
+              })()}
             </div>
 
-            <div className="w-px h-4 min-[560px]:h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-slate-700/80 shrink-0" aria-hidden="true" />
+            <div className="w-px h-4 min-[560px]:h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-[#8a6d4b] shrink-0" aria-hidden="true" />
 
-            {/* Client Satisfaction Smiley + % Badge */}
-            {(() => {
-              const satPct = Math.round(Math.max(0, Math.min(100, companySatisfaction)));
-              const satColorClass =
-                satPct >= 80
-                  ? 'text-emerald-400'
-                  : satPct >= 60
-                    ? 'text-amber-400'
-                    : 'text-rose-400';
-              const SatIcon = satPct >= 80 ? Smile : satPct >= 60 ? Meh : Frown;
-              return (
-                <div
-                  aria-label={t(language, 'hud.satisfactionAria', { percent: satPct })}
-                  className={`flex items-center gap-0.5 sm:gap-1 text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[14.5px] [@media(max-height:540px)]:text-xs font-bold tabular-nums whitespace-nowrap shrink-0 ${satColorClass}`}
-                >
-                  <SatIcon
-                    className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>{satPct}%</span>
-                </div>
-              );
-            })()}
-
-            <div className="w-px h-4 min-[560px]:h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-slate-700/80 shrink-0" aria-hidden="true" />
-
-            {/* Weekday, Calendar Date, Year & Clock directly on bar surface */}
+            {/* Weekday, Calendar Date, Year & Clock directly on kraft dispatch surface */}
             <div
               aria-label={t(language, 'hud.dateAria', {
                 weekday: weekdayFull,
@@ -194,16 +196,16 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                 year: clock.year,
                 time: clock.timeText,
               })}
-              className="flex items-center gap-1 sm:gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 [@media(max-height:540px)]:gap-1 text-[11px] sm:text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-semibold text-slate-100 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 sm:gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 [@media(max-height:540px)]:gap-1 text-[11px] sm:text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-bold text-[#231c16] whitespace-nowrap shrink-0"
             >
               {isNightMode ? (
                 <Moon
-                  className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 text-indigo-300"
+                  className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 text-[#3730a3]"
                   aria-hidden="true"
                 />
               ) : (
                 <Clock
-                  className={`hidden min-[420px]:inline-block w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${gameSpeed === 0 ? 'text-rose-400' : 'text-amber-400'
+                  className={`hidden min-[420px]:inline-block w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${gameSpeed === 0 ? 'text-[#b91c1c]' : 'text-[#9a3412]'
                     }`}
                   aria-hidden="true"
                 />
@@ -214,23 +216,23 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
               <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline">
                 {weekdayFull}
               </span>
-              <span className="text-slate-500" aria-hidden="true">|</span>
-              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden text-slate-200 tabular-nums">
+              <span className="text-[#766047]" aria-hidden="true">|</span>
+              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden text-[#3a2d21] tabular-nums">
                 {clock.dayOfMonth} {monthShort}
               </span>
-              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline text-slate-200 tabular-nums">
+              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline text-[#3a2d21] tabular-nums">
                 {clock.dayOfMonth} {monthFull}
               </span>
-              <span className="text-slate-500" aria-hidden="true">|</span>
-              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden text-slate-300 tabular-nums">
+              <span className="text-[#766047]" aria-hidden="true">|</span>
+              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden text-[#5c4e3f] tabular-nums">
                 {t(language, 'hud.yearShort', { year: clock.year })}
               </span>
-              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline text-slate-300 tabular-nums">
+              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline text-[#5c4e3f] tabular-nums">
                 {t(language, 'hud.yearFull', { year: clock.year })}
               </span>
-              <span className="text-slate-500" aria-hidden="true">|</span>
+              <span className="text-[#766047]" aria-hidden="true">|</span>
               <span
-                className={`tabular-nums ${isNightMode ? 'text-indigo-300' : 'text-amber-300'
+                className={`px-1.5 py-[1px] rounded bg-[#f8f2e6] border border-[#a98d68] tabular-nums font-extrabold ${isNightMode ? 'text-[#312e81]' : 'text-[#9a3412]'
                   }`}
               >
                 {clock.timeText}
@@ -238,10 +240,10 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
             </div>
           </div>
 
-          <div className="hidden min-[560px]:block w-px h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-slate-700/80 shrink-0" aria-hidden="true" />
+          <div className="hidden min-[560px]:block w-px h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-[#8a6d4b] shrink-0" aria-hidden="true" />
 
-          {/* Game Speed Controls + Skip Time Button directly on bar surface */}
-          <div className="flex items-center gap-0.5 sm:gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 [@media(max-height:540px)]:gap-0.5 shrink-0">
+          {/* Game Speed Controls + Skip Time Button mounted on brushed metal plate */}
+          <div className="dt-metal-plate rounded-lg p-[2px] flex items-center gap-0.5 sm:gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1 [@media(max-height:540px)]:gap-0.5 shrink-0">
             <div
               role="group"
               aria-label={t(language, 'hud.speedGroupAria')}
@@ -264,11 +266,11 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                         ? t(language, 'hud.pause')
                         : t(language, 'hud.speedAria', { speed })
                     }
-                    className={`h-7 min-w-[28px] min-[560px]:h-auto min-[560px]:min-h-[38px] min-[560px]:min-w-[26px] sm:min-h-[40px] sm:min-w-[36px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[40px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:min-w-[28px] px-1.5 min-[560px]:px-1 sm:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(max-height:540px)]:px-1.5 rounded-md text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 ${isActive
+                    className={`h-7 min-w-[28px] min-[560px]:h-auto min-[560px]:min-h-[38px] min-[560px]:min-w-[26px] sm:min-h-[40px] sm:min-w-[36px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[40px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:min-w-[28px] px-1.5 min-[560px]:px-1 sm:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(max-height:540px)]:px-1.5 rounded-md text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-extrabold flex items-center justify-center cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c] ${isActive
                       ? isPause
-                        ? 'bg-rose-500 text-white shadow-sm'
-                        : 'bg-amber-500 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                        ? 'dt-btn-danger'
+                        : 'dt-btn-accent'
+                      : 'text-[#231c16] hover:bg-[#f8f2e6]/80 border border-transparent hover:border-[#7a6650]/50 transition-colors'
                       }`}
                   >
                     {isPause ? (
@@ -281,7 +283,7 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
               })}
             </div>
 
-            <div className="w-px h-4 min-[560px]:h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-slate-700/80 mx-0.5 shrink-0" aria-hidden="true" />
+            <div className="w-px h-4 min-[560px]:h-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:h-4 bg-[#7f8c96] mx-0.5 shrink-0" aria-hidden="true" />
 
             <button
               type="button"
@@ -290,7 +292,7 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                 onOpenSkipTime();
               }}
               aria-label={t(language, 'hud.skipTimeAria')}
-              className="h-7 w-7 min-[560px]:h-auto min-[560px]:w-auto min-[560px]:min-h-[38px] min-[560px]:min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 px-1.5 min-[560px]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(max-height:540px)]:px-1.5 rounded-md text-slate-200 hover:text-white hover:bg-slate-700/70 flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400"
+              className="h-7 w-7 min-[560px]:h-auto min-[560px]:w-auto min-[560px]:min-h-[38px] min-[560px]:min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 px-1.5 min-[560px]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(max-height:540px)]:px-1.5 rounded-md text-[#231c16] hover:bg-[#f8f2e6]/80 border border-transparent hover:border-[#7a6650]/50 flex items-center justify-center transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c]"
             >
               <SkipForward className="w-3.5 h-3.5 min-[560px]:w-4 min-[560px]:h-4 [@media(min-width:1024px)_and_(min-height:541px)]:w-[18px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0" aria-hidden="true" />
             </button>
@@ -326,17 +328,17 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                   time: formatEventCountdown(remainingEventMinutes),
                 })}
                 title={t(language, 'events.hudAlertTooltip')}
-                className={`${interactiveClass} relative min-h-[36px] sm:min-h-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-3 [@media(max-height:540px)]:px-2 py-1.5 rounded-xl [@media(max-height:540px)]:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300 shadow-lg shadow-amber-500/20 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300`}
+                className={`${interactiveClass} relative min-h-[36px] sm:min-h-[40px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[44px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-3 [@media(max-height:540px)]:px-2 py-1.5 rounded-xl [@media(max-height:540px)]:rounded-lg dt-btn-accent text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] [@media(max-height:540px)]:text-[11px] font-extrabold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f97316]`}
               >
                 <span className="relative flex items-center justify-center shrink-0">
                   <span
                     aria-hidden="true"
-                    className="absolute inline-flex h-full w-full rounded-full bg-rose-500/60 animate-ping"
+                    className="pointer-events-none absolute inline-flex h-full w-full rounded-full bg-white/55 animate-ping"
                   />
                   <BellRing className="relative w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                 </span>
                 <span>{t(language, 'events.hudAlertLabel')}</span>
-                <span className="px-1.5 py-0.5 rounded bg-slate-950/20 font-mono-nums text-[10px] sm:text-xs font-bold leading-none">
+                <span className="px-1.5 py-0.5 rounded bg-[#7c2d12]/40 text-white font-mono-nums text-[10px] sm:text-xs font-bold leading-none">
                   {formatEventCountdown(remainingEventMinutes)}
                 </span>
               </button>
@@ -365,10 +367,10 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                       key={eff.id}
                       title={tooltipText}
                       aria-label={tooltipText}
-                      className={`${interactiveClass} h-7 sm:h-8 [@media(max-height:540px)]:h-6 px-2 [@media(max-height:540px)]:px-1.5 rounded-lg border shadow-md backdrop-blur-sm text-[10px] sm:text-xs [@media(max-height:540px)]:text-[10px] font-bold font-mono-nums inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                      className={`${interactiveClass} h-7 sm:h-8 [@media(max-height:540px)]:h-6 px-2 [@media(max-height:540px)]:px-1.5 rounded-lg border-[1.5px] shadow-[0_2px_0_rgba(72,54,36,0.28)] text-[10px] sm:text-xs [@media(max-height:540px)]:text-[10px] font-bold font-mono-nums inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                         isGood
-                          ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200'
-                          : 'bg-rose-950/90 border-rose-400/50 text-rose-200'
+                          ? 'bg-[#f4fbf6] border-[#15803d] text-[#166534]'
+                          : 'bg-[#fef4f4] border-[#b91c1c] text-[#b91c1c]'
                       }`}
                     >
                       <EffIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" aria-hidden="true" />
@@ -376,7 +378,7 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                         {sign}
                         {eff.valuePct}%
                       </span>
-                      <span className="text-[9px] sm:text-[10px] opacity-75">{remainingShort}</span>
+                      <span className="text-[9px] sm:text-[10px] opacity-80">{remainingShort}</span>
                     </div>
                   );
                 })}
@@ -397,9 +399,9 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
           aria-haspopup="dialog"
           aria-expanded={settingsOpen}
           aria-label={settingsLabel}
-          className={`${interactiveClass} order-2 sm:order-1 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 rounded-xl [@media(max-height:540px)]:rounded-lg flex items-center justify-center shrink-0 border shadow-lg transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${settingsOpen
-            ? 'bg-slate-800 text-amber-300 border-amber-400/70'
-            : 'bg-slate-900/95 text-slate-200 hover:bg-slate-800 hover:text-amber-300 border-slate-700/80'
+          className={`${interactiveClass} order-2 sm:order-1 min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 [@media(max-height:540px)]:w-8 rounded-xl [@media(max-height:540px)]:rounded-lg flex items-center justify-center shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${settingsOpen
+            ? 'dt-btn-accent'
+            : 'dt-btn-paper'
             }`}
         >
           <Settings
@@ -423,17 +425,17 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                   ? t(language, 'hud.ordersUnreadAria', { count: unreadOffersCount })
                   : ordersLabel
               }
-              className={`relative ${interactiveClass} min-h-[40px] min-w-[40px] sm:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:px-[18px] [@media(max-height:540px)]:px-2 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(max-height:540px)]:py-1 rounded-xl [@media(max-height:540px)]:rounded-lg text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 [@media(max-height:540px)]:gap-1 whitespace-nowrap shrink-0 border shadow-lg transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${ordersOpen
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                : 'bg-amber-500 text-slate-950 hover:bg-amber-400 border-amber-400/80'
+              className={`relative ${interactiveClass} min-h-[40px] min-w-[40px] sm:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:px-[18px] [@media(max-height:540px)]:px-2 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(max-height:540px)]:py-1 rounded-xl [@media(max-height:540px)]:rounded-lg text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 [@media(max-height:540px)]:gap-1 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${ordersOpen
+                ? 'dt-btn-accent'
+                : 'dt-btn-paper'
                 }`}
             >
-              <Files className="w-4 h-4 [@media(min-width:1024px)_and_(min-height:541px)]:w-[18px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0" aria-hidden="true" />
+              <Files className={`w-4 h-4 [@media(min-width:1024px)_and_(min-height:541px)]:w-[18px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0 ${ordersOpen ? 'text-white' : 'text-[#c2410c]'}`} aria-hidden="true" />
               <span className="hidden sm:inline">{ordersLabel}</span>
               {unreadOffersCount > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-1.5 -right-1.5 [@media(max-height:540px)]:-top-1 [@media(max-height:540px)]:-right-1 min-w-[20px] h-5 [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[22px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:min-w-[16px] [@media(max-height:540px)]:h-4 px-1.5 [@media(max-height:540px)]:px-1 rounded-full bg-rose-600 text-white text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs [@media(max-height:540px)]:text-[10px] font-bold tabular-nums leading-none flex items-center justify-center border border-slate-950/90 shadow-md pointer-events-none"
+                  className="dt-wax-badge absolute -top-1.5 -right-1.5 [@media(max-height:540px)]:-top-1 [@media(max-height:540px)]:-right-1 min-w-[20px] h-5 [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[22px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[22px] [@media(max-height:540px)]:min-w-[16px] [@media(max-height:540px)]:h-4 px-1.5 [@media(max-height:540px)]:px-1 rounded-full text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs [@media(max-height:540px)]:text-[10px] font-extrabold tabular-nums leading-none flex items-center justify-center pointer-events-none"
                 >
                   {unreadOffersCount}
                 </span>
@@ -449,12 +451,12 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
               aria-haspopup="dialog"
               aria-expanded={companyOpen}
               aria-label={companyLabel}
-              className={`${interactiveClass} min-h-[40px] min-w-[40px] sm:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:px-[18px] [@media(max-height:540px)]:px-2 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(max-height:540px)]:py-1 rounded-xl [@media(max-height:540px)]:rounded-lg text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 [@media(max-height:540px)]:gap-1 whitespace-nowrap shrink-0 border shadow-lg transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${companyOpen
-                ? 'bg-slate-800 text-amber-300 border-amber-400/70'
-                : 'bg-slate-900/95 text-slate-100 hover:bg-slate-800 border-slate-700/80'
+              className={`${interactiveClass} min-h-[40px] min-w-[40px] sm:min-h-[44px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[49px] [@media(max-height:540px)]:min-h-0 [@media(max-height:540px)]:min-w-0 [@media(max-height:540px)]:h-8 px-2.5 sm:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:px-[18px] [@media(max-height:540px)]:px-2 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(max-height:540px)]:py-1 rounded-xl [@media(max-height:540px)]:rounded-lg text-xs sm:text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-[15.5px] [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 [@media(max-height:540px)]:gap-1 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${companyOpen
+                ? 'dt-btn-accent'
+                : 'dt-btn-paper'
                 }`}
             >
-              <Building2 className="w-4 h-4 [@media(min-width:1024px)_and_(min-height:541px)]:w-[18px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <Building2 className={`w-4 h-4 [@media(min-width:1024px)_and_(min-height:541px)]:w-[18px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[18px] [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0 ${companyOpen ? 'text-white' : 'text-[#c2410c]'}`} aria-hidden="true" />
               <span className="hidden sm:inline">{companyLabel}</span>
             </button>
           </div>
@@ -466,25 +468,25 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
                   ? t(language, 'hud.fpsAria', { fps })
                   : t(language, 'hud.fpsMeasuringAria')
               }
-              className="pointer-events-none select-none px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-slate-900/95 border border-slate-700/80 shadow-sm text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold tabular-nums leading-tight flex items-center gap-1"
+              className="pointer-events-none select-none px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-[#f8f2e6]/95 border border-[#7a6650] shadow-[0_1.5px_0_rgba(74,56,39,0.45)] text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold tabular-nums leading-tight flex items-center gap-1"
             >
               <span
                 className={
                   fps === null
-                    ? 'text-slate-400'
+                    ? 'text-[#766654]'
                     : fps >= 50
-                      ? 'text-emerald-400'
+                      ? 'text-[#15803d]'
                       : fps >= 30
-                        ? 'text-amber-400'
-                        : 'text-rose-400'
+                        ? 'text-[#b45309]'
+                        : 'text-[#b91c1c]'
                 }
               >
                 {fps ?? '--'}
               </span>
-              <span className="text-slate-400 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px]">FPS</span>
+              <span className="text-[#5c4e3f] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px]">FPS</span>
               <span
-                className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] font-bold tracking-tight ${
-                  rendererMode === 'webgl' ? 'text-emerald-400/80' : 'text-amber-400/80'
+                className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] font-extrabold tracking-tight ${
+                  rendererMode === 'webgl' ? 'text-[#166534]' : 'text-[#b45309]'
                 }`}
               >
                 {rendererMode === 'webgl' ? 'GL' : '2D'}

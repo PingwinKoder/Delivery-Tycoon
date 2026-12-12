@@ -176,10 +176,12 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
       onTouchMove={(e) => e.stopPropagation()}
     >
       {view === 'menu' ? (
-        <div className="w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs flex flex-col rounded-xl bg-slate-900/95 border border-slate-700 shadow-md overflow-hidden text-slate-100 touch-auto">
+        <div className="w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto">
           {/* Brand Header */}
-          <div className="px-4 py-4 [@media(max-height:540px)]:px-3.5 [@media(max-height:540px)]:py-2.5 bg-slate-950/85 border-b border-slate-700/90 flex flex-col items-center text-center gap-2 [@media(max-height:540px)]:gap-1">
-            <div className="w-11 h-11 [@media(max-height:540px)]:w-8 [@media(max-height:540px)]:h-8 rounded-xl bg-orange-500/15 border border-orange-500/50 text-orange-400 flex items-center justify-center shadow-sm">
+          <div className="px-4 py-4 [@media(max-height:540px)]:px-3.5 [@media(max-height:540px)]:py-2.5 dt-kraft-header flex flex-col items-center text-center gap-2 [@media(max-height:540px)]:gap-1">
+            <span className="dt-rivet absolute top-2 left-2" aria-hidden="true" />
+            <span className="dt-rivet absolute top-2 right-2" aria-hidden="true" />
+            <div className="w-11 h-11 [@media(max-height:540px)]:w-8 [@media(max-height:540px)]:h-8 rounded-xl bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shadow-[0_2px_0_rgba(74,56,39,0.38)]">
               <Package
                 className="w-6 h-6 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4"
                 aria-hidden="true"
@@ -188,11 +190,11 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
             <div>
               <h1
                 id="start-screen-heading"
-                className="text-xl sm:text-2xl [@media(max-height:540px)]:text-base font-extrabold tracking-tight text-slate-100 leading-tight"
+                className="text-xl sm:text-2xl [@media(max-height:540px)]:text-base font-extrabold tracking-tight text-[#231c16] leading-tight"
               >
                 {t(language, 'game.title')}
               </h1>
-              <p className="text-xs [@media(max-height:540px)]:text-[10px] text-slate-400 mt-0.5 leading-snug">
+              <p className="text-xs [@media(max-height:540px)]:text-[10px] font-medium text-[#4a3a2b] mt-0.5 leading-snug">
                 {t(language, 'start.subtitle')}
               </p>
             </div>
@@ -211,17 +213,17 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                     onStartNewGame(firstFreeSlot);
                   }
                 }}
-                className={`w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 ${
+                className={`w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${
                   firstFreeSlot !== null
-                    ? 'bg-orange-500 hover:bg-orange-400 text-slate-950 cursor-pointer shadow-sm'
-                    : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                    ? 'dt-btn-accent cursor-pointer'
+                    : 'dt-btn-disabled'
                 }`}
               >
                 <Plus className="w-4 h-4 [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 shrink-0" aria-hidden="true" />
                 <span>{t(language, 'start.newGame')}</span>
               </button>
               {firstFreeSlot === null && (
-                <p className="text-[11px] [@media(max-height:540px)]:text-[10px] font-medium text-amber-300 leading-tight text-center">
+                <p className="text-[11px] [@media(max-height:540px)]:text-[10px] font-semibold text-[#991b1b] bg-[#fef2f2] border border-[#dc2626]/45 rounded px-2 py-0.5 leading-tight text-center">
                   {t(language, 'start.noFreeSlots')}
                 </p>
               )}
@@ -234,11 +236,11 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                 setConfirmDeleteSlotId(null);
                 setView('load');
               }}
-              className="w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg bg-slate-800/95 hover:bg-slate-700 text-slate-100 border border-slate-700 text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+              className="w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg dt-btn-paper text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
             >
-              <FolderOpen className="w-4 h-4 [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 text-orange-400 shrink-0" aria-hidden="true" />
+              <FolderOpen className="w-4 h-4 [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 text-[#c2410c] shrink-0" aria-hidden="true" />
               <span>{t(language, 'start.loadGame')}</span>
-              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-bold text-slate-300 tabular-nums leading-none">
+              <span className="px-1.5 py-0.5 dt-paper-inset text-[10px] font-bold text-[#5c4e3f] tabular-nums leading-none">
                 {savedSlotsCount}/{SAVE_SLOT_IDS.length}
               </span>
             </button>
@@ -247,9 +249,9 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
               type="button"
               disabled={!isVisible}
               onClick={onOpenSettings}
-              className="w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg bg-slate-800/95 hover:bg-slate-700 text-slate-100 border border-slate-700 text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+              className="w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg dt-btn-paper text-sm [@media(max-height:540px)]:text-xs font-bold flex items-center justify-center gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
             >
-              <Settings className="w-4 h-4 [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 text-orange-400 shrink-0" aria-hidden="true" />
+              <Settings className="w-4 h-4 [@media(max-height:540px)]:w-3.5 [@media(max-height:540px)]:h-3.5 text-[#c2410c] shrink-0" aria-hidden="true" />
               <span>{t(language, 'start.settings')}</span>
             </button>
 
@@ -257,54 +259,58 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
               type="button"
               disabled={!isVisible}
               onClick={handleExitGame}
-              className="w-full py-2 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg bg-slate-950/90 hover:bg-rose-950/70 text-slate-300 hover:text-rose-200 border border-slate-700/90 hover:border-rose-500/45 text-xs [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
+              className="w-full py-2 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg bg-[#fbf4ea] hover:bg-[#fee2e2] text-[#b91c1c] hover:text-[#991b1b] border-[1.5px] border-[#b91c1c] shadow-[0_2px_0_rgba(127,29,29,0.4)] active:translate-y-[1px] text-xs [@media(max-height:540px)]:text-[11px] font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2626]"
             >
-              <LogOut className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+              <LogOut className="w-3.5 h-3.5 text-[#b91c1c] shrink-0" aria-hidden="true" />
               <span>{t(language, 'start.exitGame')}</span>
             </button>
           </div>
         </div>
       ) : view === 'exited' ? (
-        <div className="w-full max-w-sm [@media(max-height:540px)]:max-w-xs rounded-xl bg-slate-900/95 border border-slate-700 shadow-md overflow-hidden text-slate-100 touch-auto p-5 [@media(max-height:540px)]:p-3.5 text-center space-y-3.5">
-          <div className="w-11 h-11 rounded-xl bg-orange-500/15 border border-orange-500/45 text-orange-400 flex items-center justify-center mx-auto">
-            <LogOut className="w-5 h-5" aria-hidden="true" />
-          </div>
-          <div className="space-y-1">
-            <h1
-              id="start-screen-heading"
-              className="text-lg font-extrabold text-slate-100"
-            >
-              {t(language, 'start.exitTitle')}
-            </h1>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              {t(language, 'start.exitBrowserHint')}
-            </p>
+        <div className="w-full max-w-sm [@media(max-height:540px)]:max-w-xs rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto p-4 [@media(max-height:540px)]:p-3 text-center space-y-3">
+          <div className="dt-paper-card p-3.5 space-y-2.5">
+            <div className="w-11 h-11 rounded-xl bg-[#efe4cf] border-[1.5px] border-[#c2410c]/55 text-[#c2410c] flex items-center justify-center mx-auto">
+              <LogOut className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h1
+                id="start-screen-heading"
+                className="text-lg font-extrabold text-[#231c16]"
+              >
+                {t(language, 'start.exitTitle')}
+              </h1>
+              <p className="text-xs text-[#5c4e3f] leading-relaxed">
+                {t(language, 'start.exitBrowserHint')}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setView('menu')}
-            className="w-full py-2.5 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+            className="w-full py-2.5 px-4 rounded-lg dt-btn-paper text-sm font-bold flex items-center justify-center gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{t(language, 'start.exitReturnBtn')}</span>
           </button>
         </div>
       ) : (
-        <div className="w-[95vw] max-w-3xl max-h-[92vh] [@media(max-height:540px)]:max-h-[96vh] flex flex-col rounded-xl bg-slate-900/95 border border-slate-700 shadow-md overflow-hidden text-slate-100 touch-auto overscroll-contain">
+        <div className="w-[95vw] max-w-3xl max-h-[92vh] [@media(max-height:540px)]:max-h-[96vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto overscroll-contain">
           {/* Compact Header: Back Button + Load Game Title */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:py-2 bg-slate-950/85 border-b border-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:py-2 dt-kraft-header">
+            <span className="dt-rivet absolute top-1.5 left-1.5 hidden sm:inline-block" aria-hidden="true" />
+            <span className="dt-rivet absolute top-1.5 right-1.5 hidden sm:inline-block" aria-hidden="true" />
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 [@media(max-height:540px)]:w-7 [@media(max-height:540px)]:h-7 rounded-lg bg-orange-500/15 border border-orange-500/50 text-orange-400 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 [@media(max-height:540px)]:w-7 [@media(max-height:540px)]:h-7 rounded-lg bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.35)]">
                 <FolderOpen className="w-4 h-4" aria-hidden="true" />
               </div>
               <div className="min-w-0">
                 <h1
                   id="start-screen-heading"
-                  className="text-base sm:text-lg [@media(max-height:540px)]:text-sm font-extrabold tracking-tight text-slate-100 leading-tight truncate"
+                  className="text-base sm:text-lg [@media(max-height:540px)]:text-sm font-extrabold tracking-tight text-[#231c16] leading-tight truncate"
                 >
                   {t(language, 'start.loadTitle')}
                 </h1>
-                <p className="text-[11px] [@media(max-height:540px)]:text-[10px] text-slate-400 leading-tight truncate">
+                <p className="text-[11px] [@media(max-height:540px)]:text-[10px] font-medium text-[#4a3a2b] leading-tight truncate">
                   {t(language, 'start.loadSubtitle')}
                 </p>
               </div>
@@ -316,7 +322,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                 setConfirmDeleteSlotId(null);
                 setView('menu');
               }}
-              className="px-3 py-1.5 [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+              className="px-3 py-1.5 [@media(max-height:540px)]:px-2.5 [@media(max-height:540px)]:py-1 rounded-lg dt-btn-paper text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{t(language, 'start.backToMenu')}</span>
@@ -338,26 +344,26 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                   return (
                     <article
                       key={slotId}
-                      className="rounded-lg bg-slate-950/80 border border-slate-700/85 p-3 [@media(max-height:540px)]:p-2 flex flex-col justify-between gap-2.5 [@media(max-height:540px)]:gap-1.5 min-h-[156px] [@media(max-height:540px)]:min-h-[120px]"
+                      className="dt-paper-card p-3 [@media(max-height:540px)]:p-2 flex flex-col justify-between gap-2.5 [@media(max-height:540px)]:gap-1.5 min-h-[156px] [@media(max-height:540px)]:min-h-[120px]"
                     >
-                      <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5 [@media(max-height:540px)]:pb-1">
-                        <span className="text-xs font-bold text-slate-200 tracking-wide">
+                      <div className="flex items-center justify-between gap-1.5 border-b border-dashed border-[#c9b496] pb-1.5 [@media(max-height:540px)]:pb-1">
+                        <span className="text-xs font-extrabold text-[#231c16] tracking-wide">
                           {t(language, 'save.slotLabel', { slot: slotId })}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-semibold text-slate-400 leading-none">
+                        <span className="px-1.5 py-0.5 dt-paper-inset text-[10px] font-semibold text-[#5c4e3f] leading-none">
                           {t(language, 'save.emptyBadge')}
                         </span>
                       </div>
 
                       <div className="flex-1 flex flex-col items-center justify-center text-center py-2 [@media(max-height:540px)]:py-0.5">
                         <FolderOpen
-                          className="w-5 h-5 text-slate-600 mb-1 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4"
+                          className="w-5 h-5 text-[#9a866e] mb-1 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4"
                           aria-hidden="true"
                         />
-                        <p className="text-xs font-medium text-slate-400">
+                        <p className="text-xs font-semibold text-[#5c4e3f]">
                           {t(language, 'save.emptyBadge')}
                         </p>
-                        <p className="text-[10px] text-slate-500 mt-0.5 hidden sm:block [@media(max-height:540px)]:hidden">
+                        <p className="text-[10px] text-[#766654] mt-0.5 hidden sm:block [@media(max-height:540px)]:hidden">
                           {t(language, 'save.emptyHint')}
                         </p>
                       </div>
@@ -370,7 +376,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                           setConfirmDeleteSlotId(null);
                           onStartNewGame(slotId);
                         }}
-                        className="w-full py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md bg-orange-500/15 hover:bg-orange-500 text-orange-300 hover:text-slate-950 border border-orange-500/50 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-orange-400"
+                        className="w-full py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md dt-btn-accent text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c]"
                       >
                         <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>{t(language, 'start.newGame')}</span>
@@ -391,15 +397,15 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                 return (
                   <article
                     key={slotId}
-                    className="rounded-lg bg-slate-950/80 border border-slate-700 p-3 [@media(max-height:540px)]:p-2 flex flex-col justify-between gap-2 [@media(max-height:540px)]:gap-1.5 min-h-[156px] [@media(max-height:540px)]:min-h-[120px]"
+                    className="dt-paper-card p-3 [@media(max-height:540px)]:p-2 flex flex-col justify-between gap-2 [@media(max-height:540px)]:gap-1.5 min-h-[156px] [@media(max-height:540px)]:min-h-[120px]"
                   >
                     {/* Slot Header & Real-World Save Date */}
-                    <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5 [@media(max-height:540px)]:pb-1">
-                      <span className="text-xs font-bold text-orange-400 tracking-wide shrink-0">
+                    <div className="flex items-center justify-between gap-1.5 border-b border-dashed border-[#c9b496] pb-1.5 [@media(max-height:540px)]:pb-1">
+                      <span className="text-xs font-extrabold text-[#9a3412] tracking-wide shrink-0">
                         {t(language, 'save.slotLabel', { slot: slotId })}
                       </span>
                       <span
-                        className="text-[10px] tabular-nums text-slate-400 truncate"
+                        className="text-[10px] tabular-nums text-[#5c4e3f] truncate"
                       >
                         {savedAtLabel}
                       </span>
@@ -408,19 +414,19 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                     {/* Progress Summary */}
                     <div className="space-y-1.5 [@media(max-height:540px)]:space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-slate-200 font-semibold tabular-nums truncate">
-                          <Clock className="w-3 h-3 text-orange-400 shrink-0" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-1 text-[#231c16] font-semibold tabular-nums truncate">
+                          <Clock className="w-3 h-3 text-[#c2410c] shrink-0" aria-hidden="true" />
                           <span className="truncate">{gameDateLabel}</span>
                         </span>
                       </div>
 
-                      <div className="flex items-baseline justify-between gap-1">
-                        <span className="text-[11px] text-slate-400">
+                      <div className="flex items-baseline justify-between gap-1 dt-paper-inset px-2 py-1">
+                        <span className="text-[11px] font-medium text-[#5c4e3f]">
                           {t(language, 'save.cash')}
                         </span>
                         <span
-                          className={`text-xs font-bold tabular-nums ${
-                            entry.state.cash >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          className={`text-xs font-extrabold tabular-nums ${
+                            entry.state.cash >= 0 ? 'text-[#166534]' : 'text-[#b91c1c]'
                           }`}
                         >
                           {formatBalanceUsd(entry.state.cash)}
@@ -429,20 +435,20 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                     </div>
 
                     {/* Slot Actions: Load + Two-Step Delete Confirmation */}
-                    <div className="pt-1 border-t border-slate-800">
+                    <div className="pt-1.5 border-t border-dashed border-[#c9b496]">
                       {isConfirmingDelete ? (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleConfirmDelete(slotId)}
-                            className="flex-1 py-1.5 [@media(max-height:540px)]:py-1 px-2 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-rose-400"
+                            className="flex-1 py-1.5 [@media(max-height:540px)]:py-1 px-2 rounded-md dt-btn-danger text-[11px] font-bold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#dc2626]"
                           >
                             {t(language, 'save.confirmDelete')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteSlotId(null)}
-                            className="py-1.5 [@media(max-height:540px)]:py-1 px-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-orange-400"
+                            className="py-1.5 [@media(max-height:540px)]:py-1 px-2 rounded-md dt-btn-paper text-[11px] font-semibold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c]"
                           >
                             {t(language, 'save.cancel')}
                           </button>
@@ -457,7 +463,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                               setConfirmDeleteSlotId(null);
                               onLoadGame(slotId);
                             }}
-                            className="flex-1 py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-orange-300"
+                            className="flex-1 py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md dt-btn-accent text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c]"
                           >
                             <Play className="w-3.5 h-3.5 shrink-0 fill-current" aria-hidden="true" />
                             <span>{t(language, 'save.load')}</span>
@@ -466,7 +472,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteSlotId(slotId)}
                             aria-label={t(language, 'save.deleteAria', { slot: slotId })}
-                            className="py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md bg-slate-800 hover:bg-rose-950/90 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/60 text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-rose-400"
+                            className="py-1.5 [@media(max-height:540px)]:py-1 px-2.5 rounded-md dt-btn-danger-outline text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#dc2626]"
                           >
                             <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>{t(language, 'save.delete')}</span>

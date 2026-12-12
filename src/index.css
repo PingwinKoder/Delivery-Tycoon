@@ -35,16 +35,527 @@
   }
 }
 
+/* ============================================================================
+   "Karton i List Przewozowy" (Cardboard & Waybill) Courier UI Design System
+   100% lightweight CSS + micro inline SVG fiber texture (zero external images).
+   All decorative layers strictly enforce pointer-events: none.
+   ============================================================================ */
+
+/* Modal backdrop with warm dark vignette */
+.dt-modal-backdrop {
+  background-color: rgba(24, 17, 11, 0.72);
+}
+
+/* Primary Kraft Cardboard Folder Shell */
+.dt-kraft-shell {
+  position: relative;
+  color: #231c16;
+  background-color: #d2b289;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='%235b4631' fill-opacity='0.055'%3E%3Crect x='5' y='9' width='8' height='1' rx='0.5'/%3E%3Crect x='39' y='17' width='11' height='1' rx='0.5'/%3E%3Crect x='18' y='34' width='7' height='1' rx='0.5'/%3E%3Crect x='47' y='49' width='10' height='1' rx='0.5'/%3E%3Crect x='8' y='56' width='6' height='1' rx='0.5'/%3E%3Ccircle cx='28' cy='12' r='0.9'/%3E%3Ccircle cx='54' cy='28' r='0.8'/%3E%3Ccircle cx='14' cy='46' r='0.9'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(180deg, #dbc09a 0%, #d1b187 52%, #c4a073 100%);
+  border: 2px solid #4a3827;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 235, 0.48),
+    inset 0 -2px 0 rgba(74, 56, 39, 0.18),
+    0 14px 32px rgba(18, 12, 6, 0.5),
+    0 3px 0 rgba(58, 42, 26, 0.42);
+}
+
+/* Compact kraft shell variant for docked HUD toolbar */
+.dt-kraft-bar {
+  color: #231c16;
+  background-color: #d4b68d;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='%235b4631' fill-opacity='0.05'%3E%3Crect x='4' y='8' width='7' height='1'/%3E%3Crect x='28' y='24' width='9' height='1'/%3E%3Ccircle cx='17' cy='37' r='0.8'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(180deg, #ddc29d 0%, #cfa97c 100%);
+  border-color: #4a3827;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 235, 0.45),
+    0 4px 12px rgba(20, 13, 7, 0.38),
+    0 2px 0 rgba(74, 56, 39, 0.5);
+}
+
+/* Modal Kraft Header Strip */
+.dt-kraft-header {
+  position: relative;
+  color: #231c16;
+  background: linear-gradient(180deg, #cea97c 0%, #c19a6b 100%);
+  border-bottom: 1.5px solid #6b5239;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 235, 0.38);
+}
+
+/* Inner cardboard workspace / folder well */
+.dt-kraft-inner {
+  color: #231c16;
+  background-color: #e6d7be;
+  border: 1px solid #a98d68;
+  box-shadow: inset 0 1px 3px rgba(72, 54, 36, 0.14);
+}
+
+/* Cream Waybill / Form Paper Card */
+.dt-paper-card {
+  color: #231c16;
+  background: linear-gradient(180deg, #fbf6ec 0%, #f5ecdc 100%);
+  border: 1.5px solid #bfa98b;
+  border-radius: 8px;
+  box-shadow:
+    0 2px 0 rgba(72, 54, 36, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* Recessed warm paper data panel inside a card */
+.dt-paper-inset {
+  color: #231c16;
+  background-color: #efe4cf;
+  border: 1px solid #c9b496;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 2px rgba(72, 54, 36, 0.09);
+}
+
+/* Waybill Card with left perforation pinholes & vertical barcode tear-off zone */
+.dt-waybill-card {
+  position: relative;
+  color: #231c16;
+  background: linear-gradient(180deg, #fbf6ec 0%, #f4ead8 100%);
+  border: 1.5px solid #bfa98b;
+  border-radius: 8px;
+  box-shadow:
+    0 2px 0 rgba(72, 54, 36, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  padding-left: 20px;
+}
+
+.dt-waybill-card::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 15px;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+  background-color: #ede1ca;
+  border-right: 1.5px dashed #b9a180;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(45, 34, 24, 0.56) 0px,
+    rgba(45, 34, 24, 0.56) 2px,
+    transparent 2px,
+    transparent 4px,
+    rgba(45, 34, 24, 0.42) 4px,
+    rgba(45, 34, 24, 0.42) 5px,
+    transparent 5px,
+    transparent 8px,
+    rgba(45, 34, 24, 0.62) 8px,
+    rgba(45, 34, 24, 0.62) 11px,
+    transparent 11px,
+    transparent 13px
+  );
+  background-size: 7px calc(100% - 14px);
+  background-position: 6px 7px;
+  background-repeat: no-repeat;
+}
+
+.dt-waybill-card::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 1px;
+  width: 5px;
+  background-image: radial-gradient(
+    circle at 2.5px 4px,
+    rgba(92, 72, 50, 0.42) 1.25px,
+    transparent 1.65px
+  );
+  background-size: 5px 9px;
+  background-repeat: repeat-y;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .dt-waybill-card {
+    padding-left: 28px;
+  }
+
+  .dt-waybill-card::before {
+    width: 21px;
+    background-size: 10px calc(100% - 18px);
+    background-position: 8px 9px;
+  }
+
+  .dt-waybill-card::after {
+    left: 1.5px;
+    width: 6px;
+    background-image: radial-gradient(
+      circle at 3px 5px,
+      rgba(92, 72, 50, 0.42) 1.45px,
+      transparent 1.85px
+    );
+    background-size: 6px 10px;
+  }
+}
+
+.dt-waybill-card-special {
+  border-color: #7e22ce;
+  background: linear-gradient(180deg, #faf5ff 0%, #f4ece3 100%);
+  box-shadow:
+    0 2px 0 rgba(109, 40, 217, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.dt-waybill-card-special::before {
+  background-color: #eee2f5;
+  border-right-color: #9f7aea;
+}
+
+/* Brushed Metal Plate (HUD Clock / Speed Panel & Decorative Hardware) */
+.dt-metal-plate {
+  color: #1f2933;
+  background: linear-gradient(180deg, #e3e7ea 0%, #cfd5db 52%, #bec7ce 100%);
+  border: 1.5px solid #64707a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 rgba(70, 82, 92, 0.35),
+    0 1.5px 0 rgba(58, 42, 26, 0.28);
+}
+
+/* Decorative Metallic Rivet Pin (strictly non-interactive) */
+.dt-rivet {
+  pointer-events: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 32%, #f1f5f9 0%, #9aa5b1 55%, #475569 100%);
+  border: 1px solid #3d2e20;
+  box-shadow: 0 1px 0 rgba(255, 248, 235, 0.45);
+}
+
+/* Folder Tabs Strip & Individual Tabs */
+.dt-folder-tabs-bar {
+  background: linear-gradient(180deg, #c19c6e 0%, #b79060 100%);
+  border-bottom: 2px solid #5b4631;
+}
+
+.dt-folder-tab {
+  position: relative;
+  color: #3d2f22;
+  background: linear-gradient(180deg, #cca97d 0%, #bd9769 100%);
+  border: 1.5px solid #6b5239;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 235, 0.32);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.dt-folder-tab:hover {
+  background: linear-gradient(180deg, #d9ba92 0%, #caa679 100%);
+  color: #231c16;
+}
+
+.dt-folder-tab-special-idle {
+  position: relative;
+  color: #5b21b6;
+  background: linear-gradient(180deg, #eadcf2 0%, #dcc5ea 100%);
+  border: 1.5px solid #7e22ce;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.dt-folder-tab-special-idle:hover {
+  background: linear-gradient(180deg, #f3e8fa 0%, #e5d2f2 100%);
+  color: #4c1d95;
+}
+
+.dt-folder-tab-active {
+  position: relative;
+  color: #231c16;
+  background: linear-gradient(180deg, #fcf7ee 0%, #f5ecdc 100%);
+  border: 1.5px solid #4a3827;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dt-folder-tab-active::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ea580c 0px,
+    #ea580c 5px,
+    #f8f2e6 5px,
+    #f8f2e6 10px
+  );
+}
+
+.dt-folder-tab-special-active {
+  position: relative;
+  color: #5b21b6;
+  background: linear-gradient(180deg, #faf5ff 0%, #f5ecdc 100%);
+  border: 1.5px solid #5b21b6;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dt-folder-tab-special-active::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #7e22ce 0px,
+    #7e22ce 5px,
+    #faf5ff 5px,
+    #faf5ff 10px
+  );
+}
+
+/* Courier Ink Stamps */
+.dt-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-radius: 4px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.dt-stamp-inline {
+  display: inline-flex;
+  align-items: center;
+  border-width: 1.5px;
+  border-style: solid;
+  border-radius: 3px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.dt-stamp-short {
+  color: #b43c09;
+  border-color: #c2410c;
+  background-color: rgba(234, 88, 12, 0.09);
+}
+
+.dt-stamp-long {
+  color: #1d4ed8;
+  border-color: #2563eb;
+  background-color: rgba(37, 99, 235, 0.09);
+}
+
+.dt-stamp-special {
+  color: #6d28d9;
+  border-color: #7e22ce;
+  background-color: rgba(126, 34, 206, 0.1);
+}
+
+/* Red Wax Seal Notification Counter */
+.dt-wax-badge {
+  background: radial-gradient(circle at 35% 30%, #ef4444 0%, #dc2626 55%, #991b1b 100%);
+  border: 1.5px solid #7f1d1d;
+  color: #fff7ed;
+  box-shadow:
+    0 1.5px 2px rgba(60, 10, 10, 0.45),
+    inset 0 1px 0 rgba(255, 224, 204, 0.48);
+}
+
+/* Framed Waybill Payout Box */
+.dt-payout-frame {
+  border: 1.5px solid #166534;
+  background-color: rgba(22, 101, 52, 0.08);
+  border-radius: 6px;
+}
+
+/* Hatched Paper Progress Bars */
+.dt-progress-track {
+  background-color: #e4d6bd;
+  border: 1.5px solid #5c4d3c;
+  border-radius: 9999px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(58, 42, 26, 0.2);
+}
+
+.dt-progress-fill {
+  height: 100%;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.24) 0px,
+    rgba(255, 255, 255, 0.24) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  transition: width 180ms ease;
+}
+
+.dt-progress-fill-green {
+  background-color: #15803d;
+}
+
+.dt-progress-fill-amber {
+  background-color: #d97706;
+}
+
+.dt-progress-fill-orange {
+  background-color: #ea580c;
+}
+
+.dt-progress-fill-red {
+  background-color: #b91c1c;
+}
+
+.dt-progress-fill-charcoal {
+  background-color: #463c33;
+}
+
+/* Tactile Buttons with Hard Courier Shadow & Press-Down */
+.dt-btn-paper {
+  color: #231c16;
+  background: linear-gradient(180deg, #fbf6ec 0%, #ede0ca 100%);
+  border: 1.5px solid #7a6650;
+  box-shadow: 0 2px 0 #7a6650;
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-paper:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fffdf8 0%, #f5ead6 100%);
+  color: #18120d;
+}
+
+.dt-btn-paper:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #7a6650;
+}
+
+.dt-btn-metal {
+  color: #1f2933;
+  background: linear-gradient(180deg, #eaedf0 0%, #cfd6dc 100%);
+  border: 1px solid #64707a;
+  box-shadow: 0 1px 0 #64707a;
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-metal:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f6f8f9 0%, #dde3e8 100%);
+  color: #111827;
+}
+
+.dt-btn-metal:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.dt-btn-accept {
+  color: #ffffff;
+  background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
+  border: 1.5px solid #14532d;
+  box-shadow: 0 2px 0 #14532d;
+  transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-accept:hover:not(:disabled) {
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
+  color: #ffffff;
+}
+
+.dt-btn-accept:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #14532d;
+}
+
+.dt-btn-accent {
+  color: #ffffff;
+  background: linear-gradient(180deg, #f97316 0%, #ea580c 100%);
+  border: 1.5px solid #9a3412;
+  box-shadow: 0 2px 0 #9a3412;
+  transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-accent:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 100%);
+  color: #ffffff;
+}
+
+.dt-btn-accent:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #9a3412;
+}
+
+.dt-btn-danger {
+  color: #ffffff;
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+  border: 1.5px solid #7f1d1d;
+  box-shadow: 0 2px 0 #7f1d1d;
+  transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+}
+
+.dt-btn-danger:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #7f1d1d;
+}
+
+.dt-btn-danger-outline {
+  color: #b91c1c;
+  background-color: rgba(220, 38, 38, 0.08);
+  border: 1.5px solid #b91c1c;
+  box-shadow: 0 2px 0 rgba(127, 29, 29, 0.38);
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
+}
+
+.dt-btn-danger-outline:hover:not(:disabled) {
+  background-color: rgba(220, 38, 38, 0.16);
+  color: #991b1b;
+}
+
+.dt-btn-danger-outline:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(127, 29, 29, 0.38);
+}
+
+.dt-btn-disabled {
+  color: #7d6d5a;
+  background-color: #dfd2bc;
+  border: 1.5px solid #bba88d;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Expiring Task Highlight tuned for warm light paper */
 .expiring-task-row {
-  background-color: rgba(239, 68, 68, 0.11);
-  border-color: rgba(239, 68, 68, 0.45);
+  background-color: rgba(220, 38, 38, 0.12);
+  border-color: #dc2626;
   animation: none;
 }
 
-/* Dark custom scrollbars across all modals and panels */
+/* Warm Kraft & Paper Custom Scrollbars across all modals and panels */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 #0b1120;
+  scrollbar-color: #8c7051 #e4d5be;
 }
 
 ::-webkit-scrollbar {
@@ -53,15 +564,15 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b1120;
+  background: #e4d5be;
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: #334155;
+  background-color: #8c7051;
   border-radius: 9999px;
-  border: 1px solid #0b1120;
+  border: 1px solid #e4d5be;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #475569;
+  background-color: #6f563c;
 }

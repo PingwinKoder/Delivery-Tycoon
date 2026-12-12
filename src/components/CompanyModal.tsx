@@ -125,19 +125,19 @@ function getVanRoofLabel(lang: SupportedLanguage, tier: VanTier): string {
 }
 
 function getDurabilityTextClass(durability: number): string {
-  if (durability >= 80) return 'text-emerald-300';
-  if (durability >= 35) return 'text-amber-300';
-  return 'text-rose-300';
+  if (durability >= 80) return 'text-[#15803d]';
+  if (durability >= 35) return 'text-[#b45309]';
+  return 'text-[#b91c1c]';
 }
 
 function getDurabilityBadgeClass(durability: number): string {
   if (durability >= 80) {
-    return 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300';
+    return 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]';
   }
   if (durability >= 35) {
-    return 'bg-amber-500/15 border-amber-400/40 text-amber-300';
+    return 'bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]';
   }
-  return 'bg-rose-500/15 border-rose-400/45 text-rose-300';
+  return 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]';
 }
 
 function getScooterModelDisplayName(lang: SupportedLanguage, modelId: ScooterModelId): string {
@@ -201,14 +201,14 @@ const ScooterPreviewIllustration: React.FC<{ modelId: ScooterModelId }> = ({ mod
   const accentColor = isCargo ? '#fb923c' : '#38bdf8';
 
   return (
-    <div className="w-full h-10 [@media(min-width:1024px)_and_(min-height:541px)]:h-16 rounded-md bg-slate-950/85 border border-slate-800/90 flex items-center justify-center px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 overflow-hidden">
+    <div className="w-full h-10 [@media(min-width:1024px)_and_(min-height:541px)]:h-16 rounded-md bg-[#e5d6bc] border border-[#b9a180] flex items-center justify-center px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 overflow-hidden">
       <svg
         viewBox="0 0 120 58"
         className="w-full max-w-[96px] h-9 [@media(min-width:1024px)_and_(min-height:541px)]:max-w-[144px] [@media(min-width:1024px)_and_(min-height:541px)]:h-14"
         aria-hidden="true"
         focusable="false"
       >
-        <ellipse cx="60" cy="50.5" rx="38" ry="3.2" fill="rgba(15, 23, 42, 0.85)" />
+        <ellipse cx="60" cy="50.5" rx="38" ry="3.2" fill="rgba(45, 34, 24, 0.24)" />
         {/* Courier Rear Top-Box */}
         {isCargo ? (
           <>
@@ -276,7 +276,7 @@ const VanPreviewIllustration: React.FC<VanPreviewIllustrationProps> = ({ conditi
         ];
 
   return (
-    <div className="w-full h-10 [@media(min-width:1024px)_and_(min-height:541px)]:h-16 rounded-md bg-slate-950/85 border border-slate-800/90 flex items-center justify-center px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 overflow-hidden">
+    <div className="w-full h-10 [@media(min-width:1024px)_and_(min-height:541px)]:h-16 rounded-md bg-[#e5d6bc] border border-[#b9a180] flex items-center justify-center px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 overflow-hidden">
       <svg
         viewBox="0 0 128 58"
         className="w-full max-w-[104px] h-9 [@media(min-width:1024px)_and_(min-height:541px)]:max-w-[156px] [@media(min-width:1024px)_and_(min-height:541px)]:h-14"
@@ -284,7 +284,7 @@ const VanPreviewIllustration: React.FC<VanPreviewIllustrationProps> = ({ conditi
         focusable="false"
       >
         {/* Subtle ground shadow */}
-        <ellipse cx="64" cy="51.5" rx="49" ry="3.5" fill="rgba(15, 23, 42, 0.85)" />
+        <ellipse cx="64" cy="51.5" rx="49" ry="3.5" fill="rgba(45, 34, 24, 0.24)" />
 
         {/* Main van side silhouette (adapts roof height for Lite / Standard / Pro) */}
         <path
@@ -453,17 +453,17 @@ interface CompanyModalProps {
 function getCargoBonusBadgeClass(category: CargoCategory): string {
   switch (category) {
     case 'clothing':
-      return 'bg-sky-500/15 border-sky-400/45 text-sky-200';
+      return 'bg-[#dbeafe] border-[#2563eb]/50 text-[#1d4ed8]';
     case 'furniture':
-      return 'bg-amber-500/15 border-amber-400/45 text-amber-200';
+      return 'bg-[#fef3c7] border-[#b45309]/50 text-[#92400e]';
     case 'electronics':
-      return 'bg-indigo-500/15 border-indigo-400/45 text-indigo-200';
+      return 'bg-[#e0e7ff] border-[#4338ca]/50 text-[#3730a3]';
     case 'medical':
-      return 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200';
+      return 'bg-[#dcfce7] border-[#15803d]/50 text-[#166534]';
     case 'luxury':
-      return 'bg-fuchsia-500/15 border-fuchsia-400/45 text-fuchsia-200';
+      return 'bg-[#fae8ff] border-[#a21caf]/50 text-[#86198f]';
     default:
-      return 'bg-slate-700/60 border-slate-600/80 text-slate-300';
+      return 'bg-[#ede2ce] border-[#9a8368] text-[#5c4e3f]';
   }
 }
 
@@ -531,22 +531,22 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
         onClick={() => {
           if (!disabled) onToggle();
         }}
-        className={`w-full rounded-md border px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-mono-nums flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${disabled
-            ? 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'
+        className={`w-full rounded-md px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-mono-nums flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${disabled
+            ? 'dt-btn-disabled'
             : isOpen
-              ? 'bg-slate-950 border-amber-400/80 text-slate-100 cursor-pointer'
-              : 'bg-slate-950 border-slate-700 text-slate-100 hover:border-slate-500 cursor-pointer'
+              ? 'bg-[#fbf6ec] border-[1.5px] border-[#ea580c] text-[#231c16] shadow-[0_1.5px_0_#9a3412] cursor-pointer'
+              : 'bg-[#fbf6ec] border-[1.5px] border-[#7a6650] text-[#231c16] hover:bg-[#fffdf8] cursor-pointer'
           }`}
       >
         <span className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0 truncate">
           {effectiveAssigned?.type === 'van' ? (
-            <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
           ) : effectiveAssigned?.type === 'scooter' ? (
-            <ScooterBadgeIcon className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-cyan-400 shrink-0" />
+            <ScooterBadgeIcon className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#0369a1] shrink-0" />
           ) : effectiveAssigned?.type === 'bike' ? (
-            <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-sky-400 shrink-0" aria-hidden="true" />
+            <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
           ) : (
-            <Ban className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-500 shrink-0" aria-hidden="true" />
+            <Ban className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#766654] shrink-0" aria-hidden="true" />
           )}
           <span className="font-semibold truncate">{triggerLabel}</span>
           {triggerDurability !== null && (
@@ -559,7 +559,7 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
         </span>
 
         <ChevronDown
-          className={`w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180 text-amber-300' : ''
+          className={`w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 transition-transform ${isOpen ? 'rotate-180 text-[#c2410c]' : 'text-[#5c4e3f]'
             }`}
           aria-hidden="true"
         />
@@ -570,7 +570,7 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
           id={`courier-vehicle-menu-${courier.slotIndex}`}
           role="listbox"
           aria-label={t(language, 'company.selectVehicleAria', { name: courierAriaName })}
-          className={`absolute left-0 right-0 z-30 rounded-md bg-slate-950 border border-slate-700 shadow-lg py-1 max-h-44 [@media(min-width:1024px)_and_(min-height:541px)]:max-h-60 overflow-y-auto overscroll-contain ${openUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+          className={`absolute left-0 right-0 z-30 rounded-md bg-[#fbf6ec] border-[1.5px] border-[#7a6650] shadow-lg py-1 max-h-44 [@media(min-width:1024px)_and_(min-height:541px)]:max-h-60 overflow-y-auto overscroll-contain ${openUpward ? 'bottom-full mb-1' : 'top-full mt-1'
             }`}
         >
           {!courier.isOwner && (
@@ -582,16 +582,16 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
                   onClose();
                 }}
                 className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-left text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-mono-nums flex items-center justify-between gap-2 transition-colors cursor-pointer ${effectiveAssigned === null
-                    ? 'bg-amber-500/15 text-amber-200 font-semibold'
-                    : 'text-slate-300 hover:bg-slate-900 hover:text-slate-100'
+                    ? 'bg-[#ea580c]/15 text-[#9a3412] font-bold'
+                    : 'text-[#5c4e3f] hover:bg-[#efe4cf] hover:text-[#231c16]'
                   }`}
               >
                 <span className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0 truncate">
-                  <Ban className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                  <Ban className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#766654] shrink-0" aria-hidden="true" />
                   <span className="truncate">{t(language, 'company.noVehicle')}</span>
                 </span>
                 {effectiveAssigned === null && (
-                  <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
                 )}
               </button>
             </li>
@@ -617,17 +617,17 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
                     onClose();
                   }}
                   className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-left text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-mono-nums flex items-center justify-between gap-2 transition-colors cursor-pointer ${isSelected
-                      ? 'bg-amber-500/15 text-amber-200 font-semibold'
-                      : 'text-slate-200 hover:bg-slate-900 hover:text-white'
+                      ? 'bg-[#ea580c]/15 text-[#9a3412] font-bold'
+                      : 'text-[#231c16] hover:bg-[#efe4cf] hover:text-[#9a3412]'
                     }`}
                 >
                   <span className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0 truncate">
                     {isVan ? (
-                      <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                      <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
                     ) : isScooter ? (
-                      <ScooterBadgeIcon className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-cyan-400 shrink-0" />
+                      <ScooterBadgeIcon className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#0369a1] shrink-0" />
                     ) : (
-                      <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                      <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
                     )}
                     <span className="truncate">{label}</span>
                     <span
@@ -638,7 +638,7 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
                   </span>
 
                   {isSelected && (
-                    <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                    <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
                   )}
                 </button>
               </li>
@@ -646,7 +646,7 @@ const CourierVehicleDropdown: React.FC<CourierVehicleDropdownProps> = ({
           })}
 
           {availableVehicles.length === 0 && (
-            <li className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-500">
+            <li className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#766654]">
               {t(language, 'company.noFreeVehicles')}
             </li>
           )}
@@ -853,7 +853,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 bg-slate-950/80 touch-none"
+      className="fixed inset-0 z-40 flex items-center justify-center p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 dt-modal-backdrop touch-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="company-modal-heading"
@@ -863,71 +863,75 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
       onTouchMove={(e) => e.stopPropagation()}
     >
       <div
-        className="w-[94vw] max-w-4xl max-h-[84vh] [@media(max-height:540px)]:max-h-[95vh] [@media(min-width:1024px)_and_(min-height:541px)]:w-[90vw] [@media(min-width:1024px)_and_(min-height:541px)]:max-w-[1160px] [@media(min-width:1024px)_and_(min-height:541px)]:max-h-[90vh] flex flex-col rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-lg overflow-hidden text-slate-100 touch-auto overscroll-contain"
+        className="w-[94vw] max-w-4xl max-h-[84vh] [@media(max-height:540px)]:max-h-[95vh] [@media(min-width:1024px)_and_(min-height:541px)]:w-[90vw] [@media(min-width:1024px)_and_(min-height:541px)]:max-w-[1160px] [@media(min-width:1024px)_and_(min-height:541px)]:max-h-[90vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Compact Header & Single-Line Company Summary Bar */}
-        <div className="flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 bg-[#182030] border-b border-slate-700/80">
+        <div className="flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 dt-kraft-header">
+          <span className="dt-rivet absolute top-1.5 left-1.5 hidden sm:inline-block" aria-hidden="true" />
+          <span className="dt-rivet absolute top-1.5 right-1.5 hidden sm:inline-block" aria-hidden="true" />
           <div className="flex flex-wrap items-center gap-x-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-x-3 gap-y-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm min-w-0 leading-tight">
             <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 shrink-0">
-              <Building2 className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-              <h2 id="company-modal-heading" className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+              <div className="w-5 h-5 [@media(min-width:1024px)_and_(min-height:541px)]:w-7 [@media(min-width:1024px)_and_(min-height:541px)]:h-7 rounded-md bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0">
+                <Building2 className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
+              </div>
+              <h2 id="company-modal-heading" className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                 {t(language, 'company.title')}
               </h2>
             </div>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
-            <span className="whitespace-nowrap">
-              <span className="text-slate-400">{t(language, 'company.cash')} </span>
-              <span className="font-bold text-emerald-400 font-mono-nums">
+            <span className="whitespace-nowrap px-1.5 py-[1px] rounded bg-[#fbf6ec]/85 border border-[#a98d68]">
+              <span className="text-[#5c4e3f] font-medium">{t(language, 'company.cash')} </span>
+              <span className="font-extrabold text-[#166534] font-mono-nums">
                 {formatCurrencyUsd(economyState.balance)}
               </span>
             </span>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
             <span className="whitespace-nowrap">
-              <span className="text-slate-400">{t(language, 'company.warehouse')} </span>
-              <span className="font-bold text-amber-300 font-mono-nums">
+              <span className="text-[#4a3a2b] font-medium">{t(language, 'company.warehouse')} </span>
+              <span className="font-extrabold text-[#9a3412] font-mono-nums">
                 {economyState.warehousePackages}/{economyState.warehouseCapacity}
               </span>
             </span>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
             <span
               className="whitespace-nowrap"
             >
-              <span className="text-slate-400">{t(language, 'company.bikes')} </span>
-              <span className="font-bold text-sky-300 font-mono-nums">
+              <span className="text-[#4a3a2b] font-medium">{t(language, 'company.bikes')} </span>
+              <span className="font-extrabold text-[#1d4ed8] font-mono-nums">
                 {twoWheelersCount}/{MAX_TWO_WHEELERS}
               </span>
             </span>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
             <span className="whitespace-nowrap">
-              <span className="text-slate-400">{t(language, 'company.vans')} </span>
-              <span className="font-bold text-amber-300 font-mono-nums">
+              <span className="text-[#4a3a2b] font-medium">{t(language, 'company.vans')} </span>
+              <span className="font-extrabold text-[#9a3412] font-mono-nums">
                 {vansCount}/{economyState.parkingSpots}
               </span>
             </span>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
             <span className="whitespace-nowrap">
-              <span className="text-slate-400">{t(language, 'company.team')} </span>
-              <span className="font-bold text-emerald-300 font-mono-nums">
+              <span className="text-[#4a3a2b] font-medium">{t(language, 'company.team')} </span>
+              <span className="font-extrabold text-[#166534] font-mono-nums">
                 {hiredCouriersCount}/{MAX_EMPLOYEES}
               </span>
             </span>
 
-            <span className="text-slate-600" aria-hidden="true">|</span>
+            <span className="text-[#7a6044]" aria-hidden="true">|</span>
 
             <span className="whitespace-nowrap">
-              <span className="text-slate-400">{t(language, 'company.fixedCosts')} </span>
-              <span className="font-bold text-rose-400 font-mono-nums">
+              <span className="text-[#4a3a2b] font-medium">{t(language, 'company.fixedCosts')} </span>
+              <span className="font-extrabold text-[#b91c1c] font-mono-nums">
                 -{formatCurrencyUsd(monthlyCosts.totalFixedCosts, false)}
                 {perMonth}
               </span>
@@ -938,16 +942,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t(language, 'company.closeAria')}
-            className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
           >
             <X className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Compact Navigation Tabs Bar */}
-        <div className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 bg-[#151d2c] border-b border-slate-800">
+        {/* Folder Navigation Tabs Bar */}
+        <div className="px-2 pt-1.5 pb-0 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:pb-0 dt-folder-tabs-bar">
           <div
-            className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 overflow-x-auto overscroll-x-contain"
+            className="flex items-end gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 overflow-x-auto overscroll-x-contain"
             role="tablist"
             aria-label={t(language, 'company.tabsAria')}
           >
@@ -958,9 +962,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               aria-selected={activeTab === 'base'}
               aria-controls="company-panel-base"
               onClick={() => setActiveTab('base')}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'base'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'base'
+                  ? 'dt-folder-tab-active font-extrabold'
+                  : 'dt-folder-tab font-semibold'
                 }`}
             >
               <Warehouse className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -974,9 +978,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               aria-selected={activeTab === 'fleet'}
               aria-controls="company-panel-fleet"
               onClick={() => setActiveTab('fleet')}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'fleet'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'fleet'
+                  ? 'dt-folder-tab-active font-extrabold'
+                  : 'dt-folder-tab font-semibold'
                 }`}
             >
               <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -990,9 +994,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               aria-selected={activeTab === 'employees'}
               aria-controls="company-panel-employees"
               onClick={() => setActiveTab('employees')}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'employees'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'employees'
+                  ? 'dt-folder-tab-active font-extrabold'
+                  : 'dt-folder-tab font-semibold'
                 }`}
             >
               <Users className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -1006,15 +1010,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               aria-selected={activeTab === 'licenses'}
               aria-controls="company-panel-licenses"
               onClick={() => setActiveTab('licenses')}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'licenses'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'licenses'
+                  ? 'dt-folder-tab-active font-extrabold'
+                  : 'dt-folder-tab font-semibold'
                 }`}
             >
               <Award className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
               <span>{t(language, 'company.tabLicenses')}</span>
               <span
-                className={`font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs ${activeTab === 'licenses' ? 'text-slate-900' : 'text-slate-400'}`}
+                className={`font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs ${activeTab === 'licenses' ? 'text-[#9a3412]' : 'text-[#5c4e3f]'}`}
               >
                 ({clampCargoLicenseTier(economyState.unlockedCargoTier ?? 0)}/{MAX_CARGO_LICENSE_TIER})
               </span>
@@ -1027,9 +1031,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               aria-selected={activeTab === 'finances'}
               aria-controls="company-panel-finances"
               onClick={() => setActiveTab('finances')}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${activeTab === 'finances'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'bg-slate-800/90 text-slate-200 hover:bg-slate-700/90 border border-slate-700/80'
+              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'finances'
+                  ? 'dt-folder-tab-active font-extrabold'
+                  : 'dt-folder-tab font-semibold'
                 }`}
             >
               <Wallet className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -1053,16 +1057,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               className="grid grid-cols-1 md:grid-cols-2 [@media(max-height:540px)]:grid-cols-2 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3.5"
             >
               {/* Card 1: Base Warehouse */}
-              <article className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+              <article className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                 <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2.5">
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                      <Warehouse className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-                      <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100 truncate">
+                      <Warehouse className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
+                      <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] truncate">
                         {t(language, 'company.warehouseTitle')}
                       </h3>
                     </div>
-                    <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-amber-300 font-mono-nums shrink-0">
+                    <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-[#fef3c7] border border-[#d97706]/60 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#92400e] font-mono-nums shrink-0">
                       {t(language, 'company.levelBadge', {
                         level: warehouseLevel,
                         max: MAX_WAREHOUSE_TIER,
@@ -1070,7 +1074,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     </span>
                   </div>
 
-                  <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-tight">
+                  <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] leading-tight">
                     {t(language, 'company.warehouseDesc', {
                       tierName: translateOrderText(language, warehouseConfig.name),
                     })}
@@ -1086,12 +1090,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         <div
                           key={tier.tier}
                           className={`rounded border px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight ${isCurrent
-                              ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                              ? 'bg-[#fef3c7] border-[#d97706] text-[#92400e] font-extrabold'
                               : isNext
-                                ? 'bg-slate-800/90 border-sky-400/50 text-sky-200 font-semibold'
+                                ? 'bg-[#dbeafe] border-[#2563eb]/60 text-[#1d4ed8] font-bold'
                                 : isUnlocked
-                                  ? 'bg-slate-800/60 border-slate-700 text-slate-300'
-                                  : 'bg-slate-900/60 border-slate-800 text-slate-500'
+                                  ? 'bg-[#e8dcc7] border-[#b9a180] text-[#4a3a2b]'
+                                  : 'bg-[#f2e8d7] border-[#d2c1a7] text-[#8a7965]'
                             }`}
                         >
                           <div>{t(language, 'company.tierShort', { tier: tier.tier })}</div>
@@ -1102,10 +1106,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   </div>
 
                   {/* Current vs next specs */}
-                  <div className="rounded-md bg-slate-900/70 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                  <div className="dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">{t(language, 'company.capacityLabel')}</span>
-                      <span className="text-slate-100 font-semibold">
+                      <span className="text-[#5c4e3f]">{t(language, 'company.capacityLabel')}</span>
+                      <span className="text-[#231c16] font-bold">
                         {nextWarehouseUpgrade
                           ? t(language, 'company.capacityUpgrade', {
                             from: nextWarehouseUpgrade.currentCapacity,
@@ -1117,25 +1121,25 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">{t(language, 'company.baseUpkeepLabel')}</span>
-                      <span className="text-rose-300 font-semibold">
+                      <span className="text-[#5c4e3f]">{t(language, 'company.baseUpkeepLabel')}</span>
+                      <span className="text-[#b91c1c] font-bold">
                         {nextWarehouseUpgrade
                           ? `${formatCurrencyUsd(nextWarehouseUpgrade.currentMonthlyUpkeepCost, false)} → ${formatCurrencyUsd(nextWarehouseUpgrade.nextMonthlyUpkeepCost, false)}${perMonth}`
                           : `${formatCurrencyUsd(warehouseConfig.monthlyUpkeepCost, false)}${perMonth}`}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">{t(language, 'company.occupancyLabel')}</span>
-                      <span className="text-amber-300 font-semibold">
+                      <span className="text-[#5c4e3f]">{t(language, 'company.occupancyLabel')}</span>
+                      <span className="text-[#9a3412] font-bold">
                         {economyState.warehousePackages}/{economyState.warehouseCapacity} ({warehouseFillPercent}%)
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                <div className="pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex items-center justify-between gap-2">
                   <div className="min-w-0 leading-tight">
-                    <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 font-mono-nums">
+                    <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] font-medium font-mono-nums">
                       {nextWarehouseUpgrade
                         ? t(language, 'company.costLabel', {
                           amount: formatCurrencyUsd(nextWarehouseUpgrade.cost, false),
@@ -1143,7 +1147,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         : t(language, 'company.maxLevelReached')}
                     </span>
                     {nextWarehouseUpgrade && !canUpgradeWarehouse && (
-                      <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums">
+                      <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums">
                         {formatMissingFunds(
                           nextWarehouseUpgrade.cost,
                           economyState.balance,
@@ -1156,9 +1160,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     type="button"
                     disabled={!canUpgradeWarehouse}
                     onClick={onUpgradeWarehouse}
-                    className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canUpgradeWarehouse
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                        : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                    className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canUpgradeWarehouse
+                        ? 'dt-btn-accept cursor-pointer'
+                        : 'dt-btn-disabled'
                       }`}
                   >
                     {nextWarehouseUpgrade
@@ -1171,8 +1175,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                 {/* DEV TEST: szybki podgląd poziomów Bazy (1–4) — sterowany flagą DEV_WAREHOUSE_TIER_PREVIEW w devVanTest.ts */}
                 {onDevSetWarehouseTier && (
-                  <div className="mt-1 pt-1.5 px-2 py-1.5 rounded-lg bg-fuchsia-950/35 border border-dashed border-amber-400/75 flex items-center justify-between gap-2">
-                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-amber-300 font-mono-nums truncate">
+                  <div className="mt-1 pt-1.5 px-2 py-1.5 rounded-lg bg-[#f3e8ff] border border-dashed border-[#7e22ce] flex items-center justify-between gap-2">
+                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#5b21b6] font-mono-nums truncate">
                       [DEV Podgląd Bazy] {warehouseLevel}/{MAX_WAREHOUSE_TIER}
                     </span>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1184,10 +1188,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             Math.max(1, warehouseLevel - 1) as WarehouseTier
                           )
                         }
-                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold transition-colors touch-manipulation ${
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold touch-manipulation ${
                           warehouseLevel > 1
-                            ? 'bg-fuchsia-600/80 hover:bg-fuchsia-500 text-white cursor-pointer'
-                            : 'bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed'
+                            ? 'dt-btn-paper cursor-pointer'
+                            : 'dt-btn-disabled'
                         }`}
                       >
                         − Zdegraduj
@@ -1200,10 +1204,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             Math.min(MAX_WAREHOUSE_TIER, warehouseLevel + 1) as WarehouseTier
                           )
                         }
-                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold transition-colors touch-manipulation ${
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold touch-manipulation ${
                           warehouseLevel < MAX_WAREHOUSE_TIER
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                            : 'bg-slate-800/80 text-slate-500 border border-slate-700 cursor-not-allowed'
+                            ? 'dt-btn-accent cursor-pointer'
+                            : 'dt-btn-disabled'
                         }`}
                       >
                         + Ulepsz
@@ -1214,21 +1218,21 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </article>
 
               {/* Card 2: Parking Spots */}
-              <article className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+              <article className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                 <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2.5">
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                      <ParkingSquare className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-sky-400 shrink-0" aria-hidden="true" />
-                      <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100 truncate">
+                      <ParkingSquare className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+                      <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] truncate">
                         {t(language, 'company.parkingTitle')}
                       </h3>
                     </div>
-                    <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-sky-500/15 border border-sky-400/40 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-sky-300 font-mono-nums shrink-0">
+                    <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-[#dbeafe] border border-[#2563eb]/55 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#1d4ed8] font-mono-nums shrink-0">
                       {economyState.parkingSpots} / {MAX_PARKING_SPOTS}
                     </span>
                   </div>
 
-                  <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-tight">
+                  <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] leading-tight">
                     {t(language, 'company.parkingDesc')}
                   </p>
 
@@ -1246,8 +1250,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         <div
                           key={idx}
                           className={`rounded border px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 text-center text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums leading-tight ${unlocked
-                              ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 font-bold'
-                              : 'bg-slate-900/60 border-slate-800 text-slate-500'
+                              ? 'bg-[#dbeafe] border-[#2563eb]/65 text-[#1d4ed8] font-extrabold'
+                              : 'bg-[#f2e8d7] border-[#d2c1a7] text-[#8a7965]'
                             }`}
                         >
                           P{idx + 1}
@@ -1256,12 +1260,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     })}
                   </div>
 
-                  <div className="rounded-md bg-slate-900/70 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                  <div className="dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">
+                      <span className="text-[#5c4e3f]">
                         {t(language, 'company.parkingSpotsLabel')}
                       </span>
-                      <span className="text-slate-100 font-semibold">
+                      <span className="text-[#231c16] font-bold">
                         {t(language, 'company.parkingSpotsValue', {
                           current: economyState.parkingSpots,
                           max: MAX_PARKING_SPOTS,
@@ -1269,25 +1273,25 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">
+                      <span className="text-[#5c4e3f]">
                         {t(language, 'company.parkingPriceLabel')}
                       </span>
-                      <span className="text-emerald-300 font-semibold">
+                      <span className="text-[#166534] font-bold">
                         {formatCurrencyUsd(PARKING_SPOT_COST, false)} {t(language, 'company.oneTime')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">
+                      <span className="text-[#5c4e3f]">
                         {t(language, 'company.monthlyCostLabel')}
                       </span>
-                      <span className="text-slate-300 font-semibold">$0{perMonth}</span>
+                      <span className="text-[#4a3a2b] font-bold">$0{perMonth}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                <div className="pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex items-center justify-between gap-2">
                   <div className="min-w-0 leading-tight">
-                    <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400">
+                    <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] font-medium">
                       {nextParkingUpgrade
                         ? t(language, 'company.parkingNextHint', {
                           spot: nextParkingUpgrade.nextSpotNumber,
@@ -1295,7 +1299,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         : t(language, 'company.parkingAllBought')}
                     </span>
                     {nextParkingUpgrade && !canBuyParkingSpot && (
-                      <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums">
+                      <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums">
                         {formatMissingFunds(
                           nextParkingUpgrade.cost,
                           economyState.balance,
@@ -1308,9 +1312,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     type="button"
                     disabled={!canBuyParkingSpot}
                     onClick={onBuyParkingSpot}
-                    className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canBuyParkingSpot
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                        : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                    className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canBuyParkingSpot
+                        ? 'dt-btn-accept cursor-pointer'
+                        : 'dt-btn-disabled'
                       }`}
                   >
                     {nextParkingUpgrade
@@ -1334,12 +1338,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   licenseOwned && !allSlotsTaken && economyState.balance >= QUICKBOX_BUILD_COST;
 
                 return (
-                  <article className="md:col-span-2 rounded-lg bg-[#182030] border border-amber-400/40 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  <article className="md:col-span-2 dt-paper-card border-[#c2410c]/70 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                     <div className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                          <Package className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-                          <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100 truncate">
+                          <Package className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
+                          <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] truncate">
                             {t(language, 'company.quickBoxTitle')}
                           </h3>
                         </div>
@@ -1347,33 +1351,33 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         {licenseOwned && (
                           <div className="flex items-center gap-1.5 shrink-0">
                             {buildingCount > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/40 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-violet-300 font-mono-nums">
+                              <span className="px-1.5 py-0.5 rounded bg-[#f3e8ff] border border-[#7e22ce]/55 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#6d28d9] font-mono-nums">
                                 {t(language, 'company.quickBoxBuildingCount', { count: buildingCount })}
                               </span>
                             )}
-                            <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-emerald-300 font-mono-nums">
+                            <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-[#dcfce7] border border-[#15803d]/55 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#166534] font-mono-nums">
                               {totalCount} / {QUICKBOX_MAX_SLOTS}
                             </span>
                           </div>
                         )}
                       </div>
 
-                      <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-300 leading-snug">
+                      <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#4a3a2b] leading-snug">
                         {licenseOwned
                           ? t(language, 'company.quickBoxActiveDesc')
                           : t(language, 'company.quickBoxLicenseDesc')}
                       </p>
                     </div>
 
-                    <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 leading-tight">
                         {!licenseOwned && !canBuyLicense && (
-                          <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums">
+                          <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums">
                             {formatMissingFunds(QUICKBOX_LICENSE_COST, economyState.balance, language)}
                           </span>
                         )}
                         {licenseOwned && !allSlotsTaken && !canBuildQuickBox && (
-                          <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums">
+                          <span className="block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums">
                             {formatMissingFunds(QUICKBOX_BUILD_COST, economyState.balance, language)}
                           </span>
                         )}
@@ -1384,9 +1388,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           type="button"
                           disabled={!canBuyLicense}
                           onClick={onBuyQuickBoxLicense}
-                          className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canBuyLicense
-                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                              : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                          className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${canBuyLicense
+                              ? 'dt-btn-accent cursor-pointer'
+                              : 'dt-btn-disabled'
                             }`}
                         >
                           {t(language, 'company.quickBoxBuyLicenseBtn', {
@@ -1398,9 +1402,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           type="button"
                           disabled={!canBuildQuickBox}
                           onClick={onEnterQuickBoxPlacementMode}
-                          className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 ${canBuildQuickBox
-                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                              : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                          className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canBuildQuickBox
+                              ? 'dt-btn-accept cursor-pointer'
+                              : 'dt-btn-disabled'
                             }`}
                         >
                           {allSlotsTaken
@@ -1426,15 +1430,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5"
             >
               {/* Delivery Vans 6-Model Dealership Panel */}
-              <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
+              <section className="rounded-lg dt-kraft-inner p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
                   <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                    <Car className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+                    <Car className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
+                    <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                       {t(language, 'company.vansCatalogTitle')}
                     </h3>
                     <span
-                      className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-amber-500/15 border border-amber-400/40 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-amber-300 font-mono-nums shrink-0"
+                      className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded bg-[#fef3c7] border border-[#d97706]/60 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#92400e] font-mono-nums shrink-0"
                     >
                       {vansCount} / {economyState.parkingSpots}
                     </span>
@@ -1444,15 +1448,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   <div
                     role="group"
                     aria-label={t(language, 'company.vansCategoryAria')}
-                    className="inline-flex items-center rounded-lg bg-slate-950 border border-slate-700/90 p-0.5 shrink-0"
+                    className="inline-flex items-center rounded-lg dt-metal-plate p-0.5 gap-0.5 shrink-0"
                   >
                     <button
                       type="button"
                       aria-pressed={vanShopCondition === 'used'}
                       onClick={() => setVanShopCondition('used')}
-                      className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 ${vanShopCondition === 'used'
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'text-slate-300 hover:text-white'
+                      className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#ea580c] ${vanShopCondition === 'used'
+                          ? 'dt-btn-accent'
+                          : 'text-[#231c16] hover:bg-white/40'
                         }`}
                     >
                       {t(language, 'company.vansCategoryUsed')}
@@ -1461,9 +1465,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       type="button"
                       aria-pressed={vanShopCondition === 'new'}
                       onClick={() => setVanShopCondition('new')}
-                      className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400 ${vanShopCondition === 'new'
-                          ? 'bg-sky-400 text-slate-950'
-                          : 'text-slate-300 hover:text-white'
+                      className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d4ed8] ${vanShopCondition === 'new'
+                          ? 'bg-[#2563eb] text-white border border-[#1e3a8a] shadow-[0_1.5px_0_#1e3a8a]'
+                          : 'text-[#231c16] hover:bg-white/40'
                         }`}
                     >
                       {t(language, 'company.vansCategoryNew')}
@@ -1483,17 +1487,17 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <article
                         key={modelId}
-                        className="rounded-lg bg-slate-900/75 border border-slate-700/80 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3"
+                        className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3"
                       >
                         <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2.5">
                           <div className="flex items-center justify-between gap-1.5">
-                            <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100 truncate">
+                            <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold text-[#231c16] truncate">
                               {condLabel} {tierLabel}
                             </h4>
                             <span
                               className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums shrink-0 border ${spec.condition === 'new'
-                                  ? 'bg-sky-500/15 border-sky-400/45 text-sky-300'
-                                  : 'bg-amber-500/15 border-amber-400/45 text-amber-300'
+                                  ? 'bg-[#dbeafe] border-[#2563eb]/55 text-[#1d4ed8]'
+                                  : 'bg-[#fef3c7] border-[#d97706]/55 text-[#92400e]'
                                 }`}
                             >
                               {t(language, 'company.packagesCount', { count: spec.capacity })}
@@ -1502,44 +1506,44 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                           <VanPreviewIllustration condition={spec.condition} tier={spec.tier} />
 
-                          <div className="rounded-md bg-slate-950/75 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                          <div className="dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">
+                              <span className="text-[#5c4e3f]">
                                 {t(language, 'company.payloadLabel')}
                               </span>
-                              <span className="text-slate-100 font-semibold">
+                              <span className="text-[#231c16] font-bold">
                                 {t(language, 'company.packagesCount', { count: spec.capacity })}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">
+                              <span className="text-[#5c4e3f]">
                                 {t(language, 'company.vanInsuranceShort')}
                               </span>
-                              <span className="text-rose-300 font-semibold">
+                              <span className="text-[#b91c1c] font-bold">
                                 {formatCurrencyUsd(spec.monthlyInsurance, false)}
                                 {perMonth}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">
+                              <span className="text-[#5c4e3f]">
                                 {t(language, 'company.fuelTankLabel')}
                               </span>
-                              <span className="text-slate-100 font-semibold">
+                              <span className="text-[#231c16] font-bold">
                                 {t(language, 'company.fuelTankValue', {
                                   liters: spec.fuelTankCapacityLiters,
                                 })}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">
+                              <span className="text-[#5c4e3f]">
                                 {t(language, 'company.fuelConsumptionLabel')}
                               </span>
                               <span
-                                className={`font-semibold ${spec.fuelConsumptionRate <= 1.0
-                                    ? 'text-emerald-300'
+                                className={`font-bold ${spec.fuelConsumptionRate <= 1.0
+                                    ? 'text-[#166534]'
                                     : spec.fuelConsumptionRate <= 1.15
-                                      ? 'text-amber-300'
-                                      : 'text-rose-300'
+                                      ? 'text-[#b45309]'
+                                      : 'text-[#b91c1c]'
                                   }`}
                               >
                                 {t(language, 'company.fuelConsumptionValue', {
@@ -1552,14 +1556,14 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                         <div className="space-y-1">
                           {!vansMaxed && !canPurchase && (
-                            <div className="space-y-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold leading-tight">
+                            <div className="space-y-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold leading-tight">
                               {!hasFreeParkingForVan && (
-                                <p className="text-amber-300">
+                                <p className="text-[#b45309]">
                                   {t(language, 'company.requiresFreeParking')}
                                 </p>
                               )}
                               {!canAfford && (
-                                <p className="text-rose-300 font-mono-nums">
+                                <p className="text-[#b91c1c] font-mono-nums">
                                   {formatMissingFunds(
                                     spec.purchasePrice,
                                     economyState.balance,
@@ -1573,9 +1577,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             type="button"
                             disabled={!canPurchase}
                             onClick={() => onBuyVan(modelId)}
-                            className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canPurchase
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                                : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                            className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canPurchase
+                                ? 'dt-btn-accept cursor-pointer'
+                                : 'dt-btn-disabled'
                               }`}
                           >
                             {vansMaxed
@@ -1595,11 +1599,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </section>
 
               {/* Two-Wheelers Shelter Dealership (Bikes + 2 Scooter Models sharing 4-bay cap) */}
-              <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
+              <section className="rounded-lg dt-kraft-inner p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
                   <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                    <ScooterBadgeIcon className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-cyan-400 shrink-0" />
-                    <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+                    <ScooterBadgeIcon className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#0369a1] shrink-0" />
+                    <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                       {t(language, 'company.scootersCatalogTitle')}
                     </h3>
                   </div>
@@ -1607,29 +1611,29 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                   {/* Bicycle Card */}
-                  <article className="rounded-lg bg-slate-900/75 border border-slate-700/80 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
+                  <article className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
                     <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2">
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-                          <Bike className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                          <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100 truncate">
+                          <Bike className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+                          <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold text-[#231c16] truncate">
                             {t(language, 'company.bikesTitle')}
                           </h4>
                         </div>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border bg-sky-500/15 border-sky-400/40 text-sky-300 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border bg-[#dbeafe] border-[#2563eb]/55 text-[#1d4ed8] shrink-0">
                           {t(language, 'company.packagesCount', { count: BIKE_COURIER_CAPACITY })}
                         </span>
                       </div>
-                      <div className="rounded-md bg-slate-950/75 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                      <div className="dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400">{t(language, 'company.payloadLabel')}</span>
-                          <span className="text-slate-100 font-semibold">
+                          <span className="text-[#5c4e3f]">{t(language, 'company.payloadLabel')}</span>
+                          <span className="text-[#231c16] font-bold">
                             {t(language, 'company.packagesCount', { count: BIKE_COURIER_CAPACITY })}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400">{t(language, 'company.bikeInsuranceLabel')}</span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#5c4e3f]">{t(language, 'company.bikeInsuranceLabel')}</span>
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(COURIER_INSURANCE_COST, false)}
                             {perMonth}
                           </span>
@@ -1639,7 +1643,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                     <div className="space-y-1">
                       {!twoWheelersMaxed && !canBuyBicycle && (
-                        <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums leading-tight">
+                        <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums leading-tight">
                           {formatMissingFunds(BICYCLE_PURCHASE_COST, economyState.balance, language)}
                         </p>
                       )}
@@ -1647,9 +1651,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         type="button"
                         disabled={!canBuyBicycle}
                         onClick={onBuyBicycle}
-                        className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canBuyBicycle
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                            : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                        className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canBuyBicycle
+                            ? 'dt-btn-accept cursor-pointer'
+                            : 'dt-btn-disabled'
                           }`}
                       >
                         {twoWheelersMaxed
@@ -1674,23 +1678,23 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <article
                         key={scooterId}
-                        className="rounded-lg bg-slate-900/75 border border-slate-700/80 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5"
+                        className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5"
                       >
                         <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2">
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
                               <ScooterBadgeIcon
-                                className={`w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${scooterId === 'scooter_cargo' ? 'text-orange-400' : 'text-cyan-400'
+                                className={`w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${scooterId === 'scooter_cargo' ? 'text-[#c2410c]' : 'text-[#0369a1]'
                                   }`}
                               />
-                              <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100 truncate">
+                              <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold text-[#231c16] truncate">
                                 {title}
                               </h4>
                             </div>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border shrink-0 ${scooterId === 'scooter_cargo'
-                                  ? 'bg-orange-500/15 border-orange-400/40 text-orange-300'
-                                  : 'bg-cyan-500/15 border-cyan-400/40 text-cyan-300'
+                                  ? 'bg-[#ffedd5] border-[#ea580c]/55 text-[#9a3412]'
+                                  : 'bg-[#e0f2fe] border-[#0284c7]/55 text-[#0369a1]'
                                 }`}
                             >
                               {t(language, 'company.packagesCount', { count: spec.capacity })}
@@ -1699,31 +1703,31 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                           <ScooterPreviewIllustration modelId={scooterId} />
 
-                          <div className="rounded-md bg-slate-950/75 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                          <div className="dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 space-y-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">{t(language, 'company.payloadLabel')}</span>
-                              <span className="text-slate-100 font-semibold">
+                              <span className="text-[#5c4e3f]">{t(language, 'company.payloadLabel')}</span>
+                              <span className="text-[#231c16] font-bold">
                                 {t(language, 'company.packagesCount', { count: spec.capacity })}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">{t(language, 'company.vanInsuranceShort')}</span>
-                              <span className="text-rose-300 font-semibold">
+                              <span className="text-[#5c4e3f]">{t(language, 'company.vanInsuranceShort')}</span>
+                              <span className="text-[#b91c1c] font-bold">
                                 {formatCurrencyUsd(spec.monthlyInsurance, false)}
                                 {perMonth}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">{t(language, 'company.fuelTankLabel')}</span>
-                              <span className="text-slate-100 font-semibold">
+                              <span className="text-[#5c4e3f]">{t(language, 'company.fuelTankLabel')}</span>
+                              <span className="text-[#231c16] font-bold">
                                 {t(language, 'company.fuelTankValue', {
                                   liters: spec.fuelTankCapacityLiters,
                                 })}
                               </span>
                             </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-400">{t(language, 'company.fuelConsumptionLabel')}</span>
-                              <span className="text-emerald-300 font-semibold">
+                              <span className="text-[#5c4e3f]">{t(language, 'company.fuelConsumptionLabel')}</span>
+                              <span className="text-[#166534] font-bold">
                                 {t(language, 'company.fuelConsumptionValue', {
                                   rate: spec.fuelConsumptionRate.toFixed(2),
                                 })}
@@ -1734,7 +1738,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                         <div className="space-y-1">
                           {!twoWheelersMaxed && !canAfford && (
-                            <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-rose-300 font-mono-nums leading-tight">
+                            <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#b91c1c] font-mono-nums leading-tight">
                               {formatMissingFunds(spec.purchasePrice, economyState.balance, language)}
                             </p>
                           )}
@@ -1742,9 +1746,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             type="button"
                             disabled={!canPurchase}
                             onClick={() => onBuyScooter(scooterId)}
-                            className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canPurchase
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                                : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                            className={`w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canPurchase
+                                ? 'dt-btn-accept cursor-pointer'
+                                : 'dt-btn-disabled'
                               }`}
                           >
                             {twoWheelersMaxed
@@ -1764,21 +1768,21 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               </section>
 
               {/* Owned Fleet Roster (Vans, Scooters, Bicycles with Repair + Sell 30%) */}
-              <article className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
+              <article className="rounded-lg dt-kraft-inner p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+                  <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                     {t(language, 'company.ownedFleetTitle', {
                       count: ownedFleet.length,
                     })}
                   </h3>
-                  <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums text-rose-300 font-semibold">
+                  <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums text-[#b91c1c] font-bold">
                     {t(language, 'company.currentInsuranceLabel')}{' '}
                     {formatCurrencyUsd(monthlyCosts.insuranceCost, false)}
                     {perMonth}
                   </span>
                 </div>
 
-                <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2 max-h-56 [@media(min-width:1024px)_and_(min-height:541px)]:max-h-80 overflow-y-auto overscroll-contain pr-0.5">
+                <div className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2 max-h-56 [@media(min-width:1024px)_and_(min-height:541px)]:max-h-80 overflow-y-auto overscroll-contain pr-0.5">
                   {ownedVans.map((van) => {
                     const vehicleSel: ActiveVehicleSelection = { type: 'van', index: van.index };
                     const vehicleKey = `van:${van.index}`;
@@ -1830,19 +1834,19 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <div
                         key={van.id}
-                        className="rounded-md bg-slate-900/75 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
+                        className="dt-paper-card px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-                            <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                            <span className="font-semibold text-slate-100 truncate">
+                            <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
+                            <span className="font-bold text-[#231c16] truncate">
                               {t(language, 'company.vehicleVanFull', {
                                 index: van.index,
                                 condition: getVanConditionLabel(language, van.condition),
                                 tier: getVanTierLabel(language, van.tier),
                               })}
                             </span>
-                            <span className="text-slate-400 shrink-0">
+                            <span className="text-[#5c4e3f] shrink-0">
                               ({t(language, 'company.packagesCount', { count: spec.capacity })})
                             </span>
                           </div>
@@ -1852,14 +1856,14 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             >
                               {roundedDurability}%{isSlowed ? ' (-20%)' : ''}
                             </span>
-                            <span className="text-rose-300 hidden sm:inline">
+                            <span className="text-[#b91c1c] font-semibold hidden sm:inline">
                               {formatCurrencyUsd(spec.monthlyInsurance, false)}
                               {perMonth}
                             </span>
                             <span
-                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border ${driverName
-                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border ${driverName
+                                  ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                                  : 'bg-[#ede2ce] border-[#a98d68] text-[#5c4e3f]'
                                 }`}
                             >
                               {driverName
@@ -1874,7 +1878,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                     setConfirmSellKey(null);
                                     onSellVehicle(vehicleSel);
                                   }}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-danger text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
                                 >
                                   {t(language, 'company.sellConfirmBtn', {
                                     amount: formatCurrencyUsd(sellRefund, false),
@@ -1883,7 +1887,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmSellKey(null)}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-paper text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
                                 >
                                   {t(language, 'company.sellCancelBtn')}
                                 </button>
@@ -1893,9 +1897,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 type="button"
                                 disabled={!canSell}
                                 onClick={() => setConfirmSellKey(vehicleKey)}
-                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border transition-colors ${canSell
-                                    ? 'bg-slate-800 hover:bg-rose-950/70 text-rose-300 border-rose-500/40 cursor-pointer'
-                                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${canSell
+                                    ? 'dt-btn-danger-outline cursor-pointer'
+                                    : 'dt-btn-disabled'
                                   }`}
                               >
                                 {sellBlockedReason ??
@@ -1908,12 +1912,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </div>
 
                         {/* Fuel Gauge Bar + Refuel Button */}
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/80">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-dashed border-[#c9b496]">
                           <div className="flex-1 min-w-[140px] space-y-0.5">
                             <div className="flex items-center justify-between gap-2 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs">
-                              <span className="inline-flex items-center gap-1 text-slate-300 font-semibold">
+                              <span className="inline-flex items-center gap-1 text-[#231c16] font-semibold">
                                 <Fuel
-                                  className={`w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0 ${isFuelLow ? 'text-rose-400' : 'text-emerald-400'
+                                  className={`w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0 ${isFuelLow ? 'text-[#b91c1c]' : 'text-[#15803d]'
                                     }`}
                                   aria-hidden="true"
                                 />
@@ -1926,20 +1930,20 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 </span>
                               </span>
                               {(isFuelEmpty || isFuelLow) && (
-                                <span className="font-sans font-semibold text-rose-300">
+                                <span className="font-sans font-bold text-[#b91c1c]">
                                   {isFuelEmpty
                                     ? t(language, 'company.fuelReserveWarning')
                                     : t(language, 'company.fuelLowWarning')}
                                 </span>
                               )}
                             </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                            <div className="w-full h-2 dt-progress-track">
                               <div
-                                className={`h-full rounded-full transition-all ${isFuelLow
-                                    ? 'bg-rose-500'
+                                className={`dt-progress-fill ${isFuelLow
+                                    ? 'dt-progress-fill-red'
                                     : fuelPercent <= 35
-                                      ? 'bg-amber-400'
-                                      : 'bg-emerald-400'
+                                      ? 'dt-progress-fill-amber'
+                                      : 'dt-progress-fill-green'
                                   }`}
                                 style={{ width: `${Math.max(0, Math.min(100, fuelPercent))}%` }}
                               />
@@ -1947,7 +1951,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           </div>
 
                           {isRefueling ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border bg-emerald-500/15 border-emerald-400/45 text-emerald-300 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border bg-[#dcfce7] border-[#15803d]/55 text-[#166534] shrink-0">
                               <Fuel className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                               <span>{t(language, 'company.refuelInProgressBadge')}</span>
                             </span>
@@ -1956,9 +1960,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                               type="button"
                               disabled={!canRequestRefuel}
                               onClick={() => onRequestVehicleRefuel(vehicleSel)}
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors shrink-0 ${canRequestRefuel
-                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                                  : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums shrink-0 ${canRequestRefuel
+                                  ? 'dt-btn-accept cursor-pointer'
+                                  : 'dt-btn-disabled'
                                 }`}
                             >
                               <Fuel className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
@@ -1972,15 +1976,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </div>
 
                         {(repairPending || repairEligible) && (
-                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-slate-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-dashed border-[#c9b496]">
                             {repairPending ? (
                               <div className="flex flex-wrap items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5">
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border bg-amber-500/15 border-amber-400/45 text-amber-300">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]">
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                                   <span>{t(language, 'company.repairQueuedBadge')}</span>
                                 </span>
                                 {repairReadiness && !repairReadiness.ready && (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-amber-300/90">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-medium text-[#b45309]">
                                     {repairReadiness.reason === 'no_van_license'
                                       ? t(language, 'company.repairNeedsVanLicense')
                                       : t(language, 'company.repairNeedsCourier')}
@@ -1990,11 +1994,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             ) : (
                               <>
                                 {!canAffordRepair ? (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-rose-300 font-semibold">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#b91c1c] font-bold">
                                     {formatMissingFunds(repairCost, economyState.balance, language)}
                                   </span>
                                 ) : (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-slate-400">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-[#5c4e3f]">
                                     {isSlowed
                                       ? t(language, 'company.durabilitySlowHint')
                                       : t(language, 'company.repairReadyHint')}
@@ -2004,9 +2008,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                   type="button"
                                   disabled={!canAffordRepair}
                                   onClick={() => onRequestVehicleRepair(vehicleSel)}
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canAffordRepair
-                                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${canAffordRepair
+                                      ? 'dt-btn-accent cursor-pointer'
+                                      : 'dt-btn-disabled'
                                     }`}
                                 >
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
@@ -2079,21 +2083,21 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <div
                         key={scooter.id}
-                        className="rounded-md bg-slate-900/75 border border-slate-800 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
+                        className="dt-paper-card px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
                             <ScooterBadgeIcon
-                              className={`w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${scooter.modelId === 'scooter_cargo' ? 'text-orange-400' : 'text-cyan-400'
+                              className={`w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0 ${scooter.modelId === 'scooter_cargo' ? 'text-[#c2410c]' : 'text-[#0369a1]'
                                 }`}
                             />
-                            <span className="font-semibold text-slate-100 truncate">
+                            <span className="font-bold text-[#231c16] truncate">
                               {t(language, 'company.vehicleScooterFull', {
                                 index: scooter.index,
                                 model: getScooterModelDisplayName(language, scooter.modelId),
                               })}
                             </span>
-                            <span className="text-slate-400 shrink-0">
+                            <span className="text-[#5c4e3f] shrink-0">
                               ({t(language, 'company.packagesCount', { count: spec.capacity })})
                             </span>
                           </div>
@@ -2103,14 +2107,14 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             >
                               {roundedDurability}%{isSlowed ? ' (-20%)' : ''}
                             </span>
-                            <span className="text-rose-300 hidden sm:inline">
+                            <span className="text-[#b91c1c] font-semibold hidden sm:inline">
                               {formatCurrencyUsd(spec.monthlyInsurance, false)}
                               {perMonth}
                             </span>
                             <span
-                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border ${driverName
-                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border ${driverName
+                                  ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                                  : 'bg-[#ede2ce] border-[#a98d68] text-[#5c4e3f]'
                                 }`}
                             >
                               {driverName
@@ -2125,7 +2129,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                     setConfirmSellKey(null);
                                     onSellVehicle(vehicleSel);
                                   }}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-danger text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
                                 >
                                   {t(language, 'company.sellConfirmBtn', {
                                     amount: formatCurrencyUsd(sellRefund, false),
@@ -2134,7 +2138,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmSellKey(null)}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-paper text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
                                 >
                                   {t(language, 'company.sellCancelBtn')}
                                 </button>
@@ -2144,9 +2148,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 type="button"
                                 disabled={!canSell}
                                 onClick={() => setConfirmSellKey(vehicleKey)}
-                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border transition-colors ${canSell
-                                    ? 'bg-slate-800 hover:bg-rose-950/70 text-rose-300 border-rose-500/40 cursor-pointer'
-                                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${canSell
+                                    ? 'dt-btn-danger-outline cursor-pointer'
+                                    : 'dt-btn-disabled'
                                   }`}
                               >
                                 {sellBlockedReason ??
@@ -2159,12 +2163,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </div>
 
                         {/* Fuel Gauge Bar + Refuel Button */}
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/80">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-dashed border-[#c9b496]">
                           <div className="flex-1 min-w-[140px] space-y-0.5">
                             <div className="flex items-center justify-between gap-2 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs">
-                              <span className="inline-flex items-center gap-1 text-slate-300 font-semibold">
+                              <span className="inline-flex items-center gap-1 text-[#231c16] font-semibold">
                                 <Fuel
-                                  className={`w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0 ${isFuelLow ? 'text-rose-400' : 'text-emerald-400'
+                                  className={`w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0 ${isFuelLow ? 'text-[#b91c1c]' : 'text-[#15803d]'
                                     }`}
                                   aria-hidden="true"
                                 />
@@ -2177,20 +2181,20 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 </span>
                               </span>
                               {(isFuelEmpty || isFuelLow) && (
-                                <span className="font-sans font-semibold text-rose-300">
+                                <span className="font-sans font-bold text-[#b91c1c]">
                                   {isFuelEmpty
                                     ? t(language, 'company.fuelReserveWarning')
                                     : t(language, 'company.fuelLowWarning')}
                                 </span>
                               )}
                             </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                            <div className="w-full h-2 dt-progress-track">
                               <div
-                                className={`h-full rounded-full transition-all ${isFuelLow
-                                    ? 'bg-rose-500'
+                                className={`dt-progress-fill ${isFuelLow
+                                    ? 'dt-progress-fill-red'
                                     : fuelPercent <= 35
-                                      ? 'bg-amber-400'
-                                      : 'bg-emerald-400'
+                                      ? 'dt-progress-fill-amber'
+                                      : 'dt-progress-fill-green'
                                   }`}
                                 style={{ width: `${Math.max(0, Math.min(100, fuelPercent))}%` }}
                               />
@@ -2198,7 +2202,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           </div>
 
                           {isRefueling ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border bg-emerald-500/15 border-emerald-400/45 text-emerald-300 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border bg-[#dcfce7] border-[#15803d]/55 text-[#166534] shrink-0">
                               <Fuel className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                               <span>{t(language, 'company.refuelInProgressBadge')}</span>
                             </span>
@@ -2207,9 +2211,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                               type="button"
                               disabled={!canRequestRefuel}
                               onClick={() => onRequestVehicleRefuel(vehicleSel)}
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors shrink-0 ${canRequestRefuel
-                                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                                  : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums shrink-0 ${canRequestRefuel
+                                  ? 'dt-btn-accept cursor-pointer'
+                                  : 'dt-btn-disabled'
                                 }`}
                             >
                               <Fuel className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
@@ -2223,15 +2227,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </div>
 
                         {(repairPending || repairEligible) && (
-                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-slate-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-dashed border-[#c9b496]">
                             {repairPending ? (
                               <div className="flex flex-wrap items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5">
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border bg-amber-500/15 border-amber-400/45 text-amber-300">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]">
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                                   <span>{t(language, 'company.repairQueuedBadge')}</span>
                                 </span>
                                 {repairReadiness && !repairReadiness.ready && (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-amber-300/90">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-medium text-[#b45309]">
                                     {t(language, 'company.repairNeedsCourier')}
                                   </span>
                                 )}
@@ -2239,11 +2243,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             ) : (
                               <>
                                 {!canAffordRepair ? (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-rose-300 font-semibold">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#b91c1c] font-bold">
                                     {formatMissingFunds(repairCost, economyState.balance, language)}
                                   </span>
                                 ) : (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-slate-400">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-[#5c4e3f]">
                                     {isSlowed
                                       ? t(language, 'company.durabilitySlowHint')
                                       : t(language, 'company.repairReadyHint')}
@@ -2253,9 +2257,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                   type="button"
                                   disabled={!canAffordRepair}
                                   onClick={() => onRequestVehicleRepair(vehicleSel)}
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canAffordRepair
-                                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${canAffordRepair
+                                      ? 'dt-btn-accent cursor-pointer'
+                                      : 'dt-btn-disabled'
                                     }`}
                                 >
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
@@ -2309,15 +2313,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <div
                         key={`bike-${bikeIndex}`}
-                        className="rounded-md bg-slate-900/60 border border-slate-800/80 px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
+                        className="dt-paper-card px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-                            <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                            <span className="font-semibold text-slate-200 truncate">
+                            <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+                            <span className="font-bold text-[#231c16] truncate">
                               {t(language, 'company.vehicleBike', { index: bikeIndex })}
                             </span>
-                            <span className="text-slate-400 shrink-0">
+                            <span className="text-[#5c4e3f] shrink-0">
                               ({t(language, 'company.packagesCount', { count: BIKE_COURIER_CAPACITY })})
                             </span>
                           </div>
@@ -2327,14 +2331,14 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             >
                               {roundedDurability}%{isSlowed ? ' (-20%)' : ''}
                             </span>
-                            <span className="text-rose-300 hidden sm:inline">
+                            <span className="text-[#b91c1c] font-semibold hidden sm:inline">
                               {formatCurrencyUsd(COURIER_INSURANCE_COST, false)}
                               {perMonth}
                             </span>
                             <span
-                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border shrink-0 ${driverName
-                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                              className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border shrink-0 ${driverName
+                                  ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                                  : 'bg-[#ede2ce] border-[#a98d68] text-[#5c4e3f]'
                                 }`}
                             >
                               {driverName
@@ -2349,7 +2353,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                     setConfirmSellKey(null);
                                     onSellVehicle(vehicleSel);
                                   }}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-danger text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer"
                                 >
                                   {t(language, 'company.sellConfirmBtn', {
                                     amount: formatCurrencyUsd(sellRefund, false),
@@ -2358,7 +2362,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmSellKey(null)}
-                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
+                                  className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded dt-btn-paper text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold cursor-pointer"
                                 >
                                   {t(language, 'company.sellCancelBtn')}
                                 </button>
@@ -2368,9 +2372,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 type="button"
                                 disabled={!canSell}
                                 onClick={() => setConfirmSellKey(vehicleKey)}
-                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border transition-colors ${canSell
-                                    ? 'bg-slate-800 hover:bg-rose-950/70 text-rose-300 border-rose-500/40 cursor-pointer'
-                                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${canSell
+                                    ? 'dt-btn-danger-outline cursor-pointer'
+                                    : 'dt-btn-disabled'
                                   }`}
                               >
                                 {sellBlockedReason ??
@@ -2383,15 +2387,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </div>
 
                         {(repairPending || repairEligible) && (
-                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-slate-800/80">
+                          <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 pt-1 border-t border-dashed border-[#c9b496]">
                             {repairPending ? (
                               <div className="flex flex-wrap items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5">
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-semibold border bg-amber-500/15 border-amber-400/45 text-amber-300">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-bold border bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]">
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                                   <span>{t(language, 'company.repairQueuedBadge')}</span>
                                 </span>
                                 {repairReadiness && !repairReadiness.ready && (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-amber-300/90">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans font-medium text-[#b45309]">
                                     {t(language, 'company.repairNeedsCourier')}
                                   </span>
                                 )}
@@ -2399,11 +2403,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             ) : (
                               <>
                                 {!canAffordRepair ? (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-rose-300 font-semibold">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#b91c1c] font-bold">
                                     {formatMissingFunds(repairCost, economyState.balance, language)}
                                   </span>
                                 ) : (
-                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-slate-400">
+                                  <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-sans text-[#5c4e3f]">
                                     {isSlowed
                                       ? t(language, 'company.durabilitySlowHint')
                                       : t(language, 'company.repairReadyHint')}
@@ -2413,9 +2417,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                   type="button"
                                   disabled={!canAffordRepair}
                                   onClick={() => onRequestVehicleRepair(vehicleSel)}
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canAffordRepair
-                                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
-                                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${canAffordRepair
+                                      ? 'dt-btn-accent cursor-pointer'
+                                      : 'dt-btn-disabled'
                                     }`}
                                 >
                                   <Wrench className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
@@ -2447,16 +2451,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5"
             >
               {/* Compact Team Overview Header */}
-              <div className="rounded-lg bg-[#182030] border border-slate-700/85 px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 flex flex-wrap items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm">
+              <div className="dt-paper-card px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 flex flex-wrap items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm">
                 <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                  <Users className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-                  <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+                  <Users className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
+                  <h3 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                     {t(language, 'company.teamHeader', {
                       hired: hiredCouriersCount,
                       max: MAX_EMPLOYEES,
                     })}
                   </h3>
-                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums text-slate-300">
+                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 dt-paper-inset text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums text-[#4a3a2b]">
                     {t(language, 'company.licensesBadge', {
                       current: economyState.maxEmployees,
                       max: MAX_EMPLOYEES,
@@ -2465,15 +2469,15 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
-                  <span className="text-slate-400">
+                  <span className="text-[#5c4e3f]">
                     {t(language, 'company.salariesLabel')}{' '}
-                    <span className="font-bold text-rose-300">
+                    <span className="font-bold text-[#b91c1c]">
                       {formatCurrencyUsd(monthlyCosts.salariesCost, false)}
                       {perMonth}
                     </span>
                   </span>
-                  <span className="text-slate-600" aria-hidden="true">•</span>
-                  <span className="text-slate-400">
+                  <span className="text-[#8a7965]" aria-hidden="true">•</span>
+                  <span className="text-[#5c4e3f]">
                     {t(language, 'company.qualBike')}:{' '}
                     {formatCurrencyUsd(HIRED_BIKE_COURIER_SALARY, false)} |{' '}
                     {t(language, 'company.qualBikeAndVan')}:{' '}
@@ -2516,27 +2520,27 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <article
                         key={courier.id}
-                        className="rounded-lg bg-[#182030] border border-slate-700/85 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm"
+                        className="dt-paper-card p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm"
                       >
                         <div className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2.5">
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex flex-wrap items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
                               {effectiveAssigned?.type === 'van' ? (
-                                <Car className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
+                                <Car className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
                               ) : effectiveAssigned?.type === 'scooter' ? (
-                                <ScooterBadgeIcon className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-cyan-400 shrink-0" />
+                                <ScooterBadgeIcon className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#0369a1] shrink-0" />
                               ) : effectiveAssigned?.type === 'bike' ? (
-                                <Bike className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-sky-400 shrink-0" aria-hidden="true" />
+                                <Bike className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#1d4ed8] shrink-0" aria-hidden="true" />
                               ) : (
-                                <Users className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-slate-400 shrink-0" aria-hidden="true" />
+                                <Users className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#766654] shrink-0" aria-hidden="true" />
                               )}
-                              <h4 className="font-bold text-slate-100 truncate">{roleHeading}</h4>
+                              <h4 className="font-extrabold text-[#231c16] truncate">{roleHeading}</h4>
                               <span
-                                className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold border shrink-0 ${inTraining
-                                    ? 'bg-violet-500/15 border-violet-400/45 text-violet-300'
+                                className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border shrink-0 ${inTraining
+                                    ? 'bg-[#f3e8ff] border-[#7e22ce]/55 text-[#6d28d9]'
                                     : slotAtBase
-                                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                      : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                                      ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                                      : 'bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]'
                                   }`}
                               >
                                 {inTraining
@@ -2548,9 +2552,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                     : t(language, 'company.statusOnRoute')}
                               </span>
                               <span
-                                className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold border shrink-0 ${hasVanQualification
-                                    ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                                    : 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                                className={`px-1 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border shrink-0 ${hasVanQualification
+                                    ? 'bg-[#ffedd5] border-[#ea580c]/55 text-[#9a3412]'
+                                    : 'bg-[#dbeafe] border-[#2563eb]/55 text-[#1d4ed8]'
                                   }`}
                               >
                                 {qualificationLabel}
@@ -2559,8 +2563,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
 
                             <span
                               className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border shrink-0 ${courier.isOwner
-                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                  : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                                  ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                                  : 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]'
                                 }`}
                             >
                               {formatCurrencyUsd(courier.monthlySalary, false)}
@@ -2568,12 +2572,12 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             </span>
                           </div>
 
-                          {/* Custom filtered dark vehicle selector (available anytime except during Cat. B training) */}
+                          {/* Custom filtered paper vehicle selector (available anytime except during Cat. B training) */}
                           <div className="space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <label
                                 htmlFor={`courier-vehicle-${courier.slotIndex}`}
-                                className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400"
+                                className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-medium text-[#5c4e3f]"
                               >
                                 {t(language, 'company.assignedVehicleLabel')}
                               </label>
@@ -2609,8 +2613,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400">
+                        <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f]">
                             {courier.isOwner
                               ? t(language, 'company.ownerFooterDesc')
                               : inTraining
@@ -2631,9 +2635,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                   type="button"
                                   disabled={!canStartCourse}
                                   onClick={() => setConfirmCourseSlot(courier.slotIndex)}
-                                  className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold flex items-center gap-1 border transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canStartCourse
-                                      ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-300 cursor-pointer'
-                                      : 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                                  className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold flex items-center gap-1 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${canStartCourse
+                                      ? 'dt-btn-accent cursor-pointer'
+                                      : 'dt-btn-disabled'
                                     }`}
                                 >
                                   <ArrowUpCircle className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -2645,9 +2649,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 type="button"
                                 disabled={!slotAtBase || inTraining}
                                 onClick={() => onFireCourier(courier.slotIndex)}
-                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold flex items-center gap-1 border transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${slotAtBase && !inTraining
-                                    ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-400/45 text-rose-300 cursor-pointer'
-                                    : 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                                className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold flex items-center gap-1 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2626] ${slotAtBase && !inTraining
+                                    ? 'dt-btn-danger-outline cursor-pointer'
+                                    : 'dt-btn-disabled'
                                   }`}
                               >
                                 <UserMinus className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -2665,33 +2669,33 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <article
                         key={courier.id}
-                        className="rounded-lg bg-[#182030] border border-sky-500/40 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm"
+                        className="dt-paper-card border-[#2563eb]/65 p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm"
                       >
                         <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2">
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-                              <UserPlus className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-sky-400 shrink-0" aria-hidden="true" />
-                              <h4 className="font-bold text-slate-100 truncate">
+                              <UserPlus className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+                              <h4 className="font-extrabold text-[#231c16] truncate">
                                 {t(language, 'company.courierRoleHeading', {
                                   slot: courier.slotIndex,
                                 })}
                               </h4>
                             </div>
-                            <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-300 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold shrink-0">
+                            <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded bg-[#dbeafe] border border-[#2563eb]/55 text-[#1d4ed8] text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold shrink-0">
                               {t(language, 'company.vacantBadge')}
                             </span>
                           </div>
 
-                          <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-snug">
+                          <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] leading-snug">
                             {t(language, 'company.vacantDesc')}
                           </p>
                         </div>
 
-                        <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+                        <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex flex-col gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
                           <button
                             type="button"
                             onClick={() => onHireCourier(courier.slotIndex, 'bike_only')}
-                            className="w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                            className="w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 bg-[#dbeafe] hover:bg-[#bfdbfe] border-[1.5px] border-[#1d4ed8] text-[#1e3a8a] shadow-[0_2px_0_#1e3a8a] active:translate-y-[1px] transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8]"
                           >
                             <Bike className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
                             <span>
@@ -2704,7 +2708,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onHireCourier(courier.slotIndex, 'bike_and_van')}
-                            className="w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+                            className="w-full px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 dt-btn-accept cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a]"
                           >
                             <Car className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
                             <span>
@@ -2726,27 +2730,27 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   return (
                     <article
                       key={courier.id}
-                      className={`rounded-lg bg-[#151d2b] border p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm ${isNextToUnlock
-                          ? 'border-amber-400/45'
-                          : 'border-slate-800 opacity-75'
+                      className={`p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm ${isNextToUnlock
+                          ? 'dt-paper-card border-[#c2410c]/70'
+                          : 'dt-paper-inset opacity-85'
                         }`}
                     >
                       <div className="space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-2">
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
-                            <Lock className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-400 shrink-0" aria-hidden="true" />
-                            <h4 className="font-bold text-slate-200 truncate">
+                            <Lock className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#766654] shrink-0" aria-hidden="true" />
+                            <h4 className="font-bold text-[#231c16] truncate">
                               {t(language, 'company.lockedSlotHeading', {
                                 slot: courier.slotIndex,
                               })}
                             </h4>
                           </div>
-                          <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded bg-slate-800 border border-slate-700 text-slate-400 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold shrink-0">
+                          <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded bg-[#e8dcc7] border border-[#a98d68] text-[#5c4e3f] text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold shrink-0">
                             {t(language, 'company.lockedBadge')}
                           </span>
                         </div>
 
-                        <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-snug">
+                        <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] leading-snug">
                           {isNextToUnlock
                             ? t(language, 'company.lockedNextDesc', { slot: courier.slotIndex })
                             : t(language, 'company.lockedPrevDesc', {
@@ -2755,11 +2759,11 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         </p>
                       </div>
 
-                      <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-slate-800 flex items-center justify-between gap-2">
+                      <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 border-t border-dashed border-[#c3ae90] flex items-center justify-between gap-2">
                         <div className="min-w-0 leading-tight">
                           {!canBuyLicense && (
                             <span
-                              className={`block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold font-mono-nums ${!isNextToUnlock ? 'text-amber-300' : 'text-rose-300'
+                              className={`block text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums ${!isNextToUnlock ? 'text-[#b45309]' : 'text-[#b91c1c]'
                                 }`}
                             >
                               {!isNextToUnlock
@@ -2774,9 +2778,9 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                           type="button"
                           disabled={!canBuyLicense}
                           onClick={onBuyEmployeeLicense}
-                          className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${canBuyLicense
-                              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                              : 'bg-slate-800 text-slate-400 border border-slate-700/80 cursor-not-allowed'
+                          className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums shrink-0 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16a34a] ${canBuyLicense
+                              ? 'dt-btn-accept cursor-pointer'
+                              : 'dt-btn-disabled'
                             }`}
                         >
                           {t(language, 'company.buyLicenseBtn', {
@@ -2801,10 +2805,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
             const rollingSatText = `${Number.isInteger(companySat) ? companySat : companySat.toFixed(1)}%`;
             const rollingSatTone =
               companySat >= 80
-                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
                 : companySat >= 65
-                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
-                  : 'bg-rose-500/15 border-rose-400/40 text-rose-300';
+                  ? 'bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]'
+                  : 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]';
             const ledger =
               economyState.currentMonthLedger ?? createEmptyCurrentMonthLedger(companySat);
             const shortTermRev = ledger.shortTermRevenue;
@@ -2836,16 +2840,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
               projectedMonthBalance >= monthlyCosts.totalFixedCosts * 0.25 && totalLiveRevenue > 0
                 ? {
                     text: t(language, 'company.financesDiagHealthy'),
-                    tone: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300',
+                    tone: 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]',
                   }
                 : projectedMonthBalance >= 0
                   ? {
                       text: t(language, 'company.financesDiagTight'),
-                      tone: 'bg-amber-500/15 border-amber-400/40 text-amber-300',
+                      tone: 'bg-[#fef3c7] border-[#b45309]/55 text-[#92400e]',
                     }
                   : {
                       text: t(language, 'company.financesDiagHighFixed'),
-                      tone: 'bg-rose-500/15 border-rose-400/40 text-rose-300',
+                      tone: 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]',
                     };
             const closedMonths = (economyState.monthlySettlements ?? []).slice(0, 12);
 
@@ -2857,16 +2861,16 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5"
               >
                 {/* Section 1: Current Month Live */}
-                <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
+                <section className="dt-paper-card p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100">
+                    <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16]">
                       {t(language, 'company.financesCurrentTitle')}
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
                       <div
-                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold ${projectedMonthBalance >= 0
-                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                            : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border font-mono-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold ${projectedMonthBalance >= 0
+                            ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
+                            : 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]'
                           }`}
                       >
                         <span className="font-sans font-semibold mr-1.5">
@@ -2882,7 +2886,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                         {rollingSatText}
                       </div>
                       <div
-                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold ${diagnosis.tone}`}
+                        className={`px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md border text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${diagnosis.tone}`}
                       >
                         {diagnosis.text}
                       </div>
@@ -2890,104 +2894,104 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
-                    <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3 space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
-                      <div className="flex items-center justify-between font-sans font-bold text-emerald-300 pb-1 border-b border-slate-800">
+                    <div className="dt-paper-inset p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3 space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                      <div className="flex items-center justify-between font-sans font-extrabold text-[#166534] pb-1 border-b border-dashed border-[#bfa98b]">
                         <span>{t(language, 'company.financesRevenueTitle')}</span>
                         <span className="font-mono-nums">
                           {formatCurrencyUsd(totalLiveRevenue, false)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-400 font-sans">
+                        <span className="text-[#5c4e3f] font-sans">
                           {t(language, 'company.financesShortTermRev')}
                         </span>
-                        <span className="text-emerald-300 font-semibold">
+                        <span className="text-[#166534] font-bold">
                           {formatCurrencyUsd(shortTermRev, false)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-400 font-sans">
+                        <span className="text-[#5c4e3f] font-sans">
                           {t(language, 'company.financesLongTermRev')}
                         </span>
-                        <span className="text-emerald-300 font-semibold">
+                        <span className="text-[#166534] font-bold">
                           {formatCurrencyUsd(longTermRev, false)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3 space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
-                      <div className="flex items-center justify-between font-sans font-bold text-rose-300 pb-1 border-b border-slate-800">
+                    <div className="dt-paper-inset p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3 space-y-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
+                      <div className="flex items-center justify-between font-sans font-extrabold text-[#b91c1c] pb-1 border-b border-dashed border-[#bfa98b]">
                         <span>{t(language, 'company.financesOperatingTitle')}</span>
                         <span className="font-mono-nums">
                           {formatCurrencyUsd(projectedTotalExpenses, false)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-400 font-sans">
+                        <span className="text-[#5c4e3f] font-sans">
                           {t(language, 'company.financesFuel')}
                         </span>
-                        <span className="text-rose-300 font-semibold">
+                        <span className="text-[#b91c1c] font-bold">
                           {formatCurrencyUsd(ledger.fuelExpenses, true)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-400 font-sans">
+                        <span className="text-[#5c4e3f] font-sans">
                           {t(language, 'company.financesRepairs')}
                         </span>
-                        <span className="text-rose-300 font-semibold">
+                        <span className="text-[#b91c1c] font-bold">
                           {formatCurrencyUsd(ledger.repairExpenses, false)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-400 font-sans">
+                        <span className="text-[#5c4e3f] font-sans">
                           {t(language, 'company.financesPenalties')}
                         </span>
-                        <span className="text-rose-300 font-semibold">
+                        <span className="text-[#b91c1c] font-bold">
                           {formatCurrencyUsd(ledger.penaltyExpenses, false)}
                         </span>
                       </div>
                       {(ledger.trainingExpenses ?? 0) > 0 && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400 font-sans">
+                          <span className="text-[#5c4e3f] font-sans">
                             {t(language, 'company.financesTraining')}
                           </span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(ledger.trainingExpenses ?? 0, false)}
                           </span>
                         </div>
                       )}
                       {(ledger.quickBoxExpenses ?? 0) > 0 && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400 font-sans">
+                          <span className="text-[#5c4e3f] font-sans">
                             {t(language, 'company.quickBoxTitle')}
                           </span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(ledger.quickBoxExpenses ?? 0, false)}
                           </span>
                         </div>
                       )}
-                      <div className="pt-1 mt-1 border-t border-slate-800/80 space-y-1">
+                      <div className="pt-1 mt-1 border-t border-dashed border-[#bfa98b] space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400 font-sans">
+                          <span className="text-[#5c4e3f] font-sans">
                             {t(language, 'company.financesBaseUpkeep')}
                           </span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(monthlyCosts.baseUpkeepAndTaxCost, false)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400 font-sans">
+                          <span className="text-[#5c4e3f] font-sans">
                             {t(language, 'company.financesSalaries')}
                           </span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(monthlyCosts.salariesCost, false)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-400 font-sans">
+                          <span className="text-[#5c4e3f] font-sans">
                             {t(language, 'company.financesInsurance')}
                           </span>
-                          <span className="text-rose-300 font-semibold">
+                          <span className="text-[#b91c1c] font-bold">
                             {formatCurrencyUsd(monthlyCosts.insuranceCost, false)}
                           </span>
                         </div>
@@ -2997,28 +3001,28 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 </section>
 
                 {/* Section 4: Closed Months History (max 12) */}
-                <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-2">
-                  <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100">
+                <section className="dt-paper-card p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-2">
+                  <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold text-[#231c16]">
                     {t(language, 'company.financesHistoryTitle')}
                   </h3>
                   {closedMonths.length === 0 ? (
-                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400">
+                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f]">
                       {t(language, 'company.financesHistoryEmpty')}
                     </p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums">
                         <thead>
-                          <tr className="border-b border-slate-800 text-slate-400 font-sans">
-                            <th className="py-1 pr-2 font-semibold">{t(language, 'company.financesColMonth')}</th>
-                            <th className="py-1 px-2 font-semibold text-right">{t(language, 'company.financesColRevenue')}</th>
-                            <th className="py-1 px-2 font-semibold text-right">{t(language, 'company.financesColExpenses')}</th>
-                            <th className="py-1 px-2 font-semibold text-right">{t(language, 'company.financesColNet')}</th>
-                            <th className="py-1 px-2 font-semibold text-right">{t(language, 'company.financesColOrders')}</th>
-                            <th className="py-1 pl-2 font-semibold text-right">{t(language, 'company.financesColSat')}</th>
+                          <tr className="border-b-[1.5px] border-[#bfa98b] text-[#5c4e3f] font-sans">
+                            <th className="py-1 pr-2 font-bold">{t(language, 'company.financesColMonth')}</th>
+                            <th className="py-1 px-2 font-bold text-right">{t(language, 'company.financesColRevenue')}</th>
+                            <th className="py-1 px-2 font-bold text-right">{t(language, 'company.financesColExpenses')}</th>
+                            <th className="py-1 px-2 font-bold text-right">{t(language, 'company.financesColNet')}</th>
+                            <th className="py-1 px-2 font-bold text-right">{t(language, 'company.financesColOrders')}</th>
+                            <th className="py-1 pl-2 font-bold text-right">{t(language, 'company.financesColSat')}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-800/70">
+                        <tbody className="divide-y divide-[#d9c8ae]">
                           {closedMonths.map((rec) => {
                             const rev =
                               typeof rec.totalRevenue === 'number'
@@ -3037,41 +3041,41 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             const prevYear = rec.monthIndex === 0 ? rec.year - 1 : rec.year;
                             const periodLabel = `${getMonthName(language, prevMonthIdx, false)} ${t(language, 'hud.yearFull', { year: prevYear })}`;
                             return (
-                              <tr key={rec.id} className="hover:bg-slate-900/50">
-                                <td className="py-1.5 pr-2 font-sans font-semibold text-slate-200 whitespace-nowrap">
+                              <tr key={rec.id} className="hover:bg-[#efe4cf]">
+                                <td className="py-1.5 pr-2 font-sans font-bold text-[#231c16] whitespace-nowrap">
                                   {periodLabel}
                                 </td>
-                                <td className="py-1.5 px-2 text-right text-emerald-300 whitespace-nowrap">
+                                <td className="py-1.5 px-2 text-right font-semibold text-[#166534] whitespace-nowrap">
                                   {formatCurrencyUsd(rev, false)}
                                 </td>
-                                <td className="py-1.5 px-2 text-right text-rose-300 whitespace-nowrap">
+                                <td className="py-1.5 px-2 text-right font-semibold text-[#b91c1c] whitespace-nowrap">
                                   {formatCurrencyUsd(exp, false)}
                                 </td>
                                 <td
-                                  className={`py-1.5 px-2 text-right font-bold whitespace-nowrap ${net >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                                  className={`py-1.5 px-2 text-right font-extrabold whitespace-nowrap ${net >= 0 ? 'text-[#166534]' : 'text-[#b91c1c]'
                                     }`}
                                 >
                                   {net >= 0 ? '+' : '-'}
                                   {formatCurrencyUsd(Math.abs(net), false)}
                                 </td>
-                                <td className="py-1.5 px-2 text-right text-slate-200 whitespace-nowrap">
+                                <td className="py-1.5 px-2 text-right font-semibold text-[#231c16] whitespace-nowrap">
                                   {rec.completedOrdersCount ?? 0} /{' '}
                                   <span
                                     className={
                                       (rec.failedOrdersCount ?? 0) > 0
-                                        ? 'text-rose-300 font-bold'
-                                        : 'text-slate-400'
+                                        ? 'text-[#b91c1c] font-bold'
+                                        : 'text-[#766654]'
                                     }
                                   >
                                     {rec.failedOrdersCount ?? 0}
                                   </span>
                                 </td>
                                 <td
-                                  className={`py-1.5 pl-2 text-right font-bold whitespace-nowrap ${sat >= 80
-                                      ? 'text-emerald-300'
+                                  className={`py-1.5 pl-2 text-right font-extrabold whitespace-nowrap ${sat >= 80
+                                      ? 'text-[#15803d]'
                                       : sat >= 60
-                                        ? 'text-amber-300'
-                                        : 'text-rose-300'
+                                        ? 'text-[#b45309]'
+                                        : 'text-[#b91c1c]'
                                     }`}
                                 >
                                   {sat}%
@@ -3099,19 +3103,19 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 className="space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5"
               >
                 {/* Header Summary */}
-                <section className="rounded-lg bg-[#182030] border border-slate-700/85 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                <section className="dt-paper-card p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
-                      <Award className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-amber-400 shrink-0" aria-hidden="true" />
-                      <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-slate-100 truncate">
+                      <Award className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 text-[#c2410c] shrink-0" aria-hidden="true" />
+                      <h3 className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] truncate">
                         {t(language, 'company.licensesTitle')}
                       </h3>
                     </div>
-                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-slate-400 leading-snug">
+                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#5c4e3f] leading-snug">
                       {t(language, 'company.licensesSubtitle')}
                     </p>
                   </div>
-                  <span className="self-start sm:self-center px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-amber-500/15 border border-amber-400/45 text-amber-300 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums whitespace-nowrap shrink-0">
+                  <span className="self-start sm:self-center px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-[#fef3c7] border border-[#d97706]/60 text-[#92400e] text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums whitespace-nowrap shrink-0">
                     {t(language, 'company.licensesLevelBadge', {
                       current: unlockedTier,
                       max: MAX_CARGO_LICENSE_TIER,
@@ -3120,25 +3124,25 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 </section>
 
                 {/* Free Base Category Card: Standard Parcels */}
-                <article className="rounded-lg bg-[#162030] border border-emerald-500/45 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                <article className="dt-paper-card border-[#15803d]/60 p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center flex-wrap gap-1.5">
-                      <Package className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-slate-300 shrink-0" aria-hidden="true" />
-                      <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-slate-100">
+                      <Package className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#5c4e3f] shrink-0" aria-hidden="true" />
+                      <h4 className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold text-[#231c16]">
                         {t(language, `cargo.${STANDARD_CARGO_CATEGORY.id}.name`)}
                       </h4>
                       <span className={`px-1.5 py-0.5 rounded border text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums ${getCargoBonusBadgeClass('standard')}`}>
                         +0%
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold text-slate-300">
+                      <span className="px-1.5 py-0.5 rounded bg-[#ede2ce] border border-[#a98d68] text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#4a3a2b]">
                         {t(language, 'company.licensesFreeBadge')}
                       </span>
                     </div>
-                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-400 leading-snug">
+                    <p className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] leading-snug">
                       {t(language, `cargo.${STANDARD_CARGO_CATEGORY.id}.desc`)}
                     </p>
                   </div>
-                  <span className="self-start sm:self-center inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
+                  <span className="self-start sm:self-center inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-[#dcfce7] border border-[#15803d]/55 text-[#166534] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
                     <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                     <span>{t(language, 'company.licensesStatusActive')}</span>
                   </span>
@@ -3155,21 +3159,21 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                     return (
                       <article
                         key={cfg.id}
-                        className={`rounded-lg p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-2 transition-colors ${
+                        className={`p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-3.5 flex flex-col justify-between gap-2 transition-colors ${
                           isUnlocked
-                            ? 'bg-[#16222e] border border-emerald-500/50'
+                            ? 'dt-paper-card border-[#15803d]/65'
                             : isNext
-                              ? 'bg-[#1a2234] border border-amber-400/65 shadow-sm'
-                              : 'bg-slate-900/65 border border-slate-800/90 opacity-70'
+                              ? 'dt-paper-card border-[#ea580c] shadow-[0_2px_0_#9a3412]'
+                              : 'dt-paper-inset opacity-85'
                         }`}
                       >
                         <div className="space-y-1">
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-800/95 border border-slate-700 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums text-slate-300 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded bg-[#ede2ce] border border-[#a98d68] text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums text-[#4a3a2b] shrink-0">
                                 {t(language, 'company.licensesTierLabel', { tier: cfg.tier })}
                               </span>
-                              <h4 className={`text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold leading-snug ${isLocked ? 'text-slate-400' : 'text-slate-100'}`}>
+                              <h4 className={`text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold leading-snug ${isLocked ? 'text-[#5c4e3f]' : 'text-[#231c16]'}`}>
                                 {t(language, `cargo.${cfg.id}.name`)}
                               </h4>
                             </div>
@@ -3179,18 +3183,18 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                               +{cfg.bonusPct}%
                             </span>
                           </div>
-                          <p className={`text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-snug ${isLocked ? 'text-slate-500' : 'text-slate-400'}`}>
+                          <p className={`text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-snug ${isLocked ? 'text-[#766654]' : 'text-[#5c4e3f]'}`}>
                             {t(language, `cargo.${cfg.id}.desc`)}
                           </p>
                         </div>
 
-                        <div className="pt-1.5 border-t border-slate-800/90 flex items-center justify-between gap-2">
-                          <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums text-slate-400">
+                        <div className="pt-1.5 border-t border-dashed border-[#c3ae90] flex items-center justify-between gap-2">
+                          <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-medium font-mono-nums text-[#5c4e3f]">
                             {t(language, 'company.licensesBonusRate', { bonus: `+${cfg.bonusPct}%` })}
                           </span>
 
                           {isUnlocked ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md bg-[#dcfce7] border border-[#15803d]/55 text-[#166534] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold whitespace-nowrap shrink-0">
                               <Check className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
                               <span>{t(language, 'company.licensesStatusUnlocked')}</span>
                             </span>
@@ -3200,10 +3204,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 type="button"
                                 disabled={!canAfford}
                                 onClick={onBuyNextCargoLicense}
-                                className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums transition-colors whitespace-nowrap touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                                className={`px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums whitespace-nowrap touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
                                   canAfford
-                                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer focus-visible:outline-amber-300'
-                                    : 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-80 focus-visible:outline-slate-400'
+                                    ? 'dt-btn-accent cursor-pointer focus-visible:outline-[#ea580c]'
+                                    : 'dt-btn-disabled focus-visible:outline-[#7a6650]'
                                 }`}
                               >
                                 {t(language, 'company.licensesBuyBtn', {
@@ -3211,18 +3215,18 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                                 })}
                               </button>
                               {!canAfford && (
-                                <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-mono-nums text-rose-400">
+                                <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold font-mono-nums text-[#b91c1c]">
                                   {formatMissingFunds(cfg.cost, economyState.balance, language)}
                                 </span>
                               )}
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-slate-500 shrink-0">
+                            <div className="flex items-center gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#766654] shrink-0">
                               <Lock className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:h-3.5 shrink-0" aria-hidden="true" />
-                              <span className="font-semibold">
+                              <span className="font-bold">
                                 {t(language, 'company.licensesStatusLocked')}
                               </span>
-                              <span className="font-mono-nums text-slate-400">
+                              <span className="font-mono-nums text-[#5c4e3f]">
                                 ({formatCurrencyUsd(cfg.cost, false)})
                               </span>
                             </div>
@@ -3241,7 +3245,7 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
       {/* Category B driving course confirmation dialog */}
       {confirmCourseSlot !== null && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 dt-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="course-confirm-title"
@@ -3251,13 +3255,17 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#182030] border border-amber-400/45 shadow-2xl overflow-hidden text-slate-100"
+            className="w-full max-w-md rounded-xl dt-kraft-shell overflow-hidden text-[#231c16]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-slate-700/80 bg-[#141b29]">
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 dt-kraft-header">
+              <span className="dt-rivet absolute top-1.5 left-1.5 hidden sm:inline-block" aria-hidden="true" />
+              <span className="dt-rivet absolute top-1.5 right-1.5 hidden sm:inline-block" aria-hidden="true" />
               <div className="flex items-center gap-2 min-w-0">
-                <ArrowUpCircle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
-                <h3 id="course-confirm-title" className="text-sm sm:text-base font-bold text-slate-100 truncate">
+                <div className="w-7 h-7 rounded-md bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0">
+                  <ArrowUpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </div>
+                <h3 id="course-confirm-title" className="text-sm sm:text-base font-extrabold text-[#231c16] truncate">
                   {t(language, 'company.courseModalTitle')}
                 </h3>
               </div>
@@ -3265,39 +3273,41 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                 type="button"
                 onClick={() => setConfirmCourseSlot(null)}
                 aria-label={t(language, 'company.closeAria')}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg dt-btn-paper cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-300 leading-relaxed">
-              <p>
-                {t(language, 'company.courseModalDesc', {
-                  cost: formatCurrencyUsd(CAT_B_COURSE_COST, false),
-                })}
-              </p>
-            </div>
+            <div className="p-4 sm:p-5 space-y-3">
+              <div className="dt-paper-card p-3 sm:p-3.5 text-xs sm:text-sm text-[#231c16] leading-relaxed">
+                <p>
+                  {t(language, 'company.courseModalDesc', {
+                    cost: formatCurrencyUsd(CAT_B_COURSE_COST, false),
+                  })}
+                </p>
+              </div>
 
-            <div className="px-4 sm:px-5 pb-4 pt-2 flex items-center justify-end gap-2 border-t border-slate-800/90">
-              <button
-                type="button"
-                onClick={() => setConfirmCourseSlot(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer touch-manipulation"
-              >
-                {t(language, 'company.courseModalCancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetSlot = confirmCourseSlot;
-                  setConfirmCourseSlot(null);
-                  onPromoteCourier(targetSlot);
-                }}
-                className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation"
-              >
-                {t(language, 'company.courseModalAccept')}
-              </button>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmCourseSlot(null)}
+                  className="px-4 py-2 rounded-lg dt-btn-paper text-xs sm:text-sm font-bold cursor-pointer touch-manipulation"
+                >
+                  {t(language, 'company.courseModalCancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetSlot = confirmCourseSlot;
+                    setConfirmCourseSlot(null);
+                    onPromoteCourier(targetSlot);
+                  }}
+                  className="px-4 py-2 rounded-lg dt-btn-accent text-xs sm:text-sm font-bold cursor-pointer touch-manipulation"
+                >
+                  {t(language, 'company.courseModalAccept')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

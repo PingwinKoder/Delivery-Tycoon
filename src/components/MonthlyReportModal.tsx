@@ -51,12 +51,12 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
     Math.max(0, Math.min(100, record.averageSatisfaction ?? 80))
   );
   const satColorClass =
-    avgSat >= 80 ? 'text-emerald-400' : avgSat >= 60 ? 'text-amber-400' : 'text-rose-400';
+    avgSat >= 80 ? 'text-[#15803d]' : avgSat >= 60 ? 'text-[#b45309]' : 'text-[#b91c1c]';
   const SatIcon = avgSat >= 80 ? Smile : avgSat >= 60 ? Meh : Frown;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 touch-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 dt-modal-backdrop touch-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="monthly-report-heading"
@@ -64,21 +64,21 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
       onTouchStart={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
     >
-      <div className="w-[92vw] max-w-md rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl overflow-hidden text-slate-100 touch-auto">
-        {/* Header with prominent X close button */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#182030] border-b border-slate-700/85">
+      <div className="w-[92vw] max-w-md max-h-[92vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden touch-auto">
+        {/* Kraft Folder Header with rivet & close X */}
+        <div className="dt-kraft-header flex items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-400/45 text-amber-300 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#f8f2e6] border-[1.5px] border-[#8a6d4b] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.35)]">
               <Calendar className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2
                 id="monthly-report-heading"
-                className="text-sm sm:text-base font-extrabold text-slate-100 leading-tight truncate"
+                className="text-sm sm:text-base font-extrabold text-[#231c16] leading-tight truncate"
               >
                 {t(language, 'monthlyReport.title')}
               </h2>
-              <p className="text-xs text-amber-300 font-semibold leading-tight truncate">
+              <p className="text-xs text-[#7c2d12] font-bold leading-tight truncate">
                 {periodTitle}
               </p>
             </div>
@@ -88,86 +88,90 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t(language, 'monthlyReport.closeAria')}
-            className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg flex items-center justify-center shrink-0 text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-600 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Symbolic KPI Summary */}
-        <div className="p-4 space-y-3">
-          <div className="grid grid-cols-2 gap-2.5 font-mono-nums">
-            <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-              <div className="text-[11px] font-sans text-slate-400 mb-0.5">
-                {t(language, 'monthlyReport.earned')}
+        {/* Cream Accounting Balance Sheet / Invoice Body */}
+        <div className="overflow-y-auto overscroll-contain p-3 sm:p-4">
+          <div className="dt-paper-card p-3.5 sm:p-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 font-mono-nums">
+              <div className="dt-paper-inset p-3">
+                <div className="text-[11px] font-sans font-semibold text-[#5c4e3f] mb-0.5">
+                  {t(language, 'monthlyReport.earned')}
+                </div>
+                <div className="text-base sm:text-lg font-extrabold text-[#166534]">
+                  {formatCurrencyUsd(totalRevenue, false)}
+                </div>
               </div>
-              <div className="text-base sm:text-lg font-extrabold text-emerald-400">
-                {formatCurrencyUsd(totalRevenue, false)}
+
+              <div className="dt-paper-inset p-3">
+                <div className="text-[11px] font-sans font-semibold text-[#5c4e3f] mb-0.5">
+                  {t(language, 'monthlyReport.spent')}
+                </div>
+                <div className="text-base sm:text-lg font-extrabold text-[#b91c1c]">
+                  {formatCurrencyUsd(totalExpenses, false)}
+                </div>
               </div>
             </div>
 
-            <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3">
-              <div className="text-[11px] font-sans text-slate-400 mb-0.5">
-                {t(language, 'monthlyReport.spent')}
-              </div>
-              <div className="text-base sm:text-lg font-extrabold text-rose-400">
-                {formatCurrencyUsd(totalExpenses, false)}
-              </div>
-            </div>
-          </div>
-
-          {/* Net Monthly Result */}
-          <div
-            className={`rounded-lg border p-3.5 flex items-center justify-between gap-2 ${
-              netResult >= 0
-                ? 'bg-emerald-500/10 border-emerald-400/40'
-                : 'bg-rose-500/10 border-rose-400/40'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {netResult >= 0 ? (
-                <TrendingUp className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
-              ) : (
-                <TrendingDown className="w-5 h-5 text-rose-400 shrink-0" aria-hidden="true" />
-              )}
-              <span className="text-xs sm:text-sm font-bold text-slate-200 truncate">
-                {t(language, 'monthlyReport.netResult')}
-              </span>
-            </div>
-            <span
-              className={`text-lg sm:text-xl font-extrabold font-mono-nums shrink-0 ${
-                netResult >= 0 ? 'text-emerald-300' : 'text-rose-300'
-              }`}
-            >
-              {netResult >= 0 ? '+' : '-'}
-              {formatCurrencyUsd(Math.abs(netResult), false)}
-            </span>
-          </div>
-
-          {/* Operational Metrics Row */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] text-slate-400 truncate">
-                  {t(language, 'monthlyReport.completedOrders')}
+            {/* Dashed Ledger Divider + Net Monthly Result */}
+            <div className="border-t-[1.5px] border-dashed border-[#b8a080] pt-3">
+              <div
+                className={`rounded-lg border-[1.5px] p-3.5 flex items-center justify-between gap-2 ${
+                  netResult >= 0
+                    ? 'bg-[#166534]/10 border-[#15803d]'
+                    : 'bg-[#b91c1c]/10 border-[#b91c1c]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {netResult >= 0 ? (
+                    <TrendingUp className="w-5 h-5 text-[#15803d] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <TrendingDown className="w-5 h-5 text-[#b91c1c] shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="text-xs sm:text-sm font-extrabold text-[#231c16] truncate">
+                    {t(language, 'monthlyReport.netResult')}
+                  </span>
+                </div>
+                <span
+                  className={`text-lg sm:text-xl font-extrabold font-mono-nums shrink-0 ${
+                    netResult >= 0 ? 'text-[#166534]' : 'text-[#b91c1c]'
+                  }`}
+                >
+                  {netResult >= 0 ? '+' : '-'}
+                  {formatCurrencyUsd(Math.abs(netResult), false)}
                 </span>
               </div>
-              <span className="text-sm sm:text-base font-extrabold font-mono-nums text-slate-100 shrink-0">
-                {completedOrders}
-              </span>
             </div>
 
-            <div className="rounded-lg bg-slate-950/75 border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <SatIcon className={`w-4 h-4 shrink-0 ${satColorClass}`} aria-hidden="true" />
-                <span className="text-[11px] text-slate-400 truncate">
-                  {t(language, 'monthlyReport.avgSatisfaction')}
+            {/* Operational Metrics Row */}
+            <div className="grid grid-cols-2 gap-2.5 pt-0.5 border-t border-dashed border-[#cbb697]">
+              <div className="dt-paper-inset px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+                  <span className="text-[11px] font-semibold text-[#5c4e3f] truncate">
+                    {t(language, 'monthlyReport.completedOrders')}
+                  </span>
+                </div>
+                <span className="text-sm sm:text-base font-extrabold font-mono-nums text-[#231c16] shrink-0">
+                  {completedOrders}
                 </span>
               </div>
-              <span className={`text-sm sm:text-base font-extrabold font-mono-nums shrink-0 ${satColorClass}`}>
-                {avgSat}%
-              </span>
+
+              <div className="dt-paper-inset px-3 py-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <SatIcon className={`w-4 h-4 shrink-0 ${satColorClass}`} aria-hidden="true" />
+                  <span className="text-[11px] font-semibold text-[#5c4e3f] truncate">
+                    {t(language, 'monthlyReport.avgSatisfaction')}
+                  </span>
+                </div>
+                <span className={`text-sm sm:text-base font-extrabold font-mono-nums shrink-0 ${satColorClass}`}>
+                  {avgSat}%
+                </span>
+              </div>
             </div>
           </div>
         </div>
