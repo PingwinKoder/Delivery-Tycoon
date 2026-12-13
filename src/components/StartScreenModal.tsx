@@ -4,7 +4,6 @@ import {
   Clock,
   FolderOpen,
   LogOut,
-  Package,
   Play,
   Plus,
   Settings,
@@ -178,25 +177,16 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
       {view === 'menu' ? (
         <div className="w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto">
           {/* Brand Header */}
-          <div className="px-4 py-4 [@media(max-height:540px)]:px-3.5 [@media(max-height:540px)]:py-2.5 dt-kraft-header flex flex-col items-center text-center gap-2 [@media(max-height:540px)]:gap-1">
-            <span className="dt-grommet absolute top-2.5 right-2.5 [@media(max-height:540px)]:top-2 [@media(max-height:540px)]:right-2" aria-hidden="true" />
-            <div className="w-11 h-11 [@media(max-height:540px)]:w-8 [@media(max-height:540px)]:h-8 rounded-xl bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shadow-[0_2px_0_rgba(74,56,39,0.38)]">
-              <Package
-                className="w-6 h-6 [@media(max-height:540px)]:w-4 [@media(max-height:540px)]:h-4"
-                aria-hidden="true"
-              />
-            </div>
-            <div>
-              <h1
-                id="start-screen-heading"
-                className="dt-font-display uppercase text-2xl sm:text-3xl [@media(max-height:540px)]:text-lg font-extrabold tracking-wider text-[#231c16] leading-tight"
-              >
-                {t(language, 'game.title')}
-              </h1>
-              <p className="dt-font-hand text-sm [@media(max-height:540px)]:text-xs font-semibold text-[#4a3a2b] mt-0.5 leading-snug">
-                {t(language, 'start.subtitle')}
-              </p>
-            </div>
+          <div className="px-4 py-3 [@media(max-height:540px)]:px-3.5 [@media(max-height:540px)]:py-2 dt-kraft-header flex flex-col items-center text-center">
+            <h1
+              id="start-screen-heading"
+              className="dt-font-display uppercase text-2xl sm:text-3xl [@media(max-height:540px)]:text-lg font-extrabold tracking-wider text-[#231c16] leading-tight"
+            >
+              {t(language, 'game.title')}
+            </h1>
+            <p className="dt-font-hand text-sm [@media(max-height:540px)]:text-xs font-semibold text-[#4a3a2b] mt-0.5 leading-snug">
+              {t(language, 'start.subtitle')}
+            </p>
           </div>
 
           {/* 3 Primary Menu Buttons */}

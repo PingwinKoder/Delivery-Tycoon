@@ -29,11 +29,11 @@
   }
 
   /* ==========================================================================
-     4-Font Courier Typography System (full Polish latin-ext support)
+     3-Font Courier Typography System (full Polish latin-ext support)
      1. Display: Barlow Condensed — headers, tabs, stamps, primary actions
-     2. Mono: IBM Plex Mono — prices, clock, order #, counters, tables, FPS
+     2. Body & Tabular Numbers: Rubik — clients, addresses, prices, clock, counters, FPS
+        (clean open 0 without dot/slash and smooth serif-free 1, strictly tabular)
      3. Hand: Patrick Hand — courier tags, date chips, cargo badges, status notes
-     4. Body: Rubik (default) — clients, street addresses, descriptions
      ========================================================================== */
   .dt-font-display {
     font-family: 'Barlow Condensed', 'Rubik', sans-serif;
@@ -42,7 +42,7 @@
 
   .dt-font-mono,
   .font-mono-nums {
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1, 'zero' 0;
   }
@@ -56,8 +56,8 @@
 
 /* ============================================================================
    "Karton i List Przewozowy" (Cardboard & Waybill) Handcrafted Courier System
-   Organic fractal-noise kraft texture, trapezoidal manila tabs, stacked paper
-   sheets, realistic grommets, barcode tear-off strips, packing tape & stamps.
+   Zero-overhead CSS kraft paper grain (no SVG <filter>/feTurbulence), trapezoidal
+   manila tabs, stacked paper sheets, grommets, barcode tear-off strips & stamps.
    All decorative layers strictly enforce pointer-events: none.
    ============================================================================ */
 
@@ -66,13 +66,26 @@
   background-color: rgba(24, 17, 11, 0.74);
 }
 
-/* Organic Kraft Cardboard Folder Shell (fractalNoise SVG + warm vignette) */
+/* Native CSS Kraft Cardboard Folder Shell (layered fiber gradients + warm vignette, 0 SVG filter cost) */
 .dt-kraft-shell {
   position: relative;
   color: #231c16;
   background-color: #c8a67a;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.075'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      24deg,
+      rgba(74, 52, 28, 0.032) 0px,
+      rgba(74, 52, 28, 0.032) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      -62deg,
+      rgba(255, 248, 232, 0.038) 0px,
+      rgba(255, 248, 232, 0.038) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
     linear-gradient(180deg, #d8bc93 0%, #c4a175 56%, #b89365 100%);
   border: 2px solid #4a3827;
   box-shadow:
@@ -83,13 +96,26 @@
     0 3px 0 rgba(58, 42, 26, 0.48);
 }
 
-/* Compact kraft shell variant for docked HUD toolbar */
+/* Compact kraft shell variant for docked HUD toolbar (zero SVG filter overhead over WebGL) */
 .dt-kraft-bar {
   position: relative;
   color: #231c16;
   background-color: #caa87c;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='nb'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23nb)' opacity='0.07'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      22deg,
+      rgba(74, 52, 28, 0.03) 0px,
+      rgba(74, 52, 28, 0.03) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -66deg,
+      rgba(255, 248, 232, 0.035) 0px,
+      rgba(255, 248, 232, 0.035) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
     linear-gradient(180deg, #d9bd94 0%, #c6a377 62%, #b99466 100%);
   border-color: #4a3827;
   box-shadow:
@@ -104,7 +130,20 @@
   position: relative;
   color: #231c16;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='nh'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23nh)' opacity='0.065'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      24deg,
+      rgba(74, 52, 28, 0.03) 0px,
+      rgba(74, 52, 28, 0.03) 1px,
+      transparent 1px,
+      transparent 7px
+    ),
+    repeating-linear-gradient(
+      -62deg,
+      rgba(255, 248, 232, 0.032) 0px,
+      rgba(255, 248, 232, 0.032) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
     linear-gradient(180deg, #c9a375 0%, #bc9364 100%);
   border-bottom: 2px solid #5b4631;
   box-shadow:

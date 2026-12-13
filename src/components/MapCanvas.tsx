@@ -243,7 +243,7 @@ interface MapCanvasProps {
 
 const MAP_SIZE: Size = { width: MAP_WIDTH, height: MAP_HEIGHT };
 const FPS_SAMPLE_WINDOW_MS = 500;
-const MAX_MOBILE_CANVAS_DPR = 1.55;
+const MAX_MOBILE_CANVAS_DPR = 1.45;
 const MAX_MOBILE_OVERLAY_2D_DPR = 1.25;
 const MAX_DESKTOP_CANVAS_DPR = 2;
 const EDGE_GESTURE_TOP_PX = 32;
@@ -963,8 +963,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let cachedGpuParkedVans: PixiParkedVanInput[] = [];
 
     let cachedIsMobileOrTouch = false;
+    let lastOverlay2DKey: string | null = null;
 
     const updateCanvasSize = () => {
+      lastOverlay2DKey = null;
       const rect = container.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width));
       const height = Math.max(1, Math.round(rect.height));
@@ -2768,47 +2770,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         showStreetNames: streetNamesVisible,
       } = propsRef.current;
 
-      ctx.save();
-      ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'low';
-
-      // 1. Sync static ground on GPU via PixiJS when ready (clear transparent 2D overlay only;
-      //    actual `pixiStage.renderFrame` runs below right after syncing routes & dynamic entities),
-      //    or fall back seamlessly to Viewport Ground Cache on 2D canvas during async init / non-WebGL devices
       const pixiActive = Boolean(groundBufferRef.current && pixiStage.isReady());
-      if (pixiActive && groundBufferRef.current) {
-        pixiStage.syncGroundBuffer(groundBufferRef.current);
-        ctx.clearRect(0, 0, vw, vh);
-        if (viewportGroundCacheRef.current) {
-          disposeViewportGroundCache(viewportGroundCacheRef.current);
-          viewportGroundCacheRef.current = null;
-        }
-      } else if (groundBufferRef.current) {
-        if (!viewportGroundCacheRef.current) {
-          viewportGroundCacheRef.current = createViewportGroundCache();
-        }
-        updateViewportGroundCache(viewportGroundCacheRef.current, groundBufferRef.current, {
-          canvasWidth: canvas.width,
-          canvasHeight: canvas.height,
-          logicalWidth: vw,
-          logicalHeight: vh,
-          cameraX: renderCamX,
-          cameraY: renderCamY,
-          cameraZoom: renderCacheZoomKey,
-          effectiveZoom,
-        });
-        ctx.drawImage(viewportGroundCacheRef.current.canvas, 0, 0, vw, vh);
-      } else {
-        ctx.fillStyle = '#161b22';
-        ctx.fillRect(0, 0, vw, vh);
-      }
-
-      // Apply camera transform once for dynamic overlays (route, courier, Z-sorted 3D atlas sprites, labels)
-      ctx.translate(vw / 2, vh / 2);
-      ctx.scale(effectiveZoom, effectiveZoom);
-      ctx.translate(-renderCamX, -renderCamY);
-
       const invScale = 1 / Math.sqrt(effectiveZoom);
 
       const drawBaseMarker = (node: { x: number; y: number }) => {
@@ -2826,7 +2788,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         ctx.lineWidth = 2 * invScale;
         ctx.strokeRect(node.x - half, node.y - half, half * 2, half * 2);
 
-        ctx.font = `700 ${Math.round(12 * invScale)}px "Inter", sans-serif`;
+        ctx.font = `700 ${Math.round(12 * invScale)}px "Rubik", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         ctx.lineWidth = 3.5 * invScale;
@@ -2835,6 +2797,55 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         ctx.fillStyle = '#fff7ed';
         ctx.fillText('BAZA', node.x, node.y - half - 4 * invScale);
       };
+
+      const needs2DFallbackOrFootprint = isFootprintOnly || !pixiActive;
+
+      if (needs2DFallbackOrFootprint) {
+        lastOverlay2DKey = null;
+        ctx.save();
+        ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'low';
+
+        if (pixiActive && groundBufferRef.current) {
+          pixiStage.syncGroundBuffer(groundBufferRef.current);
+          ctx.clearRect(0, 0, vw, vh);
+          if (viewportGroundCacheRef.current) {
+            disposeViewportGroundCache(viewportGroundCacheRef.current);
+            viewportGroundCacheRef.current = null;
+          }
+        } else if (groundBufferRef.current) {
+          if (!viewportGroundCacheRef.current) {
+            viewportGroundCacheRef.current = createViewportGroundCache();
+          }
+          updateViewportGroundCache(viewportGroundCacheRef.current, groundBufferRef.current, {
+            canvasWidth: canvas.width,
+            canvasHeight: canvas.height,
+            logicalWidth: vw,
+            logicalHeight: vh,
+            cameraX: renderCamX,
+            cameraY: renderCamY,
+            cameraZoom: renderCacheZoomKey,
+            effectiveZoom,
+          });
+          ctx.drawImage(viewportGroundCacheRef.current.canvas, 0, 0, vw, vh);
+        } else {
+          ctx.fillStyle = '#161b22';
+          ctx.fillRect(0, 0, vw, vh);
+        }
+
+        // Apply camera transform once for 2D fallback / footprint mode
+        ctx.translate(vw / 2, vh / 2);
+        ctx.scale(effectiveZoom, effectiveZoom);
+        ctx.translate(-renderCamX, -renderCamY);
+      } else if (groundBufferRef.current) {
+        // Normal WebGL 3D mode: sync ground buffer on GPU without touching the 2D canvas unless overlay state changed
+        pixiStage.syncGroundBuffer(groundBufferRef.current);
+        if (viewportGroundCacheRef.current) {
+          disposeViewportGroundCache(viewportGroundCacheRef.current);
+          viewportGroundCacheRef.current = null;
+        }
+      }
 
       const drawDynamicRouteAndPin = () => {
         if (propsRef.current.overviewMode) return;
@@ -3265,6 +3276,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           spriteScale: cachedDynamicSpriteScale,
         });
         pixiStage.setLightingEnabled(true);
+        pixiStage.updateViewportCulling(viewBounds);
         pixiStage.updateDayNightLighting(
           lightingMinutes,
           activeCouriersForGpu,
@@ -3278,12 +3290,18 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           busesForGpu,
           npcCarsForGpu
         );
-        pixiStage.updateViewportCulling(viewBounds);
         pixiStage.updateAmbientAnimations(now * 0.001, viewBounds, currentNightLightsIntensity);
         pixiStage.renderFrame(vw, vh, renderCamX, renderCamY, effectiveZoom);
 
-        // Lightweight 2D overlay canvas: delivery destination pins & Base marker only
-        // (street labels, routes, buildings, shadows & vehicles all render on PixiJS WebGL)
+        // Lightweight 2D overlay canvas: redraw ONLY when camera, pins, fuel prices, QuickBox mode,
+        // fog veil, or canvas dimensions actually change (avoids full-screen 2D GPU upload every frame!)
+        const liveFuelPrice =
+          currentEco?.currentFuelPricePerLiter ?? BASE_FUEL_PRICE_PER_LITER;
+        const prevFuelPrice =
+          currentEco?.previousFuelPricePerLiter ?? liveFuelPrice;
+        const canvasLang = propsRef.current.language ?? 'pl';
+        const qbPlacement = Boolean(propsRef.current.quickBoxPlacementMode && !isOverview);
+        let pinsKey = '';
         if (anyCourierInRoute && !isOverview) {
           for (const slotIndex of COURIER_SLOT_INDICES) {
             const entry = fleet[slotIndex];
@@ -3293,12 +3311,60 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
               entry.targetMarker &&
               (entry.courier.phase === 'outbound' || entry.courier.phase === 'delivering')
             ) {
-              drawCourierDestinationPin(ctx, entry.targetMarker, invScale);
+              pinsKey += `${slotIndex}:${Math.round(entry.targetMarker.x)},${Math.round(entry.targetMarker.y)};`;
             }
           }
         }
-        if (curBaseNode) {
-          drawBaseMarker(curBaseNode);
+        const baseNodeKey = curBaseNode
+          ? `${Math.round(curBaseNode.x)},${Math.round(curBaseNode.y)}`
+          : 'none';
+        const overlay2DKey = `${Math.round(renderCamX * 10)}|${Math.round(renderCamY * 10)}|${Math.round(effectiveZoom * 1000)}|${canvas.width}x${canvas.height}|${pinsKey}|${liveFuelPrice.toFixed(2)}/${prevFuelPrice.toFixed(2)}|${canvasLang}|${qbPlacement ? `1:${hoveredQuickBoxSlotId ?? ''}:${cachedQuickBoxKey}` : '0'}|${Math.round(fogProgress * 500)}|${baseNodeKey}`;
+
+        if (overlay2DKey !== lastOverlay2DKey) {
+          lastOverlay2DKey = overlay2DKey;
+          ctx.save();
+          ctx.setTransform(dprX, 0, 0, dprY, 0, 0);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'low';
+          ctx.clearRect(0, 0, vw, vh);
+          ctx.translate(vw / 2, vh / 2);
+          ctx.scale(effectiveZoom, effectiveZoom);
+          ctx.translate(-renderCamX, -renderCamY);
+
+          if (anyCourierInRoute && !isOverview) {
+            for (const slotIndex of COURIER_SLOT_INDICES) {
+              const entry = fleet[slotIndex];
+              if (
+                entry &&
+                entry.inRoute &&
+                entry.targetMarker &&
+                (entry.courier.phase === 'outbound' || entry.courier.phase === 'delivering')
+              ) {
+                drawCourierDestinationPin(ctx, entry.targetMarker, invScale);
+              }
+            }
+          }
+          if (curBaseNode) {
+            drawBaseMarker(curBaseNode);
+          }
+          for (const pylon of GAS_STATION_PRICE_PYLONS) {
+            drawGasStationPricePylon(ctx, pylon, liveFuelPrice, prevFuelPrice, invScale, canvasLang);
+          }
+          if (qbPlacement) {
+            for (const slot of PARCEL_LOCKER_SLOTS) {
+              if (cachedOwnedQuickBoxSlotIds.has(slot.id)) continue;
+              drawQuickBoxPlacementBubble(ctx, slot, invScale, hoveredQuickBoxSlotId === slot.id);
+            }
+          }
+          ctx.restore();
+
+          if (fogProgress > 0.001) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.fillStyle = `rgba(15, 23, 42, ${fogProgress * 0.82})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+          }
         }
       } else {
         // Fallback Canvas 2D 3D Mode (while PixiJS initializes or on non-WebGL devices)
@@ -3484,33 +3550,35 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         }
       }
 
-      // Dynamic roadside gas-station price pylons (always visible in both 3D and 2D footprint modes)
-      const liveFuelPrice =
-        currentEco?.currentFuelPricePerLiter ?? BASE_FUEL_PRICE_PER_LITER;
-      const prevFuelPrice =
-        currentEco?.previousFuelPricePerLiter ?? liveFuelPrice;
-      const canvasLang = propsRef.current.language ?? 'pl';
-      for (const pylon of GAS_STATION_PRICE_PYLONS) {
-        drawGasStationPricePylon(ctx, pylon, liveFuelPrice, prevFuelPrice, invScale, canvasLang);
-      }
-
-      // Clickable '+' bubbles over every free QuickBox plot while in placement mode
-      if (propsRef.current.quickBoxPlacementMode && !propsRef.current.overviewMode) {
-        for (const slot of PARCEL_LOCKER_SLOTS) {
-          if (cachedOwnedQuickBoxSlotIds.has(slot.id)) continue;
-          drawQuickBoxPlacementBubble(ctx, slot, invScale, hoveredQuickBoxSlotId === slot.id);
+      if (needs2DFallbackOrFootprint) {
+        // Dynamic roadside gas-station price pylons (always visible in 2D fallback & footprint modes)
+        const liveFuelPrice =
+          currentEco?.currentFuelPricePerLiter ?? BASE_FUEL_PRICE_PER_LITER;
+        const prevFuelPrice =
+          currentEco?.previousFuelPricePerLiter ?? liveFuelPrice;
+        const canvasLang = propsRef.current.language ?? 'pl';
+        for (const pylon of GAS_STATION_PRICE_PYLONS) {
+          drawGasStationPricePylon(ctx, pylon, liveFuelPrice, prevFuelPrice, invScale, canvasLang);
         }
-      }
 
-      ctx.restore();
+        // Clickable '+' bubbles over every free QuickBox plot while in placement mode
+        if (propsRef.current.quickBoxPlacementMode && !propsRef.current.overviewMode) {
+          for (const slot of PARCEL_LOCKER_SLOTS) {
+            if (cachedOwnedQuickBoxSlotIds.has(slot.id)) continue;
+            drawQuickBoxPlacementBubble(ctx, slot, invScale, hoveredQuickBoxSlotId === slot.id);
+          }
+        }
 
-      // Render atmospheric fog directly inside <canvas> so no full-screen DOM layer is allocated mid-animation
-      if (fogProgress > 0.001) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = `rgba(15, 23, 42, ${fogProgress * 0.82})`;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
+
+        // Render atmospheric fog directly inside <canvas> so no full-screen DOM layer is allocated mid-animation
+        if (fogProgress > 0.001) {
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.fillStyle = `rgba(15, 23, 42, ${fogProgress * 0.82})`;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.restore();
+        }
       }
 
       if (notifyIntroComplete) {
