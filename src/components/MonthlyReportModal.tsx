@@ -65,7 +65,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
       onTouchMove={(e) => e.stopPropagation()}
     >
       <div className="w-[92vw] max-w-md max-h-[92vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden touch-auto">
-        {/* Kraft Folder Header with rivet & close X */}
+        {/* Kraft Folder Header with grommet & close X */}
         <div className="dt-kraft-header flex items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#f8f2e6] border-[1.5px] border-[#8a6d4b] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.35)]">
@@ -74,32 +74,36 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <div className="min-w-0">
               <h2
                 id="monthly-report-heading"
-                className="text-sm sm:text-base font-extrabold text-[#231c16] leading-tight truncate"
+                className="dt-font-display uppercase text-base sm:text-xl font-extrabold tracking-wide text-[#231c16] leading-tight truncate"
               >
                 {t(language, 'monthlyReport.title')}
               </h2>
-              <p className="text-xs text-[#7c2d12] font-bold leading-tight truncate">
+              <p className="dt-font-hand text-sm text-[#7c2d12] font-semibold leading-tight truncate">
                 {periodTitle}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(language, 'monthlyReport.closeAria')}
-            className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="dt-grommet" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(language, 'monthlyReport.closeAria')}
+              className="min-w-[34px] min-h-[34px] p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Cream Accounting Balance Sheet / Invoice Body */}
-        <div className="overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <div className="overflow-y-auto overscroll-contain p-3.5 sm:p-4">
           <div className="dt-paper-card p-3.5 sm:p-4 space-y-3">
+            <span className="dt-tape-strip" aria-hidden="true" />
             <div className="grid grid-cols-2 gap-2.5 font-mono-nums">
               <div className="dt-paper-inset p-3">
-                <div className="text-[11px] font-sans font-semibold text-[#5c4e3f] mb-0.5">
+                <div className="dt-font-hand text-xs sm:text-sm font-semibold text-[#5c4e3f] mb-0.5">
                   {t(language, 'monthlyReport.earned')}
                 </div>
                 <div className="text-base sm:text-lg font-extrabold text-[#166534]">
@@ -108,7 +112,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
               </div>
 
               <div className="dt-paper-inset p-3">
-                <div className="text-[11px] font-sans font-semibold text-[#5c4e3f] mb-0.5">
+                <div className="dt-font-hand text-xs sm:text-sm font-semibold text-[#5c4e3f] mb-0.5">
                   {t(language, 'monthlyReport.spent')}
                 </div>
                 <div className="text-base sm:text-lg font-extrabold text-[#b91c1c]">
@@ -117,13 +121,13 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
               </div>
             </div>
 
-            {/* Dashed Ledger Divider + Net Monthly Result */}
+            {/* Dashed Ledger Divider + Net Monthly Result with Accounting Stamp */}
             <div className="border-t-[1.5px] border-dashed border-[#b8a080] pt-3">
               <div
-                className={`rounded-lg border-[1.5px] p-3.5 flex items-center justify-between gap-2 ${
+                className={`rounded-lg border-[1.5px] p-3 flex items-center justify-between gap-2 ${
                   netResult >= 0
-                    ? 'bg-[#166534]/10 border-[#15803d]'
-                    : 'bg-[#b91c1c]/10 border-[#b91c1c]'
+                    ? 'bg-[#166534]/8 border-[#15803d]/65'
+                    : 'bg-[#b91c1c]/8 border-[#b91c1c]/65'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -132,13 +136,15 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                   ) : (
                     <TrendingDown className="w-5 h-5 text-[#b91c1c] shrink-0" aria-hidden="true" />
                   )}
-                  <span className="text-xs sm:text-sm font-extrabold text-[#231c16] truncate">
+                  <span className="dt-font-display uppercase text-sm sm:text-base font-extrabold tracking-wide text-[#231c16] truncate">
                     {t(language, 'monthlyReport.netResult')}
                   </span>
                 </div>
                 <span
-                  className={`text-lg sm:text-xl font-extrabold font-mono-nums shrink-0 ${
-                    netResult >= 0 ? 'text-[#166534]' : 'text-[#b91c1c]'
+                  className={`px-2.5 py-1 text-base sm:text-lg font-extrabold font-mono-nums shrink-0 ${
+                    netResult >= 0
+                      ? 'dt-price-stamp text-[#166534]'
+                      : 'dt-price-stamp border-[#b91c1c] bg-[#b91c1c]/10 text-[#b91c1c]'
                   }`}
                 >
                   {netResult >= 0 ? '+' : '-'}
@@ -148,11 +154,11 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             </div>
 
             {/* Operational Metrics Row */}
-            <div className="grid grid-cols-2 gap-2.5 pt-0.5 border-t border-dashed border-[#cbb697]">
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-dashed border-[#cbb697]">
               <div className="dt-paper-inset px-3 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <CheckCircle2 className="w-4 h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
-                  <span className="text-[11px] font-semibold text-[#5c4e3f] truncate">
+                  <span className="dt-font-hand text-xs sm:text-sm font-semibold text-[#5c4e3f] truncate">
                     {t(language, 'monthlyReport.completedOrders')}
                   </span>
                 </div>
@@ -164,7 +170,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
               <div className="dt-paper-inset px-3 py-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <SatIcon className={`w-4 h-4 shrink-0 ${satColorClass}`} aria-hidden="true" />
-                  <span className="text-[11px] font-semibold text-[#5c4e3f] truncate">
+                  <span className="dt-font-hand text-xs sm:text-sm font-semibold text-[#5c4e3f] truncate">
                     {t(language, 'monthlyReport.avgSatisfaction')}
                   </span>
                 </div>

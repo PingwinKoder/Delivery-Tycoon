@@ -141,7 +141,7 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 mb-0.5">
                 <span
-                  className={`px-1.5 py-[1px] text-[9px] sm:text-[10px] leading-tight ${toneStyles.badge}`}
+                  className={`px-2 py-0.5 text-[10px] sm:text-xs leading-tight ${toneStyles.badge}`}
                 >
                   {t(language, toneStyles.labelKey)}
                 </span>
@@ -151,23 +151,26 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
               </div>
               <h2
                 id="random-event-heading"
-                className="text-sm sm:text-base font-extrabold text-[#231c16] leading-tight truncate"
+                className="dt-font-display uppercase text-base sm:text-xl font-extrabold tracking-wide text-[#231c16] leading-tight truncate"
               >
                 {t(language, def.titleKey)}
               </h2>
             </div>
           </div>
 
-          {canMinimize && onMinimize && (
-            <button
-              type="button"
-              onClick={onMinimize}
-              aria-label={t(language, 'events.minimizeAria')}
-              className="p-1.5 rounded-lg dt-btn-paper cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="dt-grommet" aria-hidden="true" />
+            {canMinimize && onMinimize && (
+              <button
+                type="button"
+                onClick={onMinimize}
+                aria-label={t(language, 'events.minimizeAria')}
+                className="p-1.5 rounded-lg dt-btn-paper cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Body */}
@@ -175,6 +178,7 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
           {!resolution ? (
             <>
               <div className="dt-paper-card p-3 sm:p-3.5">
+                <span className="dt-tape-strip" aria-hidden="true" />
                 <p className="text-xs sm:text-sm text-[#231c16] leading-relaxed font-medium">
                   {t(language, def.descriptionKey)}
                 </p>
@@ -207,7 +211,7 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-extrabold text-[#231c16] leading-snug">
+                        <span className="text-xs sm:text-sm font-bold text-[#231c16] leading-snug">
                           {t(language, choice.labelKey)}
                         </span>
                         {scaledCost > 0 && (
@@ -226,13 +230,13 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                       {(choice.outcomeHintKey || !canAfford) && (
                         <div className="mt-1 flex items-center justify-between gap-2 flex-wrap">
                           {choice.outcomeHintKey && (
-                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs text-[#5c4e3f] font-medium">
+                            <span className="inline-flex items-center gap-1 text-xs sm:text-[13px] dt-font-hand text-[#5c4e3f] font-semibold">
                               <HelpCircle className="w-3 h-3 text-[#1d4ed8] shrink-0" aria-hidden="true" />
                               <span>{t(language, choice.outcomeHintKey)}</span>
                             </span>
                           )}
                           {!canAfford && (
-                            <span className="text-[10px] sm:text-xs font-mono-nums text-[#b91c1c] font-bold">
+                            <span className="text-xs sm:text-[13px] dt-font-hand text-[#b91c1c] font-semibold">
                               {t(language, 'company.missingFunds', {
                                 amount: formatCurrencyUsd(missing, false),
                               })}
@@ -255,14 +259,15 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                     : 'border-[#b91c1c]'
                 }`}
               >
-                <div className="flex items-center gap-1.5 mb-1">
+                <span className="dt-tape-strip" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 mb-1 pb-1 border-b border-dashed border-[#c9b496]">
                   {resolution.succeeded ? (
                     <CheckCircle2 className="w-4 h-4 text-[#15803d] shrink-0" aria-hidden="true" />
                   ) : (
                     <AlertTriangle className="w-4 h-4 text-[#b91c1c] shrink-0" aria-hidden="true" />
                   )}
                   <span
-                    className={`text-xs sm:text-sm font-extrabold ${
+                    className={`dt-font-display uppercase tracking-wide text-sm sm:text-base font-extrabold ${
                       resolution.succeeded ? 'text-[#166534]' : 'text-[#b91c1c]'
                     }`}
                   >
@@ -384,7 +389,7 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                   return (
                     <span
                       key={eff.id}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border-[1.5px] text-[11px] sm:text-xs font-extrabold ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border-[1.5px] text-xs sm:text-[13px] dt-font-hand font-semibold dt-tilt-xs ${
                         isGood
                           ? 'bg-[#f4fbf6] border-[#15803d] text-[#166534]'
                           : 'bg-[#fef4f4] border-[#b91c1c] text-[#b91c1c]'
@@ -392,8 +397,10 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                     >
                       <EffIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>
-                        {t(language, eff.labelKey as TranslationKey)} ({sign}
-                        {eff.valuePct}%, {durationStr})
+                        {t(language, eff.labelKey as TranslationKey)}{' '}
+                        <span className="font-mono-nums font-bold text-[11px]">
+                          ({sign}{eff.valuePct}%, {durationStr})
+                        </span>
                       </span>
                     </span>
                   );
@@ -406,7 +413,7 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
                   !resolution.repairedVehicles &&
                   !resolution.fuelPriceDelta &&
                   (!resolution.appliedEffects || resolution.appliedEffects.length === 0) && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border-[1.5px] bg-[#f8f2e6] border-[#a98d68] text-[#5c4e3f] text-[11px] sm:text-xs font-bold">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border-[1.5px] bg-[#f8f2e6] border-[#a98d68] text-[#5c4e3f] text-xs sm:text-[13px] dt-font-hand font-semibold dt-tilt-xs">
                       <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{t(language, 'events.badgeNoChange')}</span>
                     </span>
@@ -414,11 +421,11 @@ export const RandomEventModal: React.FC<RandomEventModalProps> = ({
               </div>
 
               {/* Continue Button */}
-              <div className="pt-2.5 flex justify-end border-t border-[#9a7c58]/60">
+              <div className="pt-2.5 flex justify-end border-t border-dashed border-[#8c7051]">
                 <button
                   type="button"
                   onClick={onContinue}
-                  className="px-5 py-2 rounded-lg dt-btn-accent text-xs sm:text-sm font-extrabold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+                  className="dt-font-display uppercase tracking-wide px-5 py-2 rounded-lg dt-btn-accent text-sm sm:text-base font-extrabold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
                 >
                   {t(language, 'events.continueBtn')}
                 </button>

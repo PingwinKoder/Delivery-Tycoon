@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 @layer base {
@@ -18,7 +18,7 @@
     overscroll-behavior: none;
     touch-action: manipulation;
     background-color: #161b22;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-feature-settings: 'zero' 0;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
@@ -28,102 +28,145 @@
     touch-action: manipulation;
   }
 
+  /* ==========================================================================
+     4-Font Courier Typography System (full Polish latin-ext support)
+     1. Display: Barlow Condensed — headers, tabs, stamps, primary actions
+     2. Mono: IBM Plex Mono — prices, clock, order #, counters, tables, FPS
+     3. Hand: Patrick Hand — courier tags, date chips, cargo badges, status notes
+     4. Body: Rubik (default) — clients, street addresses, descriptions
+     ========================================================================== */
+  .dt-font-display {
+    font-family: 'Barlow Condensed', 'Rubik', sans-serif;
+    letter-spacing: 0.03em;
+  }
+
+  .dt-font-mono,
   .font-mono-nums {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1, 'zero' 0;
+  }
+
+  .dt-font-hand {
+    font-family: 'Patrick Hand', 'Rubik', cursive;
+    font-size-adjust: 0.54;
+    letter-spacing: 0.015em;
   }
 }
 
 /* ============================================================================
-   "Karton i List Przewozowy" (Cardboard & Waybill) Courier UI Design System
-   100% lightweight CSS + micro inline SVG fiber texture (zero external images).
+   "Karton i List Przewozowy" (Cardboard & Waybill) Handcrafted Courier System
+   Organic fractal-noise kraft texture, trapezoidal manila tabs, stacked paper
+   sheets, realistic grommets, barcode tear-off strips, packing tape & stamps.
    All decorative layers strictly enforce pointer-events: none.
    ============================================================================ */
 
 /* Modal backdrop with warm dark vignette */
 .dt-modal-backdrop {
-  background-color: rgba(24, 17, 11, 0.72);
+  background-color: rgba(24, 17, 11, 0.74);
 }
 
-/* Primary Kraft Cardboard Folder Shell */
+/* Organic Kraft Cardboard Folder Shell (fractalNoise SVG + warm vignette) */
 .dt-kraft-shell {
   position: relative;
   color: #231c16;
-  background-color: #d2b289;
+  background-color: #c8a67a;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='%235b4631' fill-opacity='0.055'%3E%3Crect x='5' y='9' width='8' height='1' rx='0.5'/%3E%3Crect x='39' y='17' width='11' height='1' rx='0.5'/%3E%3Crect x='18' y='34' width='7' height='1' rx='0.5'/%3E%3Crect x='47' y='49' width='10' height='1' rx='0.5'/%3E%3Crect x='8' y='56' width='6' height='1' rx='0.5'/%3E%3Ccircle cx='28' cy='12' r='0.9'/%3E%3Ccircle cx='54' cy='28' r='0.8'/%3E%3Ccircle cx='14' cy='46' r='0.9'/%3E%3C/g%3E%3C/svg%3E"),
-    linear-gradient(180deg, #dbc09a 0%, #d1b187 52%, #c4a073 100%);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.075'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #d8bc93 0%, #c4a175 56%, #b89365 100%);
   border: 2px solid #4a3827;
   box-shadow:
-    inset 0 1px 0 rgba(255, 248, 235, 0.48),
-    inset 0 -2px 0 rgba(74, 56, 39, 0.18),
-    0 14px 32px rgba(18, 12, 6, 0.5),
-    0 3px 0 rgba(58, 42, 26, 0.42);
+    inset 0 0 28px rgba(74, 52, 28, 0.24),
+    inset 0 2px 0 rgba(255, 248, 232, 0.45),
+    inset 0 -2px 0 rgba(74, 56, 39, 0.22),
+    0 16px 36px rgba(18, 12, 6, 0.54),
+    0 3px 0 rgba(58, 42, 26, 0.48);
 }
 
 /* Compact kraft shell variant for docked HUD toolbar */
 .dt-kraft-bar {
+  position: relative;
   color: #231c16;
-  background-color: #d4b68d;
+  background-color: #caa87c;
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='%235b4631' fill-opacity='0.05'%3E%3Crect x='4' y='8' width='7' height='1'/%3E%3Crect x='28' y='24' width='9' height='1'/%3E%3Ccircle cx='17' cy='37' r='0.8'/%3E%3C/g%3E%3C/svg%3E"),
-    linear-gradient(180deg, #ddc29d 0%, #cfa97c 100%);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='nb'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23nb)' opacity='0.07'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #d9bd94 0%, #c6a377 62%, #b99466 100%);
   border-color: #4a3827;
   box-shadow:
-    inset 0 1px 0 rgba(255, 248, 235, 0.45),
-    0 4px 12px rgba(20, 13, 7, 0.38),
-    0 2px 0 rgba(74, 56, 39, 0.5);
+    inset 0 0 16px rgba(74, 52, 28, 0.2),
+    inset 0 1px 0 rgba(255, 248, 232, 0.46),
+    0 5px 14px rgba(20, 13, 7, 0.42),
+    0 2.5px 0 rgba(74, 56, 39, 0.56);
 }
 
 /* Modal Kraft Header Strip */
 .dt-kraft-header {
   position: relative;
   color: #231c16;
-  background: linear-gradient(180deg, #cea97c 0%, #c19a6b 100%);
-  border-bottom: 1.5px solid #6b5239;
-  box-shadow: inset 0 1px 0 rgba(255, 248, 235, 0.38);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='nh'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23nh)' opacity='0.065'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #c9a375 0%, #bc9364 100%);
+  border-bottom: 2px solid #5b4631;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 232, 0.42),
+    inset 0 -3px 6px rgba(74, 52, 28, 0.14);
 }
 
 /* Inner cardboard workspace / folder well */
 .dt-kraft-inner {
+  position: relative;
   color: #231c16;
-  background-color: #e6d7be;
-  border: 1px solid #a98d68;
-  box-shadow: inset 0 1px 3px rgba(72, 54, 36, 0.14);
+  background-color: #e4d4b9;
+  background-image: linear-gradient(180deg, #e8d9be 0%, #dfd0b4 100%);
+  border: 1.5px solid #9f825d;
+  box-shadow:
+    inset 0 2px 5px rgba(72, 54, 36, 0.16),
+    0 1px 0 rgba(255, 248, 232, 0.35);
+}
+
+/* Protruding second paper sheet edge right below folder tabs */
+.dt-folder-stack {
+  pointer-events: none;
+  height: 4px;
+  width: 100%;
+  background: linear-gradient(180deg, #ede0c8 0%, #dfd0b3 100%);
+  border-bottom: 1.5px solid #b49a76;
+  box-shadow: 0 2px 3px rgba(72, 54, 36, 0.18);
+  flex-shrink: 0;
 }
 
 /* Cream Waybill / Form Paper Card */
 .dt-paper-card {
+  position: relative;
   color: #231c16;
-  background: linear-gradient(180deg, #fbf6ec 0%, #f5ecdc 100%);
-  border: 1.5px solid #bfa98b;
-  border-radius: 8px;
+  background: linear-gradient(180deg, #fcf8ef 0%, #f5ebda 100%);
+  border: 1.5px solid #baa282;
+  border-radius: 7px;
   box-shadow:
-    0 2px 0 rgba(72, 54, 36, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    0 2.5px 0 rgba(72, 54, 36, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 /* Recessed warm paper data panel inside a card */
 .dt-paper-inset {
   color: #231c16;
-  background-color: #efe4cf;
-  border: 1px solid #c9b496;
+  background-color: #efe3cd;
+  border: 1px solid #c6af8e;
   border-radius: 6px;
-  box-shadow: inset 0 1px 2px rgba(72, 54, 36, 0.09);
+  box-shadow: inset 0 1px 2px rgba(72, 54, 36, 0.1);
 }
 
-/* Waybill Card with left perforation pinholes & vertical barcode tear-off zone */
+/* Waybill Card with bold left perforation pinholes & high-contrast vertical barcode */
 .dt-waybill-card {
   position: relative;
   color: #231c16;
-  background: linear-gradient(180deg, #fbf6ec 0%, #f4ead8 100%);
-  border: 1.5px solid #bfa98b;
-  border-radius: 8px;
+  background: linear-gradient(180deg, #fdf9f0 0%, #f4e9d6 100%);
+  border: 1.5px solid #b89f7d;
+  border-radius: 7px;
   box-shadow:
-    0 2px 0 rgba(72, 54, 36, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  padding-left: 20px;
+    0 3px 0 rgba(72, 54, 36, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  padding-left: 24px;
 }
 
 .dt-waybill-card::before {
@@ -133,28 +176,36 @@
   top: 0;
   bottom: 0;
   left: 0;
-  width: 15px;
-  border-top-left-radius: 6px;
-  border-bottom-left-radius: 6px;
-  background-color: #ede1ca;
-  border-right: 1.5px dashed #b9a180;
+  width: 19px;
+  border-top-left-radius: 5.5px;
+  border-bottom-left-radius: 5.5px;
+  background-color: #eadcc4;
+  border-right: 2px dashed #b29976;
   background-image: repeating-linear-gradient(
     to bottom,
-    rgba(45, 34, 24, 0.56) 0px,
-    rgba(45, 34, 24, 0.56) 2px,
+    #2b221a 0px,
+    #2b221a 2px,
     transparent 2px,
-    transparent 4px,
-    rgba(45, 34, 24, 0.42) 4px,
-    rgba(45, 34, 24, 0.42) 5px,
-    transparent 5px,
-    transparent 8px,
-    rgba(45, 34, 24, 0.62) 8px,
-    rgba(45, 34, 24, 0.62) 11px,
-    transparent 11px,
-    transparent 13px
+    transparent 3.5px,
+    #2b221a 3.5px,
+    #2b221a 4.5px,
+    transparent 4.5px,
+    transparent 7px,
+    #2b221a 7px,
+    #2b221a 10.5px,
+    transparent 10.5px,
+    transparent 12.5px,
+    #2b221a 12.5px,
+    #2b221a 13.5px,
+    transparent 13.5px,
+    transparent 15.5px,
+    #2b221a 15.5px,
+    #2b221a 18px,
+    transparent 18px,
+    transparent 21px
   );
   background-size: 7px calc(100% - 14px);
-  background-position: 6px 7px;
+  background-position: 9px 7px;
   background-repeat: no-repeat;
 }
 
@@ -162,67 +213,168 @@
   content: '';
   pointer-events: none;
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 1px;
-  width: 5px;
+  top: 5px;
+  bottom: 5px;
+  left: 1.5px;
+  width: 7px;
   background-image: radial-gradient(
-    circle at 2.5px 4px,
-    rgba(92, 72, 50, 0.42) 1.25px,
-    transparent 1.65px
+    circle at 3.5px 5.5px,
+    #52402d 0px,
+    #7e674d 1.5px,
+    rgba(255, 248, 232, 0.65) 2.2px,
+    transparent 2.6px
   );
-  background-size: 5px 9px;
+  background-size: 7px 11px;
   background-repeat: repeat-y;
 }
 
 @media (min-width: 1024px) and (min-height: 541px) {
   .dt-waybill-card {
-    padding-left: 28px;
+    padding-left: 36px;
   }
 
   .dt-waybill-card::before {
-    width: 21px;
-    background-size: 10px calc(100% - 18px);
-    background-position: 8px 9px;
+    width: 30px;
+    background-size: 13px calc(100% - 18px);
+    background-position: 12px 9px;
   }
 
   .dt-waybill-card::after {
-    left: 1.5px;
-    width: 6px;
+    left: 2.5px;
+    width: 8px;
     background-image: radial-gradient(
-      circle at 3px 5px,
-      rgba(92, 72, 50, 0.42) 1.45px,
-      transparent 1.85px
+      circle at 4px 6.5px,
+      #4a3827 0px,
+      #7c654b 2.1px,
+      rgba(255, 248, 232, 0.72) 2.8px,
+      transparent 3.2px
     );
-    background-size: 6px 10px;
+    background-size: 8px 13px;
   }
 }
 
 .dt-waybill-card-special {
   border-color: #7e22ce;
-  background: linear-gradient(180deg, #faf5ff 0%, #f4ece3 100%);
+  background: linear-gradient(180deg, #faf5ff 0%, #f3eaf3 100%);
   box-shadow:
-    0 2px 0 rgba(109, 40, 217, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    0 3px 0 rgba(109, 40, 217, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .dt-waybill-card-special::before {
-  background-color: #eee2f5;
-  border-right-color: #9f7aea;
+  background-color: #ebe0f5;
+  border-right-color: #9333ea;
 }
 
-/* Brushed Metal Plate (HUD Clock / Speed Panel & Decorative Hardware) */
+/* Translucent Packing Tape Strips (strictly pointer-events: none) */
+.dt-tape-strip {
+  pointer-events: none;
+  position: absolute;
+  top: -5px;
+  right: 12px;
+  width: 38px;
+  height: 11px;
+  background: linear-gradient(90deg, rgba(224, 200, 158, 0.48), rgba(214, 187, 140, 0.66), rgba(224, 200, 158, 0.5));
+  border-left: 1px dashed rgba(120, 92, 58, 0.36);
+  border-right: 1px dashed rgba(120, 92, 58, 0.36);
+  box-shadow: 0 1px 2px rgba(58, 42, 26, 0.18);
+  transform: rotate(9deg);
+  z-index: 2;
+}
+
+.dt-tape-strip-left {
+  right: auto;
+  left: 26px;
+  transform: rotate(-8deg);
+}
+
+.dt-tape-strip-special {
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.22), rgba(147, 51, 234, 0.32), rgba(168, 85, 247, 0.22));
+  border-left-color: rgba(109, 40, 217, 0.4);
+  border-right-color: rgba(109, 40, 217, 0.4);
+}
+
+.dt-tape-top {
+  pointer-events: none;
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 26px;
+  height: 9px;
+  transform: translateX(-50%) rotate(-2deg);
+  background: rgba(218, 192, 148, 0.72);
+  border-left: 1px dashed rgba(120, 92, 58, 0.4);
+  border-right: 1px dashed rgba(120, 92, 58, 0.4);
+  box-shadow: 0 1px 1.5px rgba(58, 42, 26, 0.2);
+  z-index: 2;
+}
+
+/* Decorative Paperclip Helper (strictly pointer-events: none) */
+.dt-paperclip {
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+/* Brushed Metal Plate (HUD Speed Hardware Panel) */
 .dt-metal-plate {
+  position: relative;
   color: #1f2933;
-  background: linear-gradient(180deg, #e3e7ea 0%, #cfd5db 52%, #bec7ce 100%);
-  border: 1.5px solid #64707a;
+  background-color: #ced5db;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.14) 0px,
+      rgba(255, 255, 255, 0.14) 1px,
+      rgba(55, 65, 81, 0.05) 1px,
+      rgba(55, 65, 81, 0.05) 2.5px
+    ),
+    linear-gradient(180deg, #e5e9ec 0%, #cfd6dc 52%, #bac3cb 100%);
+  border: 1.5px solid #596570;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.72),
-    inset 0 -1px 0 rgba(70, 82, 92, 0.35),
-    0 1.5px 0 rgba(58, 42, 26, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(62, 74, 84, 0.4),
+    0 2px 0 rgba(58, 42, 26, 0.34);
 }
 
-/* Decorative Metallic Rivet Pin (strictly non-interactive) */
+/* Realistic Metallic Folder Grommet / Eyelet (strictly pointer-events: none) */
+.dt-grommet {
+  pointer-events: none;
+  position: relative;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 28%, #f8fafc 0%, #c6cdd4 36%, #7d8792 66%, #49525c 100%);
+  border: 1.5px solid #3c2d1f;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.75),
+    0 1.5px 2px rgba(42, 28, 14, 0.44);
+  flex-shrink: 0;
+}
+
+.dt-grommet::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 4.5px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 45% 45%, #231a12 0%, #3d2f22 75%, #1a120b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1.5px 2px rgba(0, 0, 0, 0.65);
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .dt-grommet {
+    width: 22px;
+    height: 22px;
+  }
+
+  .dt-grommet::after {
+    inset: 5.5px;
+  }
+}
+
+/* Decorative Metallic Rivet Pins (strictly pointer-events: none) */
 .dt-rivet {
   pointer-events: none;
   display: inline-block;
@@ -234,52 +386,60 @@
   box-shadow: 0 1px 0 rgba(255, 248, 235, 0.45);
 }
 
-/* Folder Tabs Strip & Individual Tabs */
+.dt-rivet-sm {
+  pointer-events: none;
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 32%, #f8fafc 0%, #8f9aa6 55%, #3f4b57 100%);
+  border: 0.75px solid #3c4650;
+}
+
+/* Trapezoidal Manila Folder Tabs Bar & Individual Cut-Out Tabs */
 .dt-folder-tabs-bar {
-  background: linear-gradient(180deg, #c19c6e 0%, #b79060 100%);
+  background: linear-gradient(180deg, #b89162 0%, #ad8555 100%);
   border-bottom: 2px solid #5b4631;
+  box-shadow: inset 0 -3px 6px rgba(62, 42, 22, 0.16);
 }
 
 .dt-folder-tab {
   position: relative;
-  color: #3d2f22;
-  background: linear-gradient(180deg, #cca97d 0%, #bd9769 100%);
-  border: 1.5px solid #6b5239;
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  box-shadow: inset 0 1px 0 rgba(255, 248, 235, 0.32);
+  color: #3a2c1e;
+  background: linear-gradient(180deg, #cea97c 0%, #bd9566 100%);
+  border-top: 2px solid #6b5239;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 232, 0.38);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .dt-folder-tab:hover {
-  background: linear-gradient(180deg, #d9ba92 0%, #caa679 100%);
+  background: linear-gradient(180deg, #dcbe95 0%, #caa476 100%);
   color: #231c16;
 }
 
 .dt-folder-tab-special-idle {
   position: relative;
   color: #5b21b6;
-  background: linear-gradient(180deg, #eadcf2 0%, #dcc5ea 100%);
-  border: 1.5px solid #7e22ce;
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  background: linear-gradient(180deg, #ebdcf3 0%, #d9c0ea 100%);
+  border-top: 2px solid #7e22ce;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .dt-folder-tab-special-idle:hover {
-  background: linear-gradient(180deg, #f3e8fa 0%, #e5d2f2 100%);
+  background: linear-gradient(180deg, #f3e8fa 0%, #e4cef2 100%);
   color: #4c1d95;
 }
 
 .dt-folder-tab-active {
   position: relative;
   color: #231c16;
-  background: linear-gradient(180deg, #fcf7ee 0%, #f5ecdc 100%);
-  border: 1.5px solid #4a3827;
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg, #fdf8ee 0%, #f5ebda 100%);
+  border-top: 2.5px solid #4a3827;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .dt-folder-tab-active::after {
@@ -289,7 +449,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3.5px;
+  height: 4px;
   background: repeating-linear-gradient(
     -45deg,
     #ea580c 0px,
@@ -302,11 +462,10 @@
 .dt-folder-tab-special-active {
   position: relative;
   color: #5b21b6;
-  background: linear-gradient(180deg, #faf5ff 0%, #f5ecdc 100%);
-  border: 1.5px solid #5b21b6;
-  border-bottom: none;
-  border-radius: 8px 8px 0 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg, #faf5ff 0%, #f4eaf5 100%);
+  border-top: 2.5px solid #5b21b6;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .dt-folder-tab-special-active::after {
@@ -316,7 +475,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3.5px;
+  height: 4px;
   background: repeating-linear-gradient(
     -45deg,
     #7e22ce 0px,
@@ -326,48 +485,89 @@
   );
 }
 
+/* Organic Irregular Tilts for Stamps & Sticky Chips */
+.dt-tilt-l {
+  transform: rotate(-2deg);
+}
+
+.dt-tilt-r {
+  transform: rotate(1.5deg);
+}
+
+.dt-tilt-xs {
+  transform: rotate(-1deg);
+}
+
 /* Courier Ink Stamps */
 .dt-stamp {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  font-family: 'Barlow Condensed', 'Rubik', sans-serif;
   border-width: 1.5px;
   border-style: solid;
   border-radius: 4px;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   transform: rotate(-2deg);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 }
 
 .dt-stamp-inline {
   display: inline-flex;
   align-items: center;
+  font-family: 'Barlow Condensed', 'Rubik', sans-serif;
   border-width: 1.5px;
   border-style: solid;
   border-radius: 3px;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .dt-stamp-short {
   color: #b43c09;
   border-color: #c2410c;
-  background-color: rgba(234, 88, 12, 0.09);
+  background-color: rgba(234, 88, 12, 0.1);
 }
 
 .dt-stamp-long {
   color: #1d4ed8;
   border-color: #2563eb;
-  background-color: rgba(37, 99, 235, 0.09);
+  background-color: rgba(37, 99, 235, 0.1);
 }
 
 .dt-stamp-special {
   color: #6d28d9;
   border-color: #7e22ce;
-  background-color: rgba(126, 34, 206, 0.1);
+  background-color: rgba(126, 34, 206, 0.11);
+}
+
+/* Accounting Price Stamp (slightly tilted double-framed ink payout box) */
+.dt-price-stamp {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border: 1.5px solid #166534;
+  outline: 1px solid rgba(22, 101, 52, 0.34);
+  outline-offset: -3.5px;
+  background-color: rgba(22, 101, 52, 0.08);
+  border-radius: 7px;
+  transform: rotate(1deg);
+}
+
+.dt-price-stamp-special {
+  border-color: #6d28d9;
+  outline-color: rgba(109, 40, 217, 0.34);
+  background-color: rgba(109, 40, 217, 0.08);
+}
+
+/* Legacy alias kept for compatibility */
+.dt-payout-frame {
+  border: 1.5px solid #166534;
+  background-color: rgba(22, 101, 52, 0.08);
+  border-radius: 6px;
 }
 
 /* Red Wax Seal Notification Counter */
@@ -380,20 +580,13 @@
     inset 0 1px 0 rgba(255, 224, 204, 0.48);
 }
 
-/* Framed Waybill Payout Box */
-.dt-payout-frame {
-  border: 1.5px solid #166534;
-  background-color: rgba(22, 101, 52, 0.08);
-  border-radius: 6px;
-}
-
 /* Hatched Paper Progress Bars */
 .dt-progress-track {
   background-color: #e4d6bd;
   border: 1.5px solid #5c4d3c;
   border-radius: 9999px;
   overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(58, 42, 26, 0.2);
+  box-shadow: inset 0 1px 2px rgba(58, 42, 26, 0.22);
 }
 
 .dt-progress-fill {
@@ -431,9 +624,9 @@
 /* Tactile Buttons with Hard Courier Shadow & Press-Down */
 .dt-btn-paper {
   color: #231c16;
-  background: linear-gradient(180deg, #fbf6ec 0%, #ede0ca 100%);
-  border: 1.5px solid #7a6650;
-  box-shadow: 0 2px 0 #7a6650;
+  background: linear-gradient(180deg, #fcf8ef 0%, #ede0ca 100%);
+  border: 1.5px solid #6e5942;
+  box-shadow: 0 2.5px 0 #5b4631;
   transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
 }
 
@@ -443,8 +636,18 @@
 }
 
 .dt-btn-paper:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 #7a6650;
+  transform: translateY(1.5px);
+  box-shadow: 0 1px 0 #5b4631;
+}
+
+/* HUD Right Action Buttons with prominent physical shadow + left tape accent */
+.dt-btn-hud {
+  box-shadow: 0 3px 0 #5b4631;
+}
+
+.dt-btn-hud:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #5b4631;
 }
 
 .dt-btn-metal {
@@ -469,7 +672,7 @@
   color: #ffffff;
   background: linear-gradient(180deg, #22c55e 0%, #16a34a 100%);
   border: 1.5px solid #14532d;
-  box-shadow: 0 2px 0 #14532d;
+  box-shadow: 0 2.5px 0 #14532d;
   transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
 }
 
@@ -479,7 +682,7 @@
 }
 
 .dt-btn-accept:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1.5px);
   box-shadow: 0 1px 0 #14532d;
 }
 
@@ -487,7 +690,7 @@
   color: #ffffff;
   background: linear-gradient(180deg, #f97316 0%, #ea580c 100%);
   border: 1.5px solid #9a3412;
-  box-shadow: 0 2px 0 #9a3412;
+  box-shadow: 0 2.5px 0 #8a2c0c;
   transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
 }
 
@@ -497,15 +700,15 @@
 }
 
 .dt-btn-accent:active:not(:disabled) {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 #9a3412;
+  transform: translateY(1.5px);
+  box-shadow: 0 1px 0 #8a2c0c;
 }
 
 .dt-btn-danger {
   color: #ffffff;
   background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
   border: 1.5px solid #7f1d1d;
-  box-shadow: 0 2px 0 #7f1d1d;
+  box-shadow: 0 2.5px 0 #7f1d1d;
   transition: filter 120ms ease, transform 80ms ease, box-shadow 80ms ease;
 }
 
@@ -515,7 +718,7 @@
 }
 
 .dt-btn-danger:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1.5px);
   box-shadow: 0 1px 0 #7f1d1d;
 }
 

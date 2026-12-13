@@ -137,8 +137,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 px-2.5 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 [@media(min-width:1024px)_and_(min-height:541px)]:py-3.5 dt-kraft-header">
-          <span className="dt-rivet absolute top-1.5 left-1.5 hidden sm:inline-block" aria-hidden="true" />
-          <span className="dt-rivet absolute top-1.5 right-1.5 hidden sm:inline-block" aria-hidden="true" />
           <div className="flex items-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 min-w-0">
             <div className="w-6 h-6 [@media(min-width:1024px)_and_(min-height:541px)]:w-10 [@media(min-width:1024px)_and_(min-height:541px)]:h-10 rounded-lg bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.35)]">
               <Settings className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
@@ -146,21 +144,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="min-w-0">
               <h2
                 id="settings-modal-heading"
-                className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-lg font-extrabold text-[#231c16] leading-tight truncate"
+                className="dt-font-display uppercase text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-2xl font-extrabold tracking-wide text-[#231c16] leading-tight truncate"
               >
                 {t(lang, 'settings.title')}
               </h2>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(lang, 'settings.closeAria')}
-            className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
-          >
-            <X className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 shrink-0">
+            <span className="dt-grommet" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(lang, 'settings.closeAria')}
+              className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+            >
+              <X className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         {/* Top Tabs: Audio & Graphics available on both PC and mobile */}
@@ -174,7 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             role="tab"
             aria-selected={effectiveTab === 'audio'}
             onClick={() => setActiveTab('audio')}
-            className={`flex-1 py-1.5 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${effectiveTab === 'audio'
+            className={`dt-font-display uppercase tracking-wide flex-1 py-1.5 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${effectiveTab === 'audio'
               ? 'dt-folder-tab-active'
               : 'dt-folder-tab'
               }`}
@@ -188,7 +189,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             role="tab"
             aria-selected={effectiveTab === 'graphics'}
             onClick={() => setActiveTab('graphics')}
-            className={`flex-1 py-1.5 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${effectiveTab === 'graphics'
+            className={`dt-font-display uppercase tracking-wide flex-1 py-1.5 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold flex items-center justify-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${effectiveTab === 'graphics'
               ? 'dt-folder-tab-active'
               : 'dt-folder-tab'
               }`}
@@ -197,13 +198,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span>{t(lang, 'settings.tabGraphics')}</span>
           </button>
         </div>
+        <div className="dt-folder-stack" aria-hidden="true" />
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-5 space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-5 space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3.5">
           {effectiveTab === 'audio' ? (
             <>
               {/* SFX Volume */}
               <div className="dt-paper-card p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
+                <span className="dt-tape-strip" aria-hidden="true" />
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="settings-sfx-volume"
@@ -216,7 +219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                     <span>{t(lang, 'settings.sfxVolume')}</span>
                   </label>
-                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 dt-paper-inset text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-[#9a3412] tabular-nums min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[54px] text-center">
+                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 dt-paper-inset text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums text-[#9a3412] min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[54px] text-center">
                     {settings.sfxVolume}%
                   </span>
                 </div>
@@ -247,7 +250,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                     <span>{t(lang, 'settings.musicVolume')}</span>
                   </label>
-                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 dt-paper-inset text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-[#9a3412] tabular-nums min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[54px] text-center">
+                  <span className="px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 dt-paper-inset text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold font-mono-nums text-[#9a3412] min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[54px] text-center">
                     {settings.musicVolume}%
                   </span>
                 </div>
@@ -285,7 +288,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => onUpdateSettings({ language: entry.code })}
-                          className={`py-1.5 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
+                          className={`dt-font-display uppercase tracking-wide py-1.5 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 rounded-lg text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
                             ? 'dt-btn-accent'
                             : 'dt-btn-paper'
                             }`}
@@ -303,6 +306,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <>
               {isDesktop && (
                 <div className="dt-paper-card px-2.5 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 flex items-center justify-between gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                  <span className="dt-tape-strip" aria-hidden="true" />
                   <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold text-[#231c16] min-w-0">
                     <Monitor className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
                     <span className="truncate">{t(lang, 'settings.displayMode')}</span>
@@ -317,7 +321,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       aria-pressed={!isFullscreen}
                       onClick={handleSetWindowed}
-                      className={`py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold flex items-center justify-center gap-1 cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!isFullscreen
+                      className={`dt-font-display uppercase tracking-wide py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold flex items-center justify-center gap-1 cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!isFullscreen
                         ? 'dt-btn-accent'
                         : 'dt-btn-paper'
                         }`}
@@ -330,7 +334,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       aria-pressed={isFullscreen}
                       onClick={handleSetFullscreen}
-                      className={`py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold flex items-center justify-center gap-1 cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isFullscreen
+                      className={`dt-font-display uppercase tracking-wide py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold flex items-center justify-center gap-1 cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isFullscreen
                         ? 'dt-btn-accent'
                         : 'dt-btn-paper'
                         }`}
@@ -344,6 +348,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Max FPS Limit */}
               <div className="dt-paper-card px-2.5 py-2 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                {!isDesktop && <span className="dt-tape-strip" aria-hidden="true" />}
                 <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold text-[#231c16] min-w-0">
                   <Gauge className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#c2410c] shrink-0" aria-hidden="true" />
                   <span className="truncate">{t(lang, 'settings.maxFps')}</span>
@@ -365,7 +370,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => onUpdateSettings({ pcMaxFps: option })}
-                          className={`py-1 px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold tabular-nums cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
+                          className={`py-1 px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
                             ? 'dt-btn-accent'
                             : 'dt-btn-paper'
                             }`}
@@ -389,7 +394,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => onUpdateSettings({ mobileMaxFps: option })}
-                          className={`py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold tabular-nums cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
+                          className={`py-1 px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
                             ? 'dt-btn-accent'
                             : 'dt-btn-paper'
                             }`}
@@ -418,7 +423,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     aria-pressed={settings.showFpsCounter}
                     onClick={() => onUpdateSettings({ showFpsCounter: true })}
-                    className={`py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${settings.showFpsCounter
+                    className={`dt-font-display uppercase tracking-wide py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${settings.showFpsCounter
                       ? 'dt-btn-accent'
                       : 'dt-btn-paper'
                       }`}
@@ -430,7 +435,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     aria-pressed={!settings.showFpsCounter}
                     onClick={() => onUpdateSettings({ showFpsCounter: false })}
-                    className={`py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!settings.showFpsCounter
+                    className={`dt-font-display uppercase tracking-wide py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!settings.showFpsCounter
                       ? 'dt-btn-accent'
                       : 'dt-btn-paper'
                       }`}
@@ -456,7 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     aria-pressed={settings.showStreetNames}
                     onClick={() => onUpdateSettings({ showStreetNames: true })}
-                    className={`py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${settings.showStreetNames
+                    className={`dt-font-display uppercase tracking-wide py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${settings.showStreetNames
                       ? 'dt-btn-accent'
                       : 'dt-btn-paper'
                       }`}
@@ -468,7 +473,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     aria-pressed={!settings.showStreetNames}
                     onClick={() => onUpdateSettings({ showStreetNames: false })}
-                    className={`py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!settings.showStreetNames
+                    className={`dt-font-display uppercase tracking-wide py-1 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 rounded-lg text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold cursor-pointer touch-manipulation whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${!settings.showStreetNames
                       ? 'dt-btn-accent'
                       : 'dt-btn-paper'
                       }`}
@@ -486,7 +491,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onRequestExitToMenu}
-                className="w-full py-1.5 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 rounded-lg bg-[#fbf4ea] hover:bg-[#fee2e2] text-[#b91c1c] hover:text-[#991b1b] border-[1.5px] border-[#b91c1c] shadow-[0_2px_0_rgba(127,29,29,0.4)] active:translate-y-[1px] text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold flex items-center justify-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2626]"
+                className="dt-font-display uppercase tracking-wide w-full py-1.5 px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 rounded-lg bg-[#fbf4ea] hover:bg-[#fee2e2] text-[#b91c1c] hover:text-[#991b1b] border-[1.5px] border-[#b91c1c] shadow-[0_2px_0_rgba(127,29,29,0.4)] active:translate-y-[1px] text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold flex items-center justify-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2626]"
               >
                 <LogOut className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5 shrink-0" aria-hidden="true" />
                 <span>{t(lang, 'settings.exitToMenu')}</span>

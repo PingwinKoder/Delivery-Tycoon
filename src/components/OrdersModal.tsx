@@ -64,6 +64,21 @@ function getOrderCargoBadgeClass(category: CargoCategory): string {
   }
 }
 
+const PaperclipPin: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={`dt-paperclip ${className}`}
+    aria-hidden="true"
+  >
+    <path d="M11.2 4.3 5.8 9.7a1.7 1.7 0 1 0 2.4 2.4l5.4-5.4a3.1 3.1 0 0 0-4.4-4.4L3.6 7.9a4.5 4.5 0 0 0 6.4 6.4l4.4-4.4" />
+  </svg>
+);
+
 const CargoCategoryBadge: React.FC<{
   category?: CargoCategory;
   language: SupportedLanguage;
@@ -74,7 +89,7 @@ const CargoCategoryBadge: React.FC<{
   return (
     <span
       title={t(language, `cargo.${cfg.id}.name`)}
-      className={`px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded border text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold font-mono-nums whitespace-nowrap shrink-0 ${getOrderCargoBadgeClass(cfg.id)}`}
+      className={`dt-font-hand dt-tilt-r px-1.5 py-[0.5px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded border text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[12.5px] font-bold whitespace-nowrap shrink-0 leading-tight ${getOrderCargoBadgeClass(cfg.id)}`}
     >
       {badgeText}
     </span>
@@ -427,12 +442,10 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
         className="w-[94vw] max-w-4xl h-[min(84vh,680px)] max-h-[84vh] [@media(max-height:540px)]:h-[95vh] [@media(max-height:540px)]:max-h-[95vh] [@media(min-width:1024px)_and_(min-height:541px)]:w-[90vw] [@media(min-width:1024px)_and_(min-height:541px)]:max-w-[1160px] [@media(min-width:1024px)_and_(min-height:541px)]:h-[min(90vh,860px)] [@media(min-width:1024px)_and_(min-height:541px)]:max-h-[90vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Clean Orders Modal Header */}
+        {/* Handcrafted Kraft Folder Header with Metallic Grommet */}
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-3 dt-kraft-header">
-          <span className="dt-rivet absolute top-1.5 left-1.5 hidden sm:inline-block" aria-hidden="true" />
-          <span className="dt-rivet absolute top-1.5 right-1.5 hidden sm:inline-block" aria-hidden="true" />
-          <div className="flex items-center gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 min-w-0">
-            <div className="w-6 h-6 [@media(min-width:1024px)_and_(min-height:541px)]:w-8 [@media(min-width:1024px)_and_(min-height:541px)]:h-8 rounded-lg bg-[#fbf6ec] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.35)]">
+          <div className="flex items-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 min-w-0">
+            <div className="w-6 h-6 [@media(min-width:1024px)_and_(min-height:541px)]:w-8 [@media(min-width:1024px)_and_(min-height:541px)]:h-8 rounded-lg bg-[#fcf8ef] border-[1.5px] border-[#6b5239] text-[#c2410c] flex items-center justify-center shrink-0 shadow-[0_1.5px_0_rgba(74,56,39,0.38)]">
               <Files
                 className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0"
                 aria-hidden="true"
@@ -440,26 +453,29 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
             </div>
             <h2
               id="orders-modal-heading"
-              className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] tracking-tight truncate"
+              className="dt-font-display uppercase text-base [@media(min-width:1024px)_and_(min-height:541px)]:text-2xl font-extrabold text-[#231c16] leading-none truncate"
             >
               {t(language, 'hud.orders')}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(language, 'orders.closeAria')}
-            className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
-          >
-            <X className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3 shrink-0">
+            <span className="dt-grommet hidden sm:inline-block" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t(language, 'orders.closeAria')}
+              className="min-w-[26px] min-h-[26px] [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[38px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[38px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+            >
+              <X className="w-3.5 h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-5 [@media(min-width:1024px)_and_(min-height:541px)]:h-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        {/* Folder Navigation Tabs Bar */}
+        {/* Trapezoidal Manila Folder Tabs Bar */}
         <div className="px-2 pt-1.5 pb-0 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:pb-0 dt-folder-tabs-bar">
           <div
-            className="flex items-end gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 overflow-x-auto overscroll-x-contain"
+            className="flex items-end gap-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 overflow-x-auto overscroll-x-contain"
             role="tablist"
             aria-label={t(language, 'orders.tabsAria')}
           >
@@ -470,15 +486,15 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               aria-selected={activeTab === 'offers'}
               aria-controls="panel-offers"
               onClick={() => setActiveTab('offers')}
-              className={`relative px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'offers'
+              className={`relative px-3 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base dt-font-display uppercase flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'offers'
                 ? 'dt-folder-tab-active font-extrabold'
-                : 'dt-folder-tab font-semibold'
+                : 'dt-folder-tab font-bold'
                 }`}
             >
               <Files className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
               <span>{t(language, 'orders.tabOffers')}</span>
               <span
-                className={`font-mono-nums ${activeTab === 'offers' ? 'text-[#9a3412]' : 'text-[#5c4e3f]'
+                className={`dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${activeTab === 'offers' ? 'text-[#9a3412]' : 'text-[#5c4e3f]'
                   }`}
               >
                 ({regularOffers.length})
@@ -486,7 +502,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               {activeTab !== 'offers' && unreadRegularCount > 0 && (
                 <span
                   aria-label={t(language, 'orders.unreadCountAria', { count: unreadRegularCount })}
-                  className="ml-0.5 min-w-[14px] h-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[20px] [@media(min-width:1024px)_and_(min-height:541px)]:h-5 px-1 rounded-full dt-wax-badge text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums inline-flex items-center justify-center"
+                  className="ml-0.5 min-w-[15px] h-4 [@media(min-width:1024px)_and_(min-height:541px)]:min-w-[20px] [@media(min-width:1024px)_and_(min-height:541px)]:h-5 px-1 rounded-full dt-wax-badge text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold dt-font-mono inline-flex items-center justify-center"
                 >
                   {unreadRegularCount}
                 </span>
@@ -500,11 +516,11 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               aria-selected={activeTab === 'special'}
               aria-controls="panel-special"
               onClick={() => setActiveTab('special')}
-              className={`relative px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7e22ce] ${activeTab === 'special'
+              className={`relative px-3 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base dt-font-display uppercase flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7e22ce] ${activeTab === 'special'
                 ? 'dt-folder-tab-special-active font-extrabold'
                 : specialOffers.length > 0
                   ? 'dt-folder-tab-special-idle font-bold'
-                  : 'dt-folder-tab font-semibold'
+                  : 'dt-folder-tab font-bold'
                 }`}
             >
               <Sparkles
@@ -513,7 +529,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               />
               <span>{t(language, 'orders.tabSpecial')}</span>
               <span
-                className={`font-mono-nums ${activeTab === 'special' || specialOffers.length > 0 ? 'text-[#6d28d9]' : 'text-[#5c4e3f]'
+                className={`dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${activeTab === 'special' || specialOffers.length > 0 ? 'text-[#6d28d9]' : 'text-[#5c4e3f]'
                   }`}
               >
                 ({specialOffers.length})
@@ -535,15 +551,15 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               aria-selected={activeTab === 'active'}
               aria-controls="panel-active"
               onClick={() => setActiveTab('active')}
-              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'active'
+              className={`px-3 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base dt-font-display uppercase flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'active'
                 ? 'dt-folder-tab-active font-extrabold'
-                : 'dt-folder-tab font-semibold'
+                : 'dt-folder-tab font-bold'
                 }`}
             >
               <ClipboardList className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
               <span>{t(language, 'orders.tabActive')}</span>
               <span
-                className={`font-mono-nums ${activeTab === 'active' ? 'text-[#9a3412]' : 'text-[#5c4e3f]'
+                className={`dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold ${activeTab === 'active' ? 'text-[#9a3412]' : 'text-[#5c4e3f]'
                   }`}
               >
                 ({economyState.activeOrders.length})
@@ -557,9 +573,9 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
               aria-selected={activeTab === 'schedule'}
               aria-controls="panel-schedule"
               onClick={() => setActiveTab('schedule')}
-              className={`px-2 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-4 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'schedule'
+              className={`px-3 py-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 [@media(min-width:1024px)_and_(min-height:541px)]:py-2 text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base dt-font-display uppercase flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 whitespace-nowrap shrink-0 cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${activeTab === 'schedule'
                 ? 'dt-folder-tab-active font-extrabold'
-                : 'dt-folder-tab font-semibold'
+                : 'dt-folder-tab font-bold'
                 }`}
             >
               <CalendarDays className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 shrink-0" aria-hidden="true" />
@@ -568,9 +584,12 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
           </div>
         </div>
 
+        {/* Stacked paper edge peeking beneath active folder tab */}
+        <div className="dt-folder-stack" aria-hidden="true" />
+
         {/* Scrollable Tab Content Area */}
         <div
-          className="flex-1 overflow-y-auto overscroll-contain p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4"
+          className="flex-1 overflow-y-auto overscroll-contain p-2 [@media(min-width:1024px)_and_(min-height:541px)]:p-4"
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
         >
@@ -579,7 +598,8 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
             <div id="panel-offers" role="tabpanel" aria-labelledby="tab-offers">
               {regularOffers.length === 0 ? (
                 <div className="py-6 [@media(min-width:1024px)_and_(min-height:541px)]:py-10 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-center dt-paper-card">
-                  <p className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-[#231c16]">
+                  <span className="dt-tape-top" aria-hidden="true" />
+                  <p className="dt-font-display uppercase text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-lg font-extrabold text-[#231c16]">
                     {t(language, 'orders.offersEmptyTitle')}
                   </p>
                   <p className="mt-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#5c4e3f]">
@@ -587,7 +607,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3.5 pt-1">
                   {regularOffers.map((offer) => (
                     <OfferCard
                       key={offer.id}
@@ -609,7 +629,8 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
             <div id="panel-special" role="tabpanel" aria-labelledby="tab-special">
               {specialOffers.length === 0 ? (
                 <div className="py-6 [@media(min-width:1024px)_and_(min-height:541px)]:py-10 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-center dt-paper-card border-[#7e22ce]/55">
-                  <p className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-[#231c16]">
+                  <span className="dt-tape-top" aria-hidden="true" />
+                  <p className="dt-font-display uppercase text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-lg font-extrabold text-[#231c16]">
                     {t(language, 'orders.specialEmptyTitle')}
                   </p>
                   <p className="mt-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#5c4e3f]">
@@ -617,7 +638,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3.5 pt-1">
                   {specialOffers.map((offer) => (
                     <OfferCard
                       key={offer.id}
@@ -639,7 +660,8 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
             <div id="panel-active" role="tabpanel" aria-labelledby="tab-active">
               {economyState.activeOrders.length === 0 ? (
                 <div className="py-6 [@media(min-width:1024px)_and_(min-height:541px)]:py-10 px-3 [@media(min-width:1024px)_and_(min-height:541px)]:px-5 text-center dt-paper-card">
-                  <p className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold text-[#231c16]">
+                  <span className="dt-tape-top" aria-hidden="true" />
+                  <p className="dt-font-display uppercase text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-lg font-extrabold text-[#231c16]">
                     {t(language, 'orders.activeEmptyTitle')}
                   </p>
                   <p className="mt-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#5c4e3f]">
@@ -647,7 +669,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-3.5 pt-1">
                   {economyState.activeOrders.map((order) => (
                     <ActiveOrderCard
                       key={order.id}
@@ -665,8 +687,8 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
 
           {/* TAB 3: WEEKLY PLAN */}
           {activeTab === 'schedule' && selectedDay && (
-            <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" className="space-y-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3">
-              {/* Tier 1: 7 Compact Day-Selector Tiles */}
+            <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" className="space-y-2 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-3 pt-1">
+              {/* Tier 1: 7 Calendar-Card Day-Selector Tiles */}
               <div
                 className="grid grid-cols-7 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2"
                 role="group"
@@ -682,37 +704,38 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                       onClick={() =>
                         setSelectedScheduleGameDay(day.isToday ? null : day.targetGameDay)
                       }
-                      className={`min-w-0 rounded-lg border-[1.5px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-2.5 text-left flex flex-col justify-between gap-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
-                        ? 'bg-[#fbf6ec] border-[#ea580c] shadow-[0_2px_0_#9a3412]'
+                      className={`relative min-w-0 rounded-lg border-[1.5px] p-1 [@media(min-width:1024px)_and_(min-height:541px)]:p-2.5 text-left flex flex-col justify-between gap-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c] ${isSelected
+                        ? 'bg-[#fcf8ef] border-[#ea580c] shadow-[0_2.5px_0_#9a3412]'
                         : day.isToday
-                          ? 'bg-[#f5ecdc] border-[#c2410c]/75 hover:border-[#ea580c]'
-                          : 'bg-[#efe4cf] border-[#bfa98b] hover:border-[#8c7051]'
+                          ? 'bg-[#f6eddc] border-[#c2410c]/75 hover:border-[#ea580c]'
+                          : 'bg-[#efe3cd] border-[#bfa98b] hover:border-[#8c7051]'
                         }`}
                     >
+                      {isSelected && <span className="dt-tape-top" aria-hidden="true" />}
                       <div className="flex items-center justify-between gap-1 min-w-0">
                         <div className="flex items-baseline gap-1 min-w-0 truncate">
                           <span
-                            className={`text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-extrabold shrink-0 ${isSelected || day.isToday ? 'text-[#9a3412]' : 'text-[#231c16]'
+                            className={`dt-font-display uppercase text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold shrink-0 ${isSelected || day.isToday ? 'text-[#9a3412]' : 'text-[#231c16]'
                               }`}
                           >
                             {day.weekdayShort}
                           </span>
                           <span
-                            className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums truncate ${isSelected ? 'text-[#5c4e3f]' : 'text-[#766654]'
+                            className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs dt-font-mono truncate ${isSelected ? 'text-[#5c4e3f]' : 'text-[#766654]'
                               }`}
                           >
                             {day.dateLabel}
                           </span>
                         </div>
                         {day.isToday && (
-                          <span className="hidden md:inline px-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-1.5 py-0.5 rounded bg-[#ea580c]/15 border border-[#c2410c]/45 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-[#9a3412] shrink-0 leading-none">
+                          <span className="hidden md:inline dt-font-hand dt-tilt-r px-1.5 py-0.5 rounded bg-[#ea580c]/15 border border-[#c2410c]/50 text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#9a3412] shrink-0 leading-none">
                             {t(language, 'orders.todayBadge')}
                           </span>
                         )}
                       </div>
 
                       <span
-                        className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums font-semibold leading-none ${day.tasks.length > 0
+                        className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs dt-font-mono font-semibold leading-none ${day.tasks.length > 0
                           ? isSelected
                             ? 'text-[#9a3412]'
                             : 'text-[#5c4e3f]'
@@ -734,16 +757,16 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                 })}
                 className="rounded-lg dt-kraft-inner p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-3 min-h-[160px] [@media(min-width:1024px)_and_(min-height:541px)]:min-h-[260px]"
               >
-                <div className="flex items-center justify-between gap-2 px-1 pb-1 [@media(min-width:1024px)_and_(min-height:541px)]:pb-2 mb-1 [@media(min-width:1024px)_and_(min-height:541px)]:mb-2 border-b border-dashed border-[#a98d68]">
-                  <div className="flex items-baseline gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 min-w-0">
-                    <span className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#231c16] truncate">
+                <div className="flex items-center justify-between gap-2 px-1 pb-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pb-2 mb-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:mb-2.5 border-b border-dashed border-[#a98d68]">
+                  <div className="flex items-center gap-2 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2.5 min-w-0">
+                    <span className="dt-font-display uppercase text-sm [@media(min-width:1024px)_and_(min-height:541px)]:text-xl font-extrabold text-[#231c16] truncate leading-none">
                       {selectedDay.weekdayName}
                     </span>
-                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#5c4e3f] font-mono-nums shrink-0">
+                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] dt-font-mono font-semibold shrink-0">
                       {selectedDay.dateLabel}
                     </span>
-                    <span className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm text-[#766654] font-mono-nums shrink-0">
-                      • {t(language, 'orders.tasksCountShort', { count: selectedDay.tasks.length })}
+                    <span className="px-1.5 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-[#fcf8ef] border border-[#bfa98b] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] dt-font-mono font-bold shrink-0">
+                      {t(language, 'orders.tasksCountShort', { count: selectedDay.tasks.length })}
                     </span>
                   </div>
 
@@ -901,16 +924,19 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                                     {assignedIds.map((courierId) => (
                                       <span
                                         key={courierId}
-                                        className={`px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border whitespace-nowrap shrink-0 leading-none ${courierId === 1
-                                          ? 'bg-[#fef3c7] text-[#92400e] border-[#d97706]/65'
-                                          : 'bg-[#f3e8ff] text-[#6d28d9] border-[#7e22ce]/55'
+                                        className={`inline-flex items-center gap-0.5 dt-font-hand px-1.5 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] font-bold border whitespace-nowrap shrink-0 leading-none ${courierId === 1
+                                          ? 'bg-[#fef3c7] text-[#92400e] border-[#d97706]/65 dt-tilt-xs'
+                                          : 'bg-[#f3e8ff] text-[#6d28d9] border-[#7e22ce]/55 dt-tilt-r'
                                           }`}
                                       >
-                                        {courierId === 1
-                                          ? t(language, 'orders.ownerBadge')
-                                          : t(language, 'orders.courierBadge', {
-                                            slot: courierId,
-                                          })}
+                                        <PaperclipPin className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3 [@media(min-width:1024px)_and_(min-height:541px)]:h-3 opacity-75" />
+                                        <span>
+                                          {courierId === 1
+                                            ? t(language, 'orders.ownerBadge')
+                                            : t(language, 'orders.courierBadge', {
+                                              slot: courierId,
+                                            })}
+                                        </span>
                                       </span>
                                     ))}
                                   </div>
@@ -919,7 +945,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                               if (task.repairWaitingForCourier) {
                                 return (
                                   <span
-                                    className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-semibold border whitespace-nowrap shrink-0 leading-none bg-[#fef3c7] text-[#92400e] border-[#d97706]/55"
+                                    className="dt-font-hand px-1.5 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] font-semibold border whitespace-nowrap shrink-0 leading-none bg-[#fef3c7] text-[#92400e] border-[#d97706]/55"
                                   >
                                     {t(language, 'orders.repairWaitingCourierShort')}
                                   </span>
@@ -1022,24 +1048,23 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                           <span
                             title={scheduleTypeFull}
                             aria-label={scheduleTypeFull}
-                            className={`shrink-0 whitespace-nowrap text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] px-1 py-[1px] tracking-tight leading-none ${scheduleTypeClass}`}
+                            className={`shrink-0 whitespace-nowrap text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11.5px] px-1.5 py-[1px] leading-none ${scheduleTypeClass}`}
                           >
                             {scheduleTypeBadge}
                           </span>
                           <p
-                            className="flex-1 min-w-0 truncate text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm leading-tight text-[#231c16]"
+                            className="flex-1 min-w-0 truncate text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm leading-tight text-[#231c16] flex items-baseline gap-1.5"
                           >
-                            <span className={`font-mono-nums font-bold ${isSpecialTask ? 'text-[#6d28d9]' : 'text-[#9a3412]'}`}>
+                            <span className={`px-1 py-[0.5px] rounded bg-[#efe3cc] border border-[#bfa98b] dt-font-mono text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold shrink-0 ${isSpecialTask ? 'text-[#6d28d9]' : 'text-[#9a3412]'}`}>
                               #{task.orderNumber}
                             </span>
-                            <span className="text-[#8a7965] mx-1" aria-hidden="true">
-                              •
+                            <span className="truncate">
+                              <span className="font-semibold">{translatedClient}</span>
+                              <span className="text-[#5c4e3f]"> ({translatedAddress})</span>
                             </span>
-                            <span className="font-semibold">{translatedClient}</span>
-                            <span className="text-[#5c4e3f]"> ({translatedAddress})</span>
                           </p>
 
-                          <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 shrink-0 tabular-nums text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs">
+                          <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 shrink-0 dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs">
                             <span
                               aria-label={t(language, 'orders.pickedUpAria', {
                                 picked: pickedUp,
@@ -1083,16 +1108,19 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                                 {assignedIds.map((courierId) => (
                                   <span
                                     key={courierId}
-                                    className={`px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold border whitespace-nowrap shrink-0 leading-none ${courierId === 1
-                                      ? 'bg-[#fef3c7] text-[#92400e] border-[#d97706]/65'
-                                      : 'bg-[#f3e8ff] text-[#6d28d9] border-[#7e22ce]/55'
+                                    className={`inline-flex items-center gap-0.5 dt-font-hand px-1.5 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] font-bold border whitespace-nowrap shrink-0 leading-none ${courierId === 1
+                                      ? 'bg-[#fef3c7] text-[#92400e] border-[#d97706]/65 dt-tilt-xs'
+                                      : 'bg-[#f3e8ff] text-[#6d28d9] border-[#7e22ce]/55 dt-tilt-r'
                                       }`}
                                   >
-                                    {courierId === 1
-                                      ? t(language, 'orders.ownerBadge')
-                                      : t(language, 'orders.courierBadge', {
-                                        slot: courierId,
-                                      })}
+                                    <PaperclipPin className="w-2.5 h-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:w-3 [@media(min-width:1024px)_and_(min-height:541px)]:h-3 opacity-75" />
+                                    <span>
+                                      {courierId === 1
+                                        ? t(language, 'orders.ownerBadge')
+                                        : t(language, 'orders.courierBadge', {
+                                          slot: courierId,
+                                        })}
+                                    </span>
                                   </span>
                                 ))}
                               </div>
@@ -1201,22 +1229,28 @@ const OfferCard: React.FC<OfferCardProps> = ({
   const translatedClient = translateOrderText(language, offer.clientName);
   const translatedAddress = translateOrderText(language, offer.pickupLocation.address);
 
-  const paramsSummary =
+  const volumeChip =
     offer.kind === 'long_term'
-      ? `${durationLabel} • ${offer.packagesPerWeek}${t(language, 'orders.perWeekShort')} (${formatWeekdaysList(offer.pickupWeekdays, language)}) • ${formatCurrencyUsd(offer.ratePerPackage)}${t(language, 'orders.perPkgShort')}`
-      : `${durationLabel} • ${formatLocalizedPackages(offer.totalPackages, language)} • ${formatCurrencyUsd(offer.ratePerPackage)}${t(language, 'orders.perPkgShort')}`;
+      ? `${offer.packagesPerWeek}${t(language, 'orders.perWeekShort')} (${formatWeekdaysList(offer.pickupWeekdays, language)})`
+      : formatLocalizedPackages(offer.totalPackages, language);
+  const rateChip = `${formatCurrencyUsd(offer.ratePerPackage)}${t(language, 'orders.perPkgShort')}`;
 
   return (
     <article
-      className={`dt-waybill-card flex flex-col justify-between py-1.5 pr-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:pr-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
+      className={`dt-waybill-card flex flex-col justify-between py-2 pr-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:pr-3.5 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
         isSpecial ? 'dt-waybill-card-special' : ''
       }`}
     >
+      <span
+        className={`dt-tape-strip ${isSpecial ? 'dt-tape-strip-special' : ''}`}
+        aria-hidden="true"
+      />
+
       {/* 1. Order type stamp + cargo category badge + expiry */}
-      <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
+      <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight pb-1 border-b border-dashed border-[#c9b496]">
         <div className="flex items-center flex-wrap gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
           <span
-            className={`dt-stamp px-1.5 py-[1px] text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] leading-tight shrink-0 ${
+            className={`dt-stamp px-1.5 py-[1px] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight shrink-0 ${
               isSpecial
                 ? 'dt-stamp-special'
                 : isLongTerm
@@ -1240,47 +1274,52 @@ const OfferCard: React.FC<OfferCardProps> = ({
           </span>
           <CargoCategoryBadge category={offer.cargoCategory} language={language} />
           {offer.kind === 'long_term' && offer.pickupDaysPerWeek === 2 && (
-            <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-[#dbeafe] border border-[#2563eb]/50 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-[#1d4ed8] font-mono-nums whitespace-nowrap shrink-0">
+            <span className="dt-font-hand dt-tilt-xs px-1.5 py-[0.5px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-[#dbeafe] border border-[#2563eb]/50 text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#1d4ed8] whitespace-nowrap shrink-0">
               {t(language, 'orders.freqTwicePerWeek')}
             </span>
           )}
         </div>
         <span
-          className={`font-mono-nums shrink-0 ${expiresUrgent ? 'text-[#b91c1c] font-bold' : 'text-[#5c4e3f] font-medium'
+          className={`dt-font-mono shrink-0 text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] ${expiresUrgent ? 'text-[#b91c1c] font-bold' : 'text-[#5c4e3f] font-medium'
             }`}
         >
           {expiresLabel}
         </span>
       </div>
 
-      {/* 2. Client name & street address */}
+      {/* 2. Order # tag + Client name & street address (zero • separator) */}
       <div className="min-w-0">
         <h3
-          className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-[#231c16] truncate leading-snug"
+          className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold text-[#231c16] flex items-center gap-1.5 leading-snug min-w-0"
         >
-          <span className={`font-mono-nums font-extrabold ${isSpecial ? 'text-[#6d28d9]' : 'text-[#9a3412]'}`}>
+          <span
+            className={`px-1.5 py-[0.5px] rounded bg-[#efe3cc] border border-[#bfa98b] dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold shrink-0 ${
+              isSpecial ? 'text-[#6d28d9]' : 'text-[#9a3412]'
+            }`}
+          >
             #{offer.orderNumber}
           </span>
-          <span className="text-[#8a7965] mx-1" aria-hidden="true">•</span>
-          <span>{translatedClient}</span>
+          <span className="truncate">{translatedClient}</span>
         </h3>
         <p
-          className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] truncate leading-tight"
+          className="mt-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] truncate leading-tight"
         >
           {translatedAddress}
         </p>
       </div>
 
-      {/* 3. Parameters strip (+ Special warehouse & duration details) */}
-      <div className="min-w-0 dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 space-y-0.5">
-        <p
-          className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#231c16] font-medium font-mono-nums truncate"
-        >
-          {paramsSummary}
-        </p>
+      {/* 3. Parameters chips (+ Special warehouse & duration details, zero • dots) */}
+      <div className="min-w-0 dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
+          <span className="dt-font-mono font-semibold text-[#231c16]">{durationLabel}</span>
+          <span className="font-medium text-[#4a3a2b] truncate">{volumeChip}</span>
+          <span className="px-1 py-[0.5px] rounded bg-[#fcf8ef] border border-[#cbb697] dt-font-mono font-bold text-[#166534] shrink-0">
+            {rateChip}
+          </span>
+        </div>
         {offer.kind === 'long_term' && (
           <p
-            className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#1d4ed8] font-medium font-mono-nums truncate leading-tight"
+            className="dt-font-hand text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] text-[#1d4ed8] font-bold truncate leading-tight"
           >
             {t(language, 'orders.deliveryWindow3Days')}
           </p>
@@ -1288,8 +1327,8 @@ const OfferCard: React.FC<OfferCardProps> = ({
         {isSpecial && offer.kind === 'short_term' && requiredMinWarehouseTier !== null && (
           <>
             <p
-              className={`text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums leading-tight ${
-                warehouseTooSmall ? 'text-[#b91c1c] font-bold' : 'text-[#6d28d9] font-semibold'
+              className={`dt-font-hand text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] leading-tight ${
+                warehouseTooSmall ? 'text-[#b91c1c] font-bold' : 'text-[#6d28d9] font-bold'
               }`}
             >
               {t(language, 'orders.specialReqWarehouse', {
@@ -1297,24 +1336,24 @@ const OfferCard: React.FC<OfferCardProps> = ({
                 minCapacity: offer.totalPackages,
               })}
             </p>
-            <p className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] font-mono-nums leading-tight">
+            <p className="text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] dt-font-mono leading-tight">
               {t(language, 'orders.specialDeadlineLabel', { days: offer.durationDays })}
             </p>
           </>
         )}
       </div>
 
-      {/* 4. Bottom action bar (+ optional too-small warehouse warning) */}
-      <div className="space-y-1.5 pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 mt-0.5 border-t border-dashed border-[#c3ae90]">
-        <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
-          <div className={`min-w-0 leading-none ${isLongTerm || isSpecial ? 'dt-payout-frame px-1.5 py-0.5' : ''}`}>
-            <span className="text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold text-[#166534] font-mono-nums">
+      {/* 4. Bottom action bar with accounting price stamp (+ optional warehouse alert) */}
+      <div className="space-y-1.5 pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2.5 mt-0.5 border-t border-dashed border-[#c3ae90]">
+        <div className="flex items-center justify-between gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2">
+          <div className={`min-w-0 leading-none px-2 py-1 dt-price-stamp ${isSpecial ? 'dt-price-stamp-special' : ''}`}>
+            <span className={`text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold dt-font-mono ${isSpecial ? 'text-[#6d28d9]' : 'text-[#166534]'}`}>
               {formatCurrencyUsd(
                 offer.kind === 'long_term' ? offer.totalContractValue : offer.totalExpectedPayout
               )}
             </span>
             {offer.kind === 'long_term' && (
-              <span className="ml-1 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] font-mono-nums whitespace-nowrap">
+              <span className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] text-[#5c4e3f] dt-font-mono whitespace-nowrap">
                 ({formatCurrencyUsd(offer.estimatedMonthlyPayout, false)}
                 {t(language, 'orders.perMonthShort')})
               </span>
@@ -1330,7 +1369,7 @@ const OfferCard: React.FC<OfferCardProps> = ({
                   onAccept(offer.id);
                 }
               }}
-              className={`px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
+              className={`dt-font-display uppercase px-2.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-extrabold touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 ${
                 warehouseTooSmall
                   ? 'dt-btn-disabled focus-visible:outline-[#7a6650]'
                   : 'dt-btn-accept cursor-pointer focus-visible:outline-[#16a34a]'
@@ -1341,7 +1380,7 @@ const OfferCard: React.FC<OfferCardProps> = ({
             <button
               type="button"
               onClick={() => onReject(offer.id)}
-              className="px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md dt-btn-danger-outline text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#dc2626]"
+              className="dt-font-display uppercase px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-3 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 rounded-md dt-btn-danger-outline text-xs [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#dc2626]"
             >
               {t(language, 'orders.reject')}
             </button>
@@ -1351,7 +1390,7 @@ const OfferCard: React.FC<OfferCardProps> = ({
         {warehouseTooSmall && offer.kind === 'short_term' && (
           <div
             role="alert"
-            className="flex items-start gap-1.5 rounded-md bg-[#fef2f2] border border-[#dc2626]/55 px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#991b1b] font-medium leading-snug"
+            className="flex items-start gap-1.5 rounded-md bg-[#fef2f2] border border-[#dc2626]/55 px-2 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1.5 text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13px] dt-font-hand text-[#991b1b] font-bold leading-snug"
           >
             <AlertTriangle
               className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#dc2626] shrink-0 mt-0.5"
@@ -1422,18 +1461,27 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
     delivered: totalDeliveredPackages,
     total: contractTotalPackages,
   });
+  const progressParts = progressText
+    .split('•')
+    .map((part) => part.trim())
+    .filter(Boolean);
 
   return (
     <article
-      className={`dt-waybill-card flex flex-col justify-between py-1.5 pr-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:pr-3.5 gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
+      className={`dt-waybill-card flex flex-col justify-between py-2 pr-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-3.5 [@media(min-width:1024px)_and_(min-height:541px)]:pr-3.5 gap-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 ${
         isSpecial ? 'dt-waybill-card-special' : ''
       }`}
     >
+      <span
+        className={`dt-tape-strip ${isSpecial ? 'dt-tape-strip-special' : ''}`}
+        aria-hidden="true"
+      />
+
       {/* 1. Order type stamp + cargo category badge + remaining time */}
-      <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
+      <div className="flex items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-2 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight pb-1 border-b border-dashed border-[#c9b496]">
         <div className="flex items-center flex-wrap gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 min-w-0">
           <span
-            className={`dt-stamp px-1.5 py-[1px] text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10px] leading-tight shrink-0 ${
+            className={`dt-stamp px-1.5 py-[1px] text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight shrink-0 ${
               isSpecial
                 ? 'dt-stamp-special'
                 : isLongTerm
@@ -1457,85 +1505,108 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
           </span>
           <CargoCategoryBadge category={order.cargoCategory} language={language} />
           {order.kind === 'long_term' && order.pickupDaysPerWeek === 2 && (
-            <span className="px-1 py-[1px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-[#dbeafe] border border-[#2563eb]/50 text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] font-bold text-[#1d4ed8] font-mono-nums whitespace-nowrap shrink-0">
+            <span className="dt-font-hand dt-tilt-xs px-1.5 py-[0.5px] [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-0.5 rounded bg-[#dbeafe] border border-[#2563eb]/50 text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#1d4ed8] whitespace-nowrap shrink-0">
               {t(language, 'orders.freqTwicePerWeek')}
             </span>
           )}
         </div>
-        <span className="text-[#5c4e3f] font-semibold font-mono-nums shrink-0">
-          {isLongTerm ? `${remainingText} • ${endDateShort}` : remainingText}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0 dt-font-mono text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px]">
+          <span className="text-[#5c4e3f] font-semibold">{remainingText}</span>
+          {isLongTerm && (
+            <span className="px-1 py-[0.5px] rounded bg-[#efe3cd] border border-[#cbb697] text-[#4a3a2b] font-semibold">
+              {endDateShort}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* 2. Client name & street address */}
+      {/* 2. Order # tag + Client name & street address (zero • separator) */}
       <div className="min-w-0">
         <h3
-          className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold text-[#231c16] truncate leading-snug"
+          className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-semibold text-[#231c16] flex items-center gap-1.5 leading-snug min-w-0"
         >
-          <span className={`font-mono-nums font-extrabold ${isSpecial ? 'text-[#6d28d9]' : 'text-[#9a3412]'}`}>
+          <span
+            className={`px-1.5 py-[0.5px] rounded bg-[#efe3cc] border border-[#bfa98b] dt-font-mono text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold shrink-0 ${
+              isSpecial ? 'text-[#6d28d9]' : 'text-[#9a3412]'
+            }`}
+          >
             #{order.orderNumber}
           </span>
-          <span className="text-[#8a7965] mx-1" aria-hidden="true">•</span>
-          <span>{translatedClient}</span>
+          <span className="truncate">{translatedClient}</span>
         </h3>
         <p
-          className="text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] truncate leading-tight"
+          className="mt-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] truncate leading-tight"
         >
           {translatedAddress}
         </p>
       </div>
 
-      {/* 2b. Scheduled pickup weekday(s) & 3-day delivery window for long-term contracts */}
+      {/* 2b. Scheduled pickup weekday(s) & 3-day delivery window for long-term contracts (zero • separator) */}
       {order.kind === 'long_term' && (
         <div
-          className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 dt-paper-inset px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight"
+          className="flex items-center justify-between gap-1.5 dt-paper-inset px-1.5 py-1 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight"
         >
-          <CalendarDays className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
-          <span className="truncate">
-            <span className="text-[#5c4e3f]">
+          <span className="flex items-center gap-1 min-w-0 truncate">
+            <CalendarDays className="w-3 h-3 [@media(min-width:1024px)_and_(min-height:541px)]:w-4 [@media(min-width:1024px)_and_(min-height:541px)]:h-4 text-[#1d4ed8] shrink-0" aria-hidden="true" />
+            <span className="text-[#5c4e3f] shrink-0">
               {order.pickupWeekdays.length > 1
-                ? `${t(language, 'orders.pickupDayPlural')} `
-                : `${t(language, 'orders.pickupDaySingle')} `}
+                ? t(language, 'orders.pickupDayPlural')
+                : t(language, 'orders.pickupDaySingle')}
             </span>
-            <span className="font-bold text-[#1d4ed8]">
+            <span className="font-bold text-[#1d4ed8] truncate">
               {order.pickupWeekdays.length === 1
                 ? getWeekdayName(language, order.pickupWeekdays[0], false)
                 : formatWeekdaysList(order.pickupWeekdays, language)}
             </span>
-            <span className="text-[#8a7965] mx-1" aria-hidden="true">•</span>
-            <span className="text-[#1d4ed8] font-medium font-mono-nums">
-              {t(language, 'orders.deliveryWindow3Days')}
-            </span>
+          </span>
+          <span className="dt-font-hand text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold text-[#1d4ed8] whitespace-nowrap shrink-0">
+            {t(language, 'orders.deliveryWindow3Days')}
           </span>
         </div>
       )}
 
-      {/* 3. Combined progress & payout row */}
-      <div className="flex items-center justify-between gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-mono-nums pt-0.5">
-        <span className="text-[#231c16] font-medium truncate min-w-0">{progressText}</span>
+      {/* 3. Separated package progress pills & accounting price stamp (zero • dot) */}
+      <div className="flex items-center justify-between gap-1.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {progressParts.map((part, idx) => (
+            <span
+              key={idx}
+              className="px-1.5 py-[1px] rounded bg-[#efe3cd] border border-[#c6af8e] dt-font-mono font-semibold text-[#231c16] whitespace-nowrap"
+            >
+              {part}
+            </span>
+          ))}
+        </div>
         {order.kind === 'long_term' ? (
-          <div className="dt-payout-frame px-1.5 py-0.5 flex flex-wrap items-baseline justify-end gap-x-1 shrink-0 text-right leading-tight">
-            <span className="font-extrabold text-[#166534] whitespace-nowrap">
+          <div className="dt-price-stamp px-2 py-0.5 flex flex-wrap items-baseline justify-end gap-x-1 shrink-0 text-right leading-tight">
+            <span className="font-bold dt-font-mono text-[#166534] whitespace-nowrap">
               {formatCurrencyUsd(order.totalContractValue)}
             </span>
-            <span className="text-[#5c4e3f] font-mono-nums whitespace-nowrap">
+            <span className="text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] text-[#5c4e3f] dt-font-mono whitespace-nowrap">
               ({formatCurrencyUsd(weeklyFullPayout, false)}
               {t(language, 'orders.perWeekShort')})
             </span>
           </div>
         ) : (
-          <span className={`font-extrabold text-[#166534] shrink-0 whitespace-nowrap ${isSpecial ? 'dt-payout-frame px-1.5 py-0.5' : ''}`}>
+          <span
+            className={`dt-price-stamp px-2 py-0.5 font-bold dt-font-mono shrink-0 whitespace-nowrap ${
+              isSpecial ? 'dt-price-stamp-special text-[#6d28d9]' : 'text-[#166534]'
+            }`}
+          >
             {formatCurrencyUsd(order.totalExpectedPayout)}
           </span>
         )}
       </div>
 
-      {/* 4. Compact satisfaction bar */}
-      <div className="pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2 mt-0.5 border-t border-dashed border-[#c3ae90] space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1.5">
+      {/* 4. Compact satisfaction bar (zero • dot) */}
+      <div className="pt-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:pt-2 mt-0.5 border-t border-dashed border-[#c3ae90] space-y-1 [@media(min-width:1024px)_and_(min-height:541px)]:space-y-1.5">
         <div className="flex items-center justify-between gap-1 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-none">
           <span className="text-[#5c4e3f] font-medium">{t(language, 'orders.satisfactionLabel')}</span>
-          <span className={`font-extrabold font-mono-nums ${satisfactionVis.textClass}`}>
-            {order.satisfaction}% • {satisfactionVis.label}
+          <span className={`inline-flex items-baseline gap-1.5 ${satisfactionVis.textClass}`}>
+            <span className="font-bold dt-font-mono">{order.satisfaction}%</span>
+            <span className="dt-font-hand text-[11.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[13.5px] font-bold">
+              {satisfactionVis.label}
+            </span>
           </span>
         </div>
         <div
@@ -1569,7 +1640,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
                     setConfirmingResign(false);
                     onResignOrder(order.id);
                   }}
-                  className="px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md dt-btn-danger text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums cursor-pointer touch-manipulation"
+                  className="px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md dt-btn-danger text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold dt-font-mono cursor-pointer touch-manipulation"
                 >
                   {t(language, 'orders.resignConfirmBtn', {
                     penalty: formatCurrencyUsd(resignPenalty, false),
@@ -1580,7 +1651,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmingResign(true)}
-                className="px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md dt-btn-danger-outline text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold cursor-pointer touch-manipulation"
+                className="dt-font-display uppercase px-2 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 rounded-md dt-btn-danger-outline text-[10.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold cursor-pointer touch-manipulation"
               >
                 {t(language, 'orders.resignBtn')}
               </button>
