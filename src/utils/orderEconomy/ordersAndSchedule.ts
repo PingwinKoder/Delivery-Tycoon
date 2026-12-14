@@ -56,6 +56,7 @@ import {
   INITIAL_COMPANY_SATISFACTION,
   INITIAL_NEXT_FUEL_PRICE_CHANGE_GAME_DAY,
   INITIAL_ORDER_SATISFACTION,
+  INITIAL_SHORT_TERM_ORDER_SATISFACTION,
   LATE_PICKUP_SATISFACTION_PENALTY,
   LONG_TERM_DELIVERY_WINDOW_DAYS,
   LOW_SATISFACTION_THRESHOLD,
@@ -84,6 +85,7 @@ import {
   calculateReputationLevel,
   clampFuelPrice,
   clampSatisfaction,
+  computeShortTermOrderLiveSatisfaction,
   createEmptyCurrentMonthLedger,
   getRolling30DaySatisfaction,
   getScooterModelSpec,
@@ -333,7 +335,8 @@ function computeInitialExpectedWeeklyPackages(
 
 /**
  * Signs a pending offer and moves it to `activeOrders` (no upper cap on active orders).
- * Individual contract satisfaction always starts at 80%.
+ * Short-term orders start at 100% satisfaction (dropping dynamically across thresholds),
+ * while long-term contracts start at 80%.
  */
 export function acceptOrderOffer(
   state: OrderEconomyState,
@@ -376,7 +379,10 @@ export function acceptOrderOffer(
     acceptedAtMinutes: currentMinutes,
     endGameDay,
     endMinutes,
-    satisfaction: INITIAL_ORDER_SATISFACTION,
+    satisfaction:
+      offer.kind === 'short_term'
+        ? INITIAL_SHORT_TERM_ORDER_SATISFACTION
+        : INITIAL_ORDER_SATISFACTION,
     pickedUpPackagesTotal: 0,
     deliveredPackagesTotal: 0,
     totalEarnedPayout: 0,
@@ -541,6 +547,8 @@ export function resignActiveOrder(
     totalPenaltiesPaid: roundCurrency(target.totalPenaltiesPaid + penalty),
     concludedAtGameDay: currentDate.gameDay,
     concludedAtMinutes: effectiveMinutes,
+    conclusionKind: 'resigned',
+    terminationReason: 'Rezygnacja ze zlecenia',
   };
 
   const nextArchivedOrders = [terminatedOrder, ...state.archivedOrders].slice(
@@ -677,13 +685,7 @@ export function recordPackageDelivery(
     const updatedStops = updateStops(order.deliveryStops, applied);
 
     if (isFinished) {
-      const elapsedMinutes = currentMinutes - order.acceptedAtMinutes;
-      const orderScore =
-        elapsedMinutes <= MINUTES_PER_DAY
-          ? 100
-          : currentDate.gameDay <= order.endGameDay
-            ? 80
-            : 80;
+      const orderScore = computeShortTermOrderLiveSatisfaction(order, currentMinutes);
 
       const completedOrder: ActiveShortTermOrder = {
         ...order,
@@ -701,6 +703,7 @@ export function recordPackageDelivery(
         },
         concludedAtGameDay: currentDate.gameDay,
         concludedAtMinutes: currentMinutes,
+        conclusionKind: 'completed',
       };
 
       const nextActive = [
@@ -756,6 +759,13 @@ export function recordPackageDelivery(
 
     const updatedOrder: ActiveShortTermOrder = {
       ...order,
+      satisfaction: computeShortTermOrderLiveSatisfaction(
+        {
+          ...order,
+          deliveredPackagesTotal: newDeliveredTotal,
+        },
+        currentMinutes
+      ),
       deliveryStops: updatedStops,
       pickedUpPackagesTotal: Math.max(order.pickedUpPackagesTotal ?? 0, newDeliveredTotal),
       deliveredPackagesTotal: newDeliveredTotal,
@@ -892,8 +902,23 @@ export function settleWeeklySatisfaction(
       }
     }
 
-    const previousSatisfaction = order.satisfaction;
-    const newSatisfaction = clampSatisfaction(previousSatisfaction + delta);
+    const previousSatisfaction =
+      order.kind === 'short_term'
+        ? computeShortTermOrderLiveSatisfaction(order, sundayMinutes)
+        : clampSatisfaction(order.satisfaction);
+    let newSatisfaction = clampSatisfaction(previousSatisfaction + delta);
+    if (order.kind === 'short_term') {
+      // Never allow a Sunday bonus to raise a short-term order above its active time threshold
+      const timeCap = computeShortTermOrderLiveSatisfaction(
+        {
+          ...order,
+          satisfaction: INITIAL_SHORT_TERM_ORDER_SATISFACTION,
+          weekly: { ...order.weekly, lastSettledSundayGameDay: null },
+        },
+        sundayMinutes
+      );
+      newSatisfaction = Math.min(newSatisfaction, timeCap);
+    }
     const terminated = newSatisfaction < CONTRACT_TERMINATION_THRESHOLD;
 
     settlementResults.push({
@@ -942,6 +967,7 @@ export function settleWeeklySatisfaction(
         totalPenaltiesPaid: roundCurrency(order.totalPenaltiesPaid + penaltyAmount),
         concludedAtGameDay: sundayGameDay,
         concludedAtMinutes: sundayMinutes,
+        conclusionKind: 'incomplete',
         terminationReason: 'Zadowolenie klienta spadło poniżej 20%',
         weekly: {
           ...order.weekly,
@@ -1275,8 +1301,10 @@ function concludeDueOrdersOnNewDay(
       newlyArchived.push({
         ...order,
         status: 'completed',
+        satisfaction: finalScore,
         concludedAtGameDay: date.gameDay,
         concludedAtMinutes: dayStartMinutes,
+        conclusionKind: 'completed',
       });
     } else {
       // Short-term order passed its deadline without finishing all packages:
@@ -1314,6 +1342,7 @@ function concludeDueOrdersOnNewDay(
         totalPenaltiesPaid: roundCurrency(order.totalPenaltiesPaid + penalty),
         concludedAtGameDay: date.gameDay,
         concludedAtMinutes: dayStartMinutes,
+        conclusionKind: 'incomplete',
         terminationReason:
           remainingPackages > 0
             ? `Nie dostarczono ${remainingPackages} paczek w terminie`
@@ -1574,7 +1603,8 @@ export function hasEconomyBoundaryBetween(
   state?: Pick<
     OrderEconomyState,
     'nextRandomEventMinutes' | 'activeRandomEvent' | 'activeTemporaryEffects'
-  >
+  > &
+    Partial<Pick<OrderEconomyState, 'activeOrders'>>
 ): boolean {
   const prev = Math.floor(prevMinutes);
   const next = Math.floor(nextMinutes);
@@ -1631,7 +1661,51 @@ export function hasEconomyBoundaryBetween(
     }
   }
 
+  // Same day: check if any active short-term order crossed a live satisfaction threshold
+  // (e.g. 24h express window elapsed -> 100% drops to 80%)
+  if (state && Array.isArray(state.activeOrders) && state.activeOrders.length > 0) {
+    for (let i = 0; i < state.activeOrders.length; i++) {
+      const order = state.activeOrders[i];
+      if (order && order.kind === 'short_term' && order.status === 'active') {
+        const liveSat = computeShortTermOrderLiveSatisfaction(order, next);
+        if (liveSat !== order.satisfaction) {
+          return true;
+        }
+      }
+    }
+  }
+
   return false;
+}
+
+/**
+ * Syncs stored `satisfaction` on active short-term orders against their live time thresholds.
+ * Allocates zero objects unless at least one active short-term order actually changed threshold.
+ */
+function syncActiveShortTermOrderSatisfactions(
+  state: OrderEconomyState,
+  targetMinutes: number
+): OrderEconomyState {
+  const activeOrders = state.activeOrders;
+  if (activeOrders.length === 0) return state;
+
+  let nextActive: ActiveOrder[] | null = null;
+  for (let i = 0; i < activeOrders.length; i++) {
+    const order = activeOrders[i];
+    if (order.kind !== 'short_term' || order.status !== 'active') continue;
+    const liveSat = computeShortTermOrderLiveSatisfaction(order, targetMinutes);
+    if (liveSat !== order.satisfaction) {
+      if (nextActive === null) {
+        nextActive = activeOrders.slice();
+      }
+      nextActive[i] = {
+        ...order,
+        satisfaction: liveSat,
+      };
+    }
+  }
+
+  return nextActive ? { ...state, activeOrders: nextActive } : state;
 }
 
 function processRandomEventsAndEffects(
@@ -2562,6 +2636,9 @@ export function advanceOrderEconomy(
 
   // Prune expired temporary effects and trigger due daytime random events
   current = processRandomEventsAndEffects(current, targetMinutes);
+
+  // Sync live time-threshold satisfaction for active short-term orders (zero-alloc if unchanged)
+  current = syncActiveShortTermOrderSatisfactions(current, targetMinutes);
 
   return {
     ...current,

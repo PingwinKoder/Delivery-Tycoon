@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Patrick Hand', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', cursive, sans-serif;
 }
 
 @layer base {
@@ -18,7 +18,10 @@
     overscroll-behavior: none;
     touch-action: manipulation;
     background-color: #161b22;
-    font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Patrick Hand', 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', cursive, sans-serif;
+    font-size-adjust: 0.53;
+    letter-spacing: 0.015em;
+    line-height: 1.32;
     font-feature-settings: 'zero' 0;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
@@ -30,19 +33,23 @@
 
   /* ==========================================================================
      3-Font Courier Typography System (full Polish latin-ext support)
-     1. Display: Barlow Condensed — headers, tabs, stamps, primary actions
-     2. Body & Tabular Numbers: Rubik — clients, addresses, prices, clock, counters, FPS
+     1. Main UI Body: Patrick Hand (default) — descriptions, labels, messages, cards
+        (scaled via font-size-adjust: 0.53 to match sans-serif legibility on phones)
+     2. Display: Barlow Condensed — headers, tabs, stamps, primary action buttons
+     3. Tabular Numbers: Rubik — prices ($), counters, percentages, clock & dates
         (clean open 0 without dot/slash and smooth serif-free 1, strictly tabular)
-     3. Hand: Patrick Hand — courier tags, date chips, cargo badges, status notes
      ========================================================================== */
   .dt-font-display {
     font-family: 'Barlow Condensed', 'Rubik', sans-serif;
+    font-size-adjust: none;
     letter-spacing: 0.03em;
   }
 
   .dt-font-mono,
   .font-mono-nums {
     font-family: 'Rubik', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size-adjust: none;
+    letter-spacing: 0;
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1, 'zero' 0;
   }
@@ -195,7 +202,8 @@
   box-shadow: inset 0 1px 2px rgba(72, 54, 36, 0.1);
 }
 
-/* Waybill Card with bold left perforation pinholes & high-contrast vertical barcode */
+/* Waybill Card with left perforation pinholes & high-contrast vertical barcode
+   Compact strip on phones so 3 waybill cards sit comfortably side-by-side in landscape */
 .dt-waybill-card {
   position: relative;
   color: #231c16;
@@ -203,9 +211,9 @@
   border: 1.5px solid #b89f7d;
   border-radius: 7px;
   box-shadow:
-    0 3px 0 rgba(72, 54, 36, 0.28),
+    0 2.5px 0 rgba(72, 54, 36, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.82);
-  padding-left: 24px;
+  padding-left: 20px;
 }
 
 .dt-waybill-card::before {
@@ -215,11 +223,11 @@
   top: 0;
   bottom: 0;
   left: 0;
-  width: 19px;
+  width: 15px;
   border-top-left-radius: 5.5px;
   border-bottom-left-radius: 5.5px;
   background-color: #eadcc4;
-  border-right: 2px dashed #b29976;
+  border-right: 1.5px dashed #b29976;
   background-image: repeating-linear-gradient(
     to bottom,
     #2b221a 0px,
@@ -243,8 +251,8 @@
     transparent 18px,
     transparent 21px
   );
-  background-size: 7px calc(100% - 14px);
-  background-position: 9px 7px;
+  background-size: 5px calc(100% - 10px);
+  background-position: 7.5px 5px;
   background-repeat: no-repeat;
 }
 
@@ -252,18 +260,18 @@
   content: '';
   pointer-events: none;
   position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 1.5px;
-  width: 7px;
+  top: 4px;
+  bottom: 4px;
+  left: 1px;
+  width: 6px;
   background-image: radial-gradient(
-    circle at 3.5px 5.5px,
+    circle at 3px 5px,
     #52402d 0px,
-    #7e674d 1.5px,
-    rgba(255, 248, 232, 0.65) 2.2px,
-    transparent 2.6px
+    #7e674d 1.35px,
+    rgba(255, 248, 232, 0.65) 2px,
+    transparent 2.4px
   );
-  background-size: 7px 11px;
+  background-size: 6px 10px;
   background-repeat: repeat-y;
 }
 
@@ -274,11 +282,14 @@
 
   .dt-waybill-card::before {
     width: 30px;
+    border-right-width: 2px;
     background-size: 13px calc(100% - 18px);
     background-position: 12px 9px;
   }
 
   .dt-waybill-card::after {
+    top: 5px;
+    bottom: 5px;
     left: 2.5px;
     width: 8px;
     background-image: radial-gradient(
@@ -309,16 +320,25 @@
 .dt-tape-strip {
   pointer-events: none;
   position: absolute;
-  top: -5px;
-  right: 12px;
-  width: 38px;
-  height: 11px;
+  top: -4px;
+  right: 8px;
+  width: 28px;
+  height: 8px;
   background: linear-gradient(90deg, rgba(224, 200, 158, 0.48), rgba(214, 187, 140, 0.66), rgba(224, 200, 158, 0.5));
   border-left: 1px dashed rgba(120, 92, 58, 0.36);
   border-right: 1px dashed rgba(120, 92, 58, 0.36);
   box-shadow: 0 1px 2px rgba(58, 42, 26, 0.18);
   transform: rotate(9deg);
   z-index: 2;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .dt-tape-strip {
+    top: -5px;
+    right: 12px;
+    width: 38px;
+    height: 11px;
+  }
 }
 
 .dt-tape-strip-left {
@@ -543,6 +563,7 @@
   align-items: center;
   gap: 3px;
   font-family: 'Barlow Condensed', 'Rubik', sans-serif;
+  font-size-adjust: none;
   border-width: 1.5px;
   border-style: solid;
   border-radius: 4px;
@@ -557,6 +578,7 @@
   display: inline-flex;
   align-items: center;
   font-family: 'Barlow Condensed', 'Rubik', sans-serif;
+  font-size-adjust: none;
   border-width: 1.5px;
   border-style: solid;
   border-radius: 3px;

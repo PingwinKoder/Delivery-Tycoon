@@ -2040,10 +2040,10 @@ export function App() {
         />
       )}
 
-      {/* Compact Save-Before-Exit Confirmation Dialog */}
+      {/* Compact Save-Before-Exit Confirmation Dialog ("Karton i List Przewozowy") */}
       {exitConfirmOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-slate-950/75 touch-none"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 dt-modal-backdrop touch-none"
           role="dialog"
           aria-modal="true"
           aria-labelledby="exit-confirm-heading"
@@ -2053,45 +2053,65 @@ export function App() {
           onTouchMove={(e) => e.stopPropagation()}
         >
           <div
-            className="w-[92vw] max-w-sm rounded-xl bg-slate-900 border border-slate-700 shadow-lg overflow-hidden text-slate-100 touch-auto"
+            className="w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 bg-slate-950/85 border-b border-slate-800">
+            {/* Kraft Folder Header */}
+            <div className="dt-kraft-header flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:py-2">
               <h2
                 id="exit-confirm-heading"
-                className="text-sm sm:text-base font-bold text-slate-100 leading-tight"
+                className="dt-font-display uppercase text-base sm:text-xl [@media(max-height:540px)]:text-base font-extrabold tracking-wide text-[#231c16] leading-tight truncate"
               >
                 {t(settings.language, 'exitConfirm.title')}
               </h2>
-              <p className="text-xs text-slate-300 mt-1 leading-snug">
-                {t(settings.language, 'exitConfirm.question')}
-              </p>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="dt-grommet" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={handleCancelExitToMenu}
+                  aria-label={t(settings.language, 'exitConfirm.cancel')}
+                  className="min-w-[30px] min-h-[30px] sm:min-w-[34px] sm:min-h-[34px] p-1.5 rounded-lg flex items-center justify-center shrink-0 dt-btn-paper cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
-            <div className="p-3.5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={handleConfirmSaveAndExit}
-                className="w-full py-2.5 px-4 rounded-lg bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
-              >
-                {t(settings.language, 'exitConfirm.saveAndExit')}
-              </button>
+            {/* Cream Waybill Card with Perforation & Action Buttons */}
+            <div className="p-3 sm:p-4 [@media(max-height:540px)]:p-2.5 space-y-2.5 [@media(max-height:540px)]:space-y-2">
+              <div className="dt-waybill-card py-2.5 pr-3 [@media(max-height:540px)]:py-2 [@media(max-height:540px)]:pr-2.5">
+                <span className="dt-tape-strip" aria-hidden="true" />
+                <p className="text-sm sm:text-base [@media(max-height:540px)]:text-xs text-[#231c16] leading-snug">
+                  {t(settings.language, 'exitConfirm.question')}
+                </p>
+              </div>
 
-              <button
-                type="button"
-                onClick={handleConfirmExitWithoutSaving}
-                className="w-full py-2.5 px-4 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 border border-slate-700 hover:border-rose-500/60 text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
-              >
-                {t(settings.language, 'exitConfirm.exitWithoutSaving')}
-              </button>
+              <div className="flex flex-col gap-2 [@media(max-height:540px)]:gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleConfirmSaveAndExit}
+                  className="dt-font-display uppercase tracking-wide w-full py-2.5 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg dt-btn-accent text-sm sm:text-base [@media(max-height:540px)]:text-sm font-extrabold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+                >
+                  {t(settings.language, 'exitConfirm.saveAndExit')}
+                </button>
 
-              <button
-                type="button"
-                onClick={handleCancelExitToMenu}
-                className="w-full py-2 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
-              >
-                {t(settings.language, 'exitConfirm.cancel')}
-              </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmExitWithoutSaving}
+                  className="dt-font-display uppercase tracking-wide w-full py-2 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg dt-btn-danger-outline text-sm sm:text-base [@media(max-height:540px)]:text-xs font-extrabold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2626]"
+                >
+                  {t(settings.language, 'exitConfirm.exitWithoutSaving')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCancelExitToMenu}
+                  className="dt-font-display uppercase tracking-wide w-full py-2 [@media(max-height:540px)]:py-1.5 px-4 rounded-lg dt-btn-paper text-sm sm:text-base [@media(max-height:540px)]:text-xs font-bold cursor-pointer touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ea580c]"
+                >
+                  {t(settings.language, 'exitConfirm.cancel')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

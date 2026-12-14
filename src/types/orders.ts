@@ -8,6 +8,8 @@ export type OrderKind = 'short_term' | 'long_term';
 
 export type OrderStatus = 'pending' | 'active' | 'completed' | 'terminated' | 'expired';
 
+export type OrderConclusionKind = 'completed' | 'incomplete' | 'resigned';
+
 export type CargoCategory =
   | 'standard'
   | 'clothing'
@@ -206,7 +208,7 @@ export interface ActiveOrderBase {
   acceptedAtMinutes: number;
   endGameDay: number;
   endMinutes: number;
-  /** Individual active contract satisfaction bar (starts at 80%, range 0–100%) */
+  /** Individual active contract satisfaction bar (short-term starts at 100%, long-term at 80%, range 0–100%) */
   satisfaction: number;
   /** Cumulative packages picked up from sender across the entire lifetime of this active order */
   pickedUpPackagesTotal: number;
@@ -216,6 +218,7 @@ export interface ActiveOrderBase {
   weekly: ActiveOrderWeeklyTracking;
   concludedAtGameDay?: number;
   concludedAtMinutes?: number;
+  conclusionKind?: OrderConclusionKind;
   terminationReason?: string;
 }
 

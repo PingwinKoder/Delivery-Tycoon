@@ -212,16 +212,16 @@ export const Toolbar: React.FC<ToolbarProps> = React.memo(({
               <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline dt-font-display font-extrabold uppercase text-[15.5px] text-[#231c16] tracking-wide">
                 {weekdayFull}
               </span>
-              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden text-[#3a2d21] font-medium">
+              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden dt-font-mono text-[#3a2d21] font-medium">
                 {clock.dayOfMonth} {monthShort}
               </span>
-              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline text-[#3a2d21] font-medium">
+              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline dt-font-mono text-[#3a2d21] font-medium">
                 {clock.dayOfMonth} {monthFull}
               </span>
-              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden dt-font-hand text-[12px] text-[#5c4e3f]">
+              <span className="inline [@media(min-width:1024px)_and_(min-height:541px)]:hidden dt-font-mono text-[11px] font-medium text-[#5c4e3f]">
                 {t(language, 'hud.yearShort', { year: clock.year })}
               </span>
-              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline dt-font-hand text-[14.5px] text-[#5c4e3f]">
+              <span className="hidden [@media(min-width:1024px)_and_(min-height:541px)]:inline dt-font-mono text-[13px] font-medium text-[#5c4e3f]">
                 {t(language, 'hud.yearFull', { year: clock.year })}
               </span>
               <span

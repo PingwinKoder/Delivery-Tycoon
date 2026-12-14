@@ -44,7 +44,9 @@ import {
   clampCargoLicenseTier,
   clampFuelLiters,
   clampFuelPrice,
+  clampSatisfaction,
   clampVehicleDurability,
+  computeShortTermOrderLiveSatisfaction,
   createDefaultOwnedVans,
   createEmptyCurrentMonthLedger,
   createOwnedScooter,
@@ -1043,8 +1045,47 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
     return item;
   };
 
+  const normalizeOrderRecord = (rawOrder: ActiveOrder): ActiveOrder => {
+    const withCargo = normalizeCargoCategoryOnItem(rawOrder);
+    const safeDelivered =
+      typeof withCargo.deliveredPackagesTotal === 'number' &&
+      Number.isFinite(withCargo.deliveredPackagesTotal)
+        ? Math.max(0, Math.floor(withCargo.deliveredPackagesTotal))
+        : 0;
+    const safePickedUp =
+      typeof withCargo.pickedUpPackagesTotal === 'number' &&
+      Number.isFinite(withCargo.pickedUpPackagesTotal)
+        ? Math.max(safeDelivered, Math.floor(withCargo.pickedUpPackagesTotal))
+        : safeDelivered;
+    const safeEarned =
+      typeof withCargo.totalEarnedPayout === 'number' && Number.isFinite(withCargo.totalEarnedPayout)
+        ? Math.max(0, withCargo.totalEarnedPayout)
+        : 0;
+    const safePenalties =
+      typeof withCargo.totalPenaltiesPaid === 'number' &&
+      Number.isFinite(withCargo.totalPenaltiesPaid)
+        ? Math.max(0, withCargo.totalPenaltiesPaid)
+        : 0;
+    const safeSatisfaction =
+      withCargo.kind === 'short_term' && withCargo.status === 'active'
+        ? computeShortTermOrderLiveSatisfaction(
+            { ...withCargo, deliveredPackagesTotal: safeDelivered },
+            safeMinutes
+          )
+        : clampSatisfaction(withCargo.satisfaction);
+
+    return {
+      ...withCargo,
+      satisfaction: safeSatisfaction,
+      pickedUpPackagesTotal: safePickedUp,
+      deliveredPackagesTotal: safeDelivered,
+      totalEarnedPayout: safeEarned,
+      totalPenaltiesPaid: safePenalties,
+    };
+  };
+
   const normalizedOfferedOrders = safeOfferedOrders.map(normalizeCargoCategoryOnItem);
-  const normalizedActiveOrders = safeActiveOrders.map(normalizeCargoCategoryOnItem);
+  const normalizedActiveOrders = safeActiveOrders.map(normalizeOrderRecord);
 
   const safeSpecialOfferHigherTierNext = Boolean(
     typeof cloned.specialOfferHigherTierNext === 'boolean'
@@ -1073,7 +1114,7 @@ export function normalizeSavedGameStateForLoad(rawState: SavedGameState): SavedG
         ? safeCouriers.map(({ inRoute: _inRoute, ...companyCourier }) => companyCourier)
         : normalizedEconomyState.couriers;
     const normalizedArchivedOrders = Array.isArray(normalizedEconomyState.archivedOrders)
-      ? normalizedEconomyState.archivedOrders.map(normalizeCargoCategoryOnItem)
+      ? normalizedEconomyState.archivedOrders.map(normalizeOrderRecord)
       : [];
 
     normalizedEconomyState = {

@@ -868,6 +868,10 @@ export const TWO_DAY_LONG_TERM_OFFER_CHANCE = 0.33;
 
 /** Individual active contract satisfaction rules */
 export const INITIAL_ORDER_SATISFACTION = 80;
+export const INITIAL_SHORT_TERM_ORDER_SATISFACTION = 100;
+export const SHORT_TERM_EXPRESS_WINDOW_MINUTES = MINUTES_PER_DAY; // 24 in-game hours for 100%
+export const SHORT_TERM_ON_TIME_SATISFACTION = 80;
+export const SHORT_TERM_PARTIAL_EXPIRED_SATISFACTION = 50;
 export const MIN_ORDER_SATISFACTION = 0;
 export const MAX_ORDER_SATISFACTION = 100;
 export const WEEKLY_ON_TIME_SATISFACTION_BONUS = 4;
@@ -936,7 +940,109 @@ export function roundCurrency(value: number): number {
 }
 
 export function clampSatisfaction(value: number): number {
+  if (!Number.isFinite(value)) return INITIAL_ORDER_SATISFACTION;
   return Math.max(MIN_ORDER_SATISFACTION, Math.min(MAX_ORDER_SATISFACTION, Math.round(value)));
+}
+
+/**
+ * Computes the live time-threshold satisfaction for a short-term order (regular or special):
+ * - Starts at 100% while within the 24h express window (`elapsed <= MINUTES_PER_DAY`)
+ * - Drops immediately to 80% once the 24h express window elapses (still before deadline)
+ * - Drops to 50% (if >= 50% packages delivered) or 0% once the deadline (`endMinutes`) passes
+ * Respects any lower cap already incurred from prior Sunday weekly settlements, and guards
+ * against missing/NaN values in legacy saves.
+ */
+export function computeShortTermOrderLiveSatisfaction(
+  order: {
+    status: string;
+    satisfaction?: number;
+    acceptedAtMinutes?: number;
+    endMinutes?: number;
+    totalPackages?: number;
+    deliveredPackagesTotal?: number;
+    weekly?: { lastSettledSundayGameDay?: number | null };
+  },
+  currentMinutes: number
+): number {
+  const hasFiniteStored =
+    typeof order.satisfaction === 'number' && Number.isFinite(order.satisfaction);
+  const safeStored = hasFiniteStored
+    ? clampSatisfaction(order.satisfaction!)
+    : INITIAL_SHORT_TERM_ORDER_SATISFACTION;
+
+  if (order.status !== 'active') {
+    return safeStored;
+  }
+
+  const safeNow = Number.isFinite(currentMinutes) ? currentMinutes : 0;
+  const safeAccepted =
+    typeof order.acceptedAtMinutes === 'number' && Number.isFinite(order.acceptedAtMinutes)
+      ? order.acceptedAtMinutes
+      : safeNow;
+  const safeEnd =
+    typeof order.endMinutes === 'number' && Number.isFinite(order.endMinutes)
+      ? order.endMinutes
+      : Number.POSITIVE_INFINITY;
+
+  let thresholdSat: number;
+  if (safeNow >= safeEnd) {
+    const totalPkgs =
+      typeof order.totalPackages === 'number' && Number.isFinite(order.totalPackages)
+        ? order.totalPackages
+        : 0;
+    const deliveredPkgs =
+      typeof order.deliveredPackagesTotal === 'number' &&
+      Number.isFinite(order.deliveredPackagesTotal)
+        ? order.deliveredPackagesTotal
+        : 0;
+    const ratio = totalPkgs > 0 ? deliveredPkgs / totalPkgs : 0;
+    thresholdSat =
+      ratio >= 0.5 ? SHORT_TERM_PARTIAL_EXPIRED_SATISFACTION : MIN_ORDER_SATISFACTION;
+  } else {
+    const elapsedMinutes = Math.max(0, safeNow - safeAccepted);
+    thresholdSat =
+      elapsedMinutes <= SHORT_TERM_EXPRESS_WINDOW_MINUTES
+        ? INITIAL_SHORT_TERM_ORDER_SATISFACTION
+        : SHORT_TERM_ON_TIME_SATISFACTION;
+  }
+
+  const hadWeeklySettlement =
+    order.weekly !== undefined &&
+    order.weekly.lastSettledSundayGameDay !== null &&
+    order.weekly.lastSettledSundayGameDay !== undefined;
+
+  if (hadWeeklySettlement && hasFiniteStored) {
+    return Math.min(safeStored, thresholdSat);
+  }
+
+  return thresholdSat;
+}
+
+/**
+ * Classifies an archived order's final outcome with backwards-compatible fallback for legacy saves.
+ */
+export function resolveArchivedOrderConclusionKind(
+  order: Pick<ActiveOrder, 'status' | 'conclusionKind' | 'terminationReason'>
+): 'completed' | 'incomplete' | 'resigned' {
+  if (
+    order.conclusionKind === 'completed' ||
+    order.conclusionKind === 'incomplete' ||
+    order.conclusionKind === 'resigned'
+  ) {
+    return order.conclusionKind;
+  }
+  if (order.status === 'completed') {
+    return 'completed';
+  }
+  if (order.status === 'expired') {
+    return 'incomplete';
+  }
+  // Legacy saves: manual resignations left `terminationReason` undefined, whereas
+  // deadline expiry and Sunday low-satisfaction termination always set a reason string.
+  if (!order.terminationReason || order.terminationReason === 'resigned') {
+    return 'resigned';
+  }
+  return 'incomplete';
 }
 
 /** Pure Mulberry32 step returning next deterministic uint32 state and float in [0, 1) */
