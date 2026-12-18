@@ -1786,6 +1786,255 @@ function drawResidentialGarage3DVector(
   }
 }
 
+export interface AnimatedGarageDoorWorldBounds {
+  minX: number;
+  minY: number;
+  worldWidth: number;
+  worldHeight: number;
+}
+
+/**
+ * Computes the compact world-space bounding box covering a residential garage's visible street door wall
+ * (`vMin` or `uMax`) so WebGL can cache the animated garage door overlay on a tiny ~36×28 sprite.
+ */
+export function computeAnimatedGarageDoorBounds(
+  b: Building
+): AnimatedGarageDoorWorldBounds | null {
+  if (b.typ !== 'garaz') return null;
+  if (b.streetSide !== 'vMin' && b.streetSide !== 'uMax') return null;
+
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const doorOnRight = b.streetSide === 'uMax';
+  const doorTop = Math.min(h - 3.6, h * 0.74) + 1.2;
+
+  const p0 = doorOnRight ? isoPtZ(u1, v0, 0) : isoPtZ(u0, v0, 0);
+  const p1 = doorOnRight ? isoPtZ(u1, v1, 0) : isoPtZ(u1, v0, 0);
+  const p2 = doorOnRight ? isoPtZ(u1, v1, doorTop) : isoPtZ(u1, v0, doorTop);
+  const p3 = doorOnRight ? isoPtZ(u1, v0, doorTop) : isoPtZ(u0, v0, doorTop);
+
+  const pad = 4;
+  const minX = Math.floor(Math.min(p0.x, p1.x, p2.x, p3.x) - pad);
+  const maxX = Math.ceil(Math.max(p0.x, p1.x, p2.x, p3.x) + pad);
+  const minY = Math.floor(Math.min(p0.y, p1.y, p2.y, p3.y) - pad);
+  const maxY = Math.ceil(Math.max(p0.y, p1.y, p2.y, p3.y) + pad);
+
+  return {
+    minX,
+    minY,
+    worldWidth: Math.max(2, maxX - minX),
+    worldHeight: Math.max(2, maxY - minY),
+  };
+}
+
+/**
+ * Renders ONLY the animated rising/closing garage door overlay (`openProgress` in `(0..1]`)
+ * directly aligned over the static residential garage wall (`vMin` or `uMax`).
+ * Zero cost for closed garages (`openProgress <= 0.001`).
+ */
+export function drawAnimatedGarageDoorOverlay(
+  ctx: CanvasRenderingContext2D,
+  b: Building,
+  openProgress: number,
+  invScale = 1
+): void {
+  if (b.typ !== 'garaz' || openProgress <= 0.001) return;
+  if (b.streetSide !== 'vMin' && b.streetSide !== 'uMax') return;
+
+  const t = openProgress >= 1 ? 1 : openProgress;
+  const variant = Math.abs(b.colorVariant) % 8;
+  const { uMin: u0, uMax: u1, vMin: v0, vMax: v1, height: h } = b;
+  const lenU = u1 - u0;
+  const lenV = v1 - v0;
+  const ink = '#1e293b';
+  const doorOnRight = b.streetSide === 'uMax';
+  const frontLen = doorOnRight ? lenV : lenU;
+  const isLargeGarage = frontLen >= 23;
+  const doorTop = Math.min(h - 3.6, h * 0.74);
+
+  const doorStyle: 'modern_sectional' | 'ribbed_tilt' | 'vintage_double' =
+    variant === 0 || variant === 3 || variant === 7
+      ? 'modern_sectional'
+      : variant === 1 || variant === 4 || variant === 5
+        ? 'ribbed_tilt'
+        : 'vintage_double';
+
+  const wallPt = (onRight: boolean, f: number, z: number, out = 0) =>
+    onRight ? isoPtZ(u1 + out, v0 + lenV * f, z) : isoPtZ(u0 + lenU * f, v0 - out, z);
+
+  const drawWallQuad = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    z0: number,
+    z1: number,
+    fill?: string,
+    stroke?: string,
+    lw = 0.85,
+    out = 0
+  ) => {
+    drawIsoQuad(
+      ctx,
+      [
+        wallPt(onRight, f0, z0, out),
+        wallPt(onRight, f1, z0, out),
+        wallPt(onRight, f1, z1, out),
+        wallPt(onRight, f0, z1, out),
+      ],
+      fill,
+      stroke,
+      lw * invScale
+    );
+  };
+
+  const drawAnimatedSingleBay = (
+    onRight: boolean,
+    f0: number,
+    f1: number,
+    zTop: number,
+    style: 'modern_sectional' | 'ribbed_tilt' | 'vintage_double'
+  ) => {
+    const z0 = 0.5;
+    const doorH = Math.max(2, zTop - z0);
+    const fillL =
+      style === 'modern_sectional'
+        ? variant === 0
+          ? '#f1f5f9'
+          : '#3b485b'
+        : style === 'ribbed_tilt'
+          ? variant === 1
+            ? '#ddd8ce'
+            : variant === 4
+              ? '#cbd5e1'
+              : '#a7b29c'
+          : variant === 2
+            ? '#527885'
+            : '#44694f';
+    const fillR =
+      style === 'modern_sectional'
+        ? variant === 0
+          ? '#d6dee8'
+          : '#263141'
+        : style === 'ribbed_tilt'
+          ? variant === 1
+            ? '#bfb9ad'
+            : variant === 4
+              ? '#9fb0c4'
+              : '#87937d'
+          : variant === 2
+            ? '#3c5b66'
+            : '#314e3a';
+
+    // 1. Outer recessed frame & deep dark garage interior opening
+    drawWallQuad(onRight, f0 - 0.025, f1 + 0.025, z0, zTop + 0.6, '#334155', ink, 0.85);
+    drawWallQuad(onRight, f0, f1, z0, zTop, '#090f1d', ink, 0.85);
+
+    // Subtle interior concrete floor strip & recessed side jamb depth inside the dark bay
+    const span = f1 - f0;
+    const floorTop = Math.min(zTop, z0 + 2.3);
+    drawWallQuad(onRight, f0, f1, z0, floorTop, onRight ? '#1e293b' : '#293548');
+    drawWallQuad(onRight, f0, f0 + span * 0.09, z0, zTop, 'rgba(30, 41, 59, 0.52)');
+    drawWallQuad(onRight, f1 - span * 0.09, f1, z0, zTop, 'rgba(15, 23, 42, 0.6)');
+
+    // 2. Smoothly lifted door panel sliding upward into the header (leaving ~10% bottom lip at t=1)
+    const bottomZ = z0 + doorH * t * 0.9;
+    const visibleDoorH = zTop - bottomZ;
+    if (visibleDoorH > 0.35) {
+      drawWallQuad(onRight, f0, f1, bottomZ, zTop, onRight ? fillR : fillL, ink, 0.85);
+
+      if (style === 'modern_sectional') {
+        ctx.strokeStyle = variant === 0 ? 'rgba(30, 41, 59, 0.36)' : 'rgba(248, 250, 252, 0.2)';
+        ctx.lineWidth = 0.7 * invScale;
+        ctx.beginPath();
+        for (let row = 1; row <= 3; row++) {
+          const z = bottomZ + (doorH * row) / 4;
+          if (z <= bottomZ + 0.4 || z >= zTop - 0.4) continue;
+          const a = wallPt(onRight, f0, z);
+          const c = wallPt(onRight, f1, z);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+        }
+        ctx.stroke();
+
+        // Frosted transom lites rise out of sight as the door nears full open
+        const liteZ0 = bottomZ + doorH - 3.0;
+        const liteZ1 = bottomZ + doorH - 1.1;
+        if (liteZ0 < zTop - 0.6) {
+          const clampedZ1 = Math.min(zTop - 0.3, liteZ1);
+          if (clampedZ1 - liteZ0 > 0.5) {
+            const liteCount = span > 0.5 ? 4 : 3;
+            for (let i = 0; i < liteCount; i++) {
+              const lf0 = f0 + span * (0.08 + (i / liteCount) * 0.84);
+              const lf1 = lf0 + span * ((0.84 / liteCount) * 0.72);
+              drawWallQuad(
+                onRight,
+                lf0,
+                lf1,
+                liteZ0,
+                clampedZ1,
+                onRight ? '#7dd3fc' : '#bae6fd',
+                ink,
+                0.6
+              );
+            }
+          }
+        }
+      } else if (style === 'ribbed_tilt') {
+        ctx.strokeStyle = 'rgba(30, 41, 59, 0.34)';
+        ctx.lineWidth = 0.65 * invScale;
+        ctx.beginPath();
+        const flutes = Math.max(4, Math.round(span * 10));
+        for (let i = 1; i < flutes; i++) {
+          const f = f0 + (span * i) / flutes;
+          const a = wallPt(onRight, f, bottomZ + 0.25);
+          const c = wallPt(onRight, f, zTop - 0.25);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(c.x, c.y);
+        }
+        ctx.stroke();
+        drawWallQuad(
+          onRight,
+          f0,
+          f1,
+          bottomZ,
+          Math.min(zTop, bottomZ + 1.2),
+          'rgba(30, 41, 59, 0.22)'
+        );
+      } else {
+        const fMid = (f0 + f1) * 0.5;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 0.9 * invScale;
+        ctx.beginPath();
+        const mb = wallPt(onRight, fMid, bottomZ);
+        const mt = wallPt(onRight, fMid, zTop);
+        ctx.moveTo(mb.x, mb.y);
+        ctx.lineTo(mt.x, mt.y);
+        ctx.stroke();
+      }
+
+      // Crisp dark underside shadow lip along the lifted bottom edge of the door
+      drawWallQuad(
+        onRight,
+        f0,
+        f1,
+        Math.max(z0, bottomZ - 0.55),
+        bottomZ,
+        '#020617'
+      );
+    }
+  };
+
+  if (isLargeGarage) {
+    if (variant % 2 === 0) {
+      drawAnimatedSingleBay(doorOnRight, 0.08, 0.45, doorTop, doorStyle);
+      drawAnimatedSingleBay(doorOnRight, 0.55, 0.92, doorTop, doorStyle);
+    } else {
+      drawAnimatedSingleBay(doorOnRight, 0.07, 0.67, doorTop, 'modern_sectional');
+    }
+  } else {
+    drawAnimatedSingleBay(doorOnRight, 0.14, 0.86, doorTop, doorStyle);
+  }
+}
+
 /**
  * Detailed isometric 3D vector renderer for single-family houses (`typ: 'dom'`).
  * Implements 3 distinct architectural eras across 8 deterministic style variants (`colorVariant % 8`)

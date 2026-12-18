@@ -1,3 +1,4 @@
+import type { Building } from '../types/building';
 import type { Point, RoadGraph, RoadNode } from '../types/roadGraph';
 import {
   PROCEDURAL_BUILDINGS,
@@ -10,9 +11,12 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   ROUNDABOUTS,
+  U_STREETS,
+  V_STREETS,
   canvasToIso,
   isPointInsideMap,
   isoToCanvas,
+  streetCoversValue,
 } from './cityMap';
 import type { WorldViewBounds } from './cityRenderer/types';
 import {
@@ -65,6 +69,19 @@ export interface NpcTrafficObstacle {
   isOffLane?: boolean;
   /** True when a city bus is actively merging back onto the lane out of a bay */
   isMergingOut?: boolean;
+  /** Optional current speed in px/s (used to distinguish moving cross-traffic from queued vehicles) */
+  speed?: number;
+}
+
+export interface AnimatedGarageDoorState {
+  garageId: string;
+  building: Building;
+  /** Door open progress in [0..1]: 0 = closed, 1 = fully lifted */
+  progress: number;
+  /** Desired target state (0 = closing/closed, 1 = opening/open) */
+  target: 0 | 1;
+  /** True when the garage door sits on a viewer-facing wall (`vMin` or `uMax`) */
+  hasVisibleDoor: boolean;
 }
 
 export interface NpcCompiledPath {
@@ -86,8 +103,33 @@ interface BorderPortal {
   edgeAngle: number;
 }
 
+interface IntersectionNodeInfo {
+  id: string;
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+  /** Priority rank of street running along ±u (3 = avenue, 2 = local, 1 = access) */
+  alongUClassRank: number;
+  /** Priority rank of street running along ±v (3 = avenue, 2 = local, 1 = access) */
+  alongVClassRank: number;
+  /** Half-width in iso u units of the street running along ±v */
+  halfBoxU: number;
+  /** Half-width in iso v units of the street running along ±u */
+  halfBoxV: number;
+  isMixedPriority: boolean;
+  /** Single-winner anti-deadlock state (updated in-place, zero per-frame allocations) */
+  releaseCarId: number;
+  releaseTimer: number;
+  bestWaitCarId: number;
+  bestWaitScore: number;
+  boxOccupied: boolean;
+}
+
 interface PublicParkingLotEntry {
   network: ParkingNavNetwork;
+  /** True for apartment-block courtyard lots (`kind === 'courtyard'`), false for commercial market lots */
+  isResidential: boolean;
   entryEdge: [string, string];
   entryRoadPoint: Point;
   exitEdge: [string, string];
@@ -97,7 +139,9 @@ interface PublicParkingLotEntry {
 
 interface ResidentGarageEntry {
   garageId: string;
+  building: Building;
   drivewayId: string;
+  hasVisibleDoor: boolean;
   doorPoint: Point;
   mouthPoint: Point;
   roadPoint: Point;
@@ -162,8 +206,13 @@ export interface NpcCarEntity {
   assignedGarageId: string | null;
   /** Daily commute schedule (minutes of day) for resident garage cars */
   morningDepartMin: number;
+  /** Optional midday short return/departure minutes (-1 when resident stays out all day) */
+  middayReturnMin: number;
+  middayDepartMin: number;
   eveningReturnMin: number;
   lastDepartedDay: number;
+  lastMiddayReturnedDay: number;
+  lastMiddayDepartedDay: number;
   lastReturnedDay: number;
   /** Assigned supermarket building ID while a supply van is en route / unloading / exiting */
   assignedSupplyBuildingId: string | null;
@@ -177,12 +226,18 @@ export interface NpcTrafficState {
   publicGraph: RoadGraph;
   residentGraph: RoadGraph;
   portals: BorderPortal[];
+  intersections: IntersectionNodeInfo[];
   parkingLots: PublicParkingLotEntry[];
   parkingLotById: Map<string, PublicParkingLotEntry>;
   occupiedParkingSpotIds: Set<string>;
   occupiedCountByLotId: Map<string, number>;
   garages: ResidentGarageEntry[];
   garageById: Map<string, ResidentGarageEntry>;
+  /** Pre-allocated door animation records for every resident garage (0 per-frame allocs) */
+  garageDoorEntries: AnimatedGarageDoorState[];
+  garageDoorById: Map<string, AnimatedGarageDoorState>;
+  /** Reusable list of ONLY currently animating/open visible garage doors (`progress > 0.001`) */
+  activeGarageDoors: AnimatedGarageDoorState[];
   supplyBays: SupermarketBayEntry[];
   supplyBayByBuildingId: Map<string, SupermarketBayEntry>;
   occupiedSupplyBuildingIds: Set<string>;
@@ -216,11 +271,14 @@ const NPC_CAR_BODY_TYPES: readonly NpcCarBodyType[] = [
 
 const DEFAULT_DESKTOP_DRIVING_CAR_COUNT = 14;
 const DEFAULT_MOBILE_DRIVING_CAR_COUNT = 11;
-const RESIDENT_GARAGE_CAR_COUNT = 7; // within 6–8 range
+const RESIDENT_GARAGE_CAR_COUNT = 13; // 12–14 spread across house neighborhoods (0 CPU while in_garage)
 const SUPPLY_VAN_POOL_COUNT = 3; // 2–3 external supermarket supply vans
 const MIN_FREE_PARKING_SPOTS_FOR_PLAYER = 3;
-const TARGET_PARKING_FILL_RATIO = 0.28; // 25–30% natural occupancy
-const MAX_TOTAL_PARKED_CARS = 28;
+const MAX_TOTAL_PARKED_CARS = 68;
+const DAY_RESIDENTIAL_PARKING_FILL = 0.26;
+const DAY_COMMERCIAL_PARKING_FILL = 0.32;
+const NIGHT_RESIDENTIAL_PARKING_FILL = 0.65; // ~55–70% overnight occupancy under apartment blocks
+const GARAGE_DOOR_ANIM_SPEED = 1.15; // ~0.87s smooth open/close transition
 
 const CAR_HALF_LENGTH = 8.2;
 const CAR_HALF_WIDTH = 4.1;
@@ -228,14 +286,14 @@ const SUPPLY_VAN_HALF_LENGTH = 9.1;
 const SUPPLY_VAN_HALF_WIDTH = 4.4;
 const MIN_SPAWN_SPACING = 62;
 
-const AVENUE_BASE_SPEED = 145; // ~133..157 px/s with per-car multiplier
+const AVENUE_BASE_SPEED = 142; // ~131..153 px/s with per-car multiplier
 const LOCAL_BASE_SPEED = 108; // ~99..117 px/s with per-car multiplier
 const ROUNDABOUT_BASE_SPEED = 92; // smooth roundabout ring cruising speed
-const SUPPLY_VAN_AVENUE_SPEED = 128;
+const SUPPLY_VAN_AVENUE_SPEED = 126;
 const SUPPLY_VAN_LOCAL_SPEED = 96;
 const SUPPLY_VAN_ROUNDABOUT_SPEED = 84;
 const PARKING_AISLE_SPEED = 46;
-const DRIVEWAY_MANEUVER_SPEED = 38;
+const DRIVEWAY_MANEUVER_SPEED = 36;
 
 const FOLLOW_DIST_CAR = 44;
 const FOLLOW_DIST_LARGE = 50;
@@ -244,15 +302,15 @@ const FOLLOW_STOP_LARGE = 27;
 const FOLLOW_LATERAL_CAR = 9.5;
 const FOLLOW_LATERAL_LARGE = 11.5;
 
-const EXIT_MOUTH_CLEARANCE_RADIUS = 34;
+const EXIT_MOUTH_CLEARANCE_RADIUS = 38;
 const EXIT_MOUTH_YIELD_MAX_SEC = 4.8;
 const ROUNDABOUT_YIELD_DIST_MIN = 86;
 const ROUNDABOUT_YIELD_DIST_MAX = 108;
 const ROUNDABOUT_CONFLICT_RADIUS = 68;
-const DEADLOCK_TIMEOUT_SEC = 2.2;
-const DEADLOCK_RELEASE_SEC = 1.4;
+const DEADLOCK_TIMEOUT_SEC = 1.8;
+const DEADLOCK_RELEASE_SEC = 2.2;
 
-const PORTAL_LEAD_EXTENSION_PX = 76;
+const PORTAL_LEAD_EXTENSION_PX = 108;
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -437,6 +495,103 @@ function discoverBorderPortals(
 }
 
 /**
+ * Precomputes all non-roundabout 3-way & 4-way street intersections once on graph init/rebuild,
+ * classifying incident U-axis and V-axis road ranks (avenue = 3, local = 2, access = 1) so
+ * right-of-way checks run with zero per-frame allocations.
+ */
+function discoverIntersections(
+  residentGraph: RoadGraph,
+  nodeMap: Map<string, RoadNode>
+): IntersectionNodeInfo[] {
+  const neighborsById = new Map<string, RoadNode[]>();
+  const linkNeighbor = (aId: string, b: RoadNode) => {
+    let list = neighborsById.get(aId);
+    if (!list) {
+      list = [];
+      neighborsById.set(aId, list);
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === b.id) return;
+    }
+    list.push(b);
+  };
+
+  for (let i = 0; i < residentGraph.edges.length; i++) {
+    const [aId, bId] = residentGraph.edges[i];
+    const a = nodeMap.get(aId);
+    const b = nodeMap.get(bId);
+    if (!a || !b) continue;
+    linkNeighbor(aId, b);
+    linkNeighbor(bId, a);
+  }
+
+  const intersections: IntersectionNodeInfo[] = [];
+  for (let i = 0; i < residentGraph.nodes.length; i++) {
+    const n = residentGraph.nodes[i];
+    if (n.kind === 'endpoint' || n.id.startsWith('ep_') || n.id === 'base' || n.kind === 'base') {
+      continue;
+    }
+    const nbs = neighborsById.get(n.id);
+    if (!nbs || nbs.length < 3) continue;
+
+    const iso = canvasToIso(n.x, n.y);
+
+    // Exclude roundabout ring nodes and immediate roundabout approaches (handled by checkRoundaboutYield)
+    let nearRoundabout = false;
+    for (let r = 0; r < ROUNDABOUTS.length; r++) {
+      const rb = ROUNDABOUTS[r];
+      if (Math.hypot(iso.u - rb.u, iso.v - rb.v) <= rb.outerSidewalkRadius + 24) {
+        nearRoundabout = true;
+        break;
+      }
+    }
+    if (nearRoundabout) continue;
+
+    let alongUClassRank = 0;
+    let alongVClassRank = 0;
+    for (let k = 0; k < nbs.length; k++) {
+      const nb = nbs[k];
+      const nbIso = canvasToIso(nb.x, nb.y);
+      const du = Math.abs(nbIso.u - iso.u);
+      const dv = Math.abs(nbIso.v - iso.v);
+      const spec = classifyRoadSegment(n, nb);
+      const rank = spec.roadClass === 'avenue' ? 3 : spec.roadClass === 'access' ? 1 : 2;
+      if (du >= dv) {
+        if (rank > alongUClassRank) alongUClassRank = rank;
+      } else {
+        if (rank > alongVClassRank) alongVClassRank = rank;
+      }
+    }
+
+    if (alongUClassRank === 0 && alongVClassRank === 0) continue;
+    const safeU = alongUClassRank || 2;
+    const safeV = alongVClassRank || 2;
+    const halfBoxU = safeV >= 3 ? 26 : safeV === 2 ? 16 : 11;
+    const halfBoxV = safeU >= 3 ? 26 : safeU === 2 ? 16 : 11;
+
+    intersections.push({
+      id: n.id,
+      x: n.x,
+      y: n.y,
+      u: iso.u,
+      v: iso.v,
+      alongUClassRank: safeU,
+      alongVClassRank: safeV,
+      halfBoxU,
+      halfBoxV,
+      isMixedPriority: safeU !== safeV,
+      releaseCarId: -1,
+      releaseTimer: 0,
+      bestWaitCarId: -1,
+      bestWaitScore: -Infinity,
+      boxOccupied: false,
+    });
+  }
+
+  return intersections;
+}
+
+/**
  * Discovers all public market & courtyard parking lots (excluding Bus Station and Base fleet lot)
  * that have > MIN_FREE_PARKING_SPOTS_FOR_PLAYER stalls and valid street connections.
  */
@@ -469,6 +624,7 @@ function discoverPublicParkingLots(graph: RoadGraph): PublicParkingLotEntry[] {
 
     result.push({
       network: net,
+      isResidential: net.kind === 'courtyard',
       entryEdge: entryNode.roadConnection.edge,
       entryRoadPoint: { x: entryNode.x, y: entryNode.y },
       exitEdge: exitNode.roadConnection.edge,
@@ -482,7 +638,8 @@ function discoverPublicParkingLots(graph: RoadGraph): PublicParkingLotEntry[] {
 
 /**
  * Matches procedural residential garages (`typ === 'garaz'`) with their `PROCEDURAL_GARAGE_DRIVEWAYS`
- * and selects 6–8 spatially well-spread garages with valid road access for resident commuter cars.
+ * and selects 13 spatially well-spread garages (preferring viewer-facing doors `vMin`/`uMax`)
+ * with valid road access for resident commuter cars.
  */
 function discoverResidentGarages(
   residentGraph: RoadGraph,
@@ -496,7 +653,8 @@ function discoverResidentGarages(
     if (m) drivewayBySeq.set(m[1], dw);
   }
 
-  const allCandidates: ResidentGarageEntry[] = [];
+  const visibleCandidates: ResidentGarageEntry[] = [];
+  const hiddenCandidates: ResidentGarageEntry[] = [];
   const samplePortalId = portals[0].nodeId;
 
   for (let i = 0; i < PROCEDURAL_BUILDINGS.length; i++) {
@@ -546,32 +704,47 @@ function discoverResidentGarages(
 
     const exitAngle = Math.atan2(mouthPoint.y - doorPoint.y, mouthPoint.x - doorPoint.x);
     const entryAngle = normalizeAngle(exitAngle + Math.PI);
+    const hasVisibleDoor = side === 'vMin' || side === 'uMax';
 
-    allCandidates.push({
+    const entry: ResidentGarageEntry = {
       garageId: b.id,
+      building: b,
       drivewayId: dw.id,
+      hasVisibleDoor,
       doorPoint,
       mouthPoint,
       roadPoint: roadSnap.point,
       roadEdge: roadSnap.edge,
       exitAngle,
       entryAngle,
-    });
+    };
+
+    if (hasVisibleDoor) {
+      visibleCandidates.push(entry);
+    } else {
+      hiddenCandidates.push(entry);
+    }
   }
 
-  if (allCandidates.length <= RESIDENT_GARAGE_CAR_COUNT) {
-    return allCandidates;
+  // Prioritize garages whose animated doors face the player camera (`vMin` or `uMax`)
+  const primaryPool =
+    visibleCandidates.length >= RESIDENT_GARAGE_CAR_COUNT
+      ? visibleCandidates
+      : [...visibleCandidates, ...hiddenCandidates];
+
+  if (primaryPool.length <= RESIDENT_GARAGE_CAR_COUNT) {
+    return primaryPool;
   }
 
-  // Greedy farthest-point spread so selected 7 resident garages cover different neighborhoods
-  const selected: ResidentGarageEntry[] = [allCandidates[0]];
+  // Greedy farthest-point spread so all 13 resident garages evenly cover every house neighborhood
+  const selected: ResidentGarageEntry[] = [primaryPool[0]];
   const used = new Set<number>([0]);
   while (selected.length < RESIDENT_GARAGE_CAR_COUNT) {
     let bestIdx = -1;
     let bestMinDist = -1;
-    for (let i = 0; i < allCandidates.length; i++) {
+    for (let i = 0; i < primaryPool.length; i++) {
       if (used.has(i)) continue;
-      const cand = allCandidates[i];
+      const cand = primaryPool[i];
       let minD = Infinity;
       for (let j = 0; j < selected.length; j++) {
         const d = distPt(cand.mouthPoint, selected[j].mouthPoint);
@@ -584,7 +757,7 @@ function discoverResidentGarages(
     }
     if (bestIdx < 0) break;
     used.add(bestIdx);
-    selected.push(allCandidates[bestIdx]);
+    selected.push(primaryPool[bestIdx]);
   }
 
   return selected;
@@ -633,15 +806,119 @@ function discoverSupermarketBays(
   return result;
 }
 
+/**
+ * Classifies a lane-offset road segment accurately (handling 2-lane avenue right-lane offsets of ±19.2u).
+ */
+function classifyOffsetRoadClass(a: Point, b: Point): 'roundabout' | 'avenue' | 'local' {
+  const aIso = canvasToIso(a.x, a.y);
+  const bIso = canvasToIso(b.x, b.y);
+  const midU = (aIso.u + bIso.u) * 0.5;
+  const midV = (aIso.v + bIso.v) * 0.5;
+
+  for (let r = 0; r < ROUNDABOUTS.length; r++) {
+    const rb = ROUNDABOUTS[r];
+    const dist = Math.hypot(midU - rb.u, midV - rb.v);
+    if (dist >= rb.innerCurbRadius - 6 && dist <= rb.outerAsphaltRadius + 6) {
+      return 'roundabout';
+    }
+  }
+
+  const du = Math.abs(bIso.u - aIso.u);
+  const dv = Math.abs(bIso.v - aIso.v);
+  if (dv >= du) {
+    for (let i = 0; i < U_STREETS.length; i++) {
+      const us = U_STREETS[i];
+      if (
+        us.kind === 'avenue' &&
+        Math.abs(midU - us.coord) <= us.asphaltWidth * 0.5 + 3 &&
+        streetCoversValue(us, midV)
+      ) {
+        return 'avenue';
+      }
+    }
+  } else {
+    for (let i = 0; i < V_STREETS.length; i++) {
+      const vs = V_STREETS[i];
+      if (
+        vs.kind === 'avenue' &&
+        Math.abs(midV - vs.coord) <= vs.asphaltWidth * 0.5 + 3 &&
+        streetCoversValue(vs, midU)
+      ) {
+        return 'avenue';
+      }
+    }
+  }
+
+  return 'local';
+}
+
+/**
+ * Rounds sharp interior corners on parking-aisle & driveway polylines with small 3-point
+ * quadratic Bezier fillets so vehicles curve smoothly into stalls, aisles, and garage driveways.
+ */
+function smoothManeuverCorners(pts: readonly Point[]): Point[] {
+  if (pts.length < 3) {
+    return pts.map((p) => ({ x: p.x, y: p.y }));
+  }
+  const out: Point[] = [{ x: pts[0].x, y: pts[0].y }];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len2 = Math.hypot(dx2, dy2);
+    if (len1 < 3 || len2 < 3) {
+      out.push({ x: curr.x, y: curr.y });
+      continue;
+    }
+    const dot = (dx1 * dx2 + dy1 * dy2) / (len1 * len2);
+    if (dot > 0.8) {
+      out.push({ x: curr.x, y: curr.y });
+      continue;
+    }
+    const fillet = Math.min(7.5, len1 * 0.36, len2 * 0.36);
+    const p0x = curr.x - (dx1 / len1) * fillet;
+    const p0y = curr.y - (dy1 / len1) * fillet;
+    const p2x = curr.x + (dx2 / len2) * fillet;
+    const p2y = curr.y + (dy2 / len2) * fillet;
+    for (let s = 0; s <= 3; s++) {
+      const t = s / 3;
+      const mt = 1 - t;
+      out.push({
+        x: mt * mt * p0x + 2 * mt * t * curr.x + t * t * p2x,
+        y: mt * mt * p0y + 2 * mt * t * curr.y + t * t * p2y,
+      });
+    }
+  }
+  out.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y });
+  return out;
+}
+
 function compileOpenPath(
   rawPoints: readonly Point[],
   mode: 'road_car' | 'road_van' | 'parking_aisle' | 'driveway'
 ): NpcCompiledPath | null {
   if (rawPoints.length < 2) return null;
-  const clean: Point[] = [{ x: rawPoints[0].x, y: rawPoints[0].y }];
+  const deduped: Point[] = [{ x: rawPoints[0].x, y: rawPoints[0].y }];
   for (let i = 1; i < rawPoints.length; i++) {
-    if (distPt(clean[clean.length - 1], rawPoints[i]) >= 0.75) {
-      clean.push({ x: rawPoints[i].x, y: rawPoints[i].y });
+    if (distPt(deduped[deduped.length - 1], rawPoints[i]) >= 0.75) {
+      deduped.push({ x: rawPoints[i].x, y: rawPoints[i].y });
+    }
+  }
+  if (deduped.length < 2) return null;
+
+  const rawClean =
+    mode === 'parking_aisle' || mode === 'driveway'
+      ? smoothManeuverCorners(deduped)
+      : deduped;
+  const clean: Point[] = [rawClean[0]];
+  for (let i = 1; i < rawClean.length; i++) {
+    if (distPt(clean[clean.length - 1], rawClean[i]) >= 0.25) {
+      clean.push(rawClean[i]);
     }
   }
   if (clean.length < 2) return null;
@@ -662,19 +939,19 @@ function compileOpenPath(
     } else if (mode === 'driveway') {
       baseSpeed = DRIVEWAY_MANEUVER_SPEED;
     } else {
-      const spec = classifyRoadSegment(a, b);
+      const roadClass = classifyOffsetRoadClass(a, b);
       if (mode === 'road_van') {
         baseSpeed =
-          spec.roadClass === 'roundabout'
+          roadClass === 'roundabout'
             ? SUPPLY_VAN_ROUNDABOUT_SPEED
-            : spec.roadClass === 'avenue'
+            : roadClass === 'avenue'
               ? SUPPLY_VAN_AVENUE_SPEED
               : SUPPLY_VAN_LOCAL_SPEED;
       } else {
         baseSpeed =
-          spec.roadClass === 'roundabout'
+          roadClass === 'roundabout'
             ? ROUNDABOUT_BASE_SPEED
-            : spec.roadClass === 'avenue'
+            : roadClass === 'avenue'
               ? AVENUE_BASE_SPEED
               : LOCAL_BASE_SPEED;
       }
@@ -685,7 +962,7 @@ function compileOpenPath(
     totalLength += len;
   }
 
-  if (totalLength < 2) return null;
+  if (totalLength < 2 || segLengths.length === 0) return null;
 
   return {
     points: clean,
@@ -698,7 +975,7 @@ function compileOpenPath(
 
 /**
  * Extends the start or end of a road polyline smoothly off the map edge so vehicles
- * appear from and vanish beyond the visible city boundary without popping in mid-road.
+ * appear from and vanish cleanly beyond the visible city boundary without stalling or popping.
  */
 function extendPortalRoadPoints(
   pts: Point[],
@@ -713,7 +990,7 @@ function extendPortalRoadPoints(
     const dx = p0.x - p1.x;
     const dy = p0.y - p1.y;
     const len = Math.hypot(dx, dy);
-    if (len > 1 && !isPointInsideMap(p0, 95)) {
+    if (len > 1 && !isPointInsideMap(p0, 150)) {
       out.unshift({
         x: p0.x + (dx / len) * PORTAL_LEAD_EXTENSION_PX,
         y: p0.y + (dy / len) * PORTAL_LEAD_EXTENSION_PX,
@@ -726,7 +1003,7 @@ function extendPortalRoadPoints(
     const dx = pn.x - prev.x;
     const dy = pn.y - prev.y;
     const len = Math.hypot(dx, dy);
-    if (len > 1 && !isPointInsideMap(pn, 95)) {
+    if (len > 1 && !isPointInsideMap(pn, 150)) {
       out.push({
         x: pn.x + (dx / len) * PORTAL_LEAD_EXTENSION_PX,
         y: pn.y + (dy / len) * PORTAL_LEAD_EXTENSION_PX,
@@ -831,26 +1108,6 @@ function isPointOutsideView(
   );
 }
 
-function isAreaClearOfVehicles(
-  x: number,
-  y: number,
-  radius: number,
-  allObstacles: readonly NpcTrafficObstacle[],
-  ignoreId?: string
-): boolean {
-  const rSq = radius * radius;
-  for (let i = 0; i < allObstacles.length; i++) {
-    const o = allObstacles[i];
-    if (o.isOffLane || (ignoreId && o.id === ignoreId)) continue;
-    const dx = o.x - x;
-    const dy = o.y - y;
-    if (dx * dx + dy * dy < rSq) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function isAreaClearOfPoints(
   x: number,
   y: number,
@@ -940,28 +1197,141 @@ function pickExitPortal(
   return pool[Math.floor(nextRand(state) * pool.length)];
 }
 
+interface ParkingDemandProfile {
+  residentialFill: number;
+  commercialFill: number;
+  parkingProbability: number;
+  isEveningOrNight: boolean;
+}
+
 /**
- * Picks a random free parking spot across public market/courtyard lots, strictly leaving
- * at least `MIN_FREE_PARKING_SPOTS_FOR_PLAYER` (3) free stalls in every lot for player vans.
+ * Computes time-of-day target parking occupancy for apartment-block courtyard lots vs commercial market lots:
+ * - Daytime (06:00–18:45): ~26% under blocks, ~32% at commercial markets
+ * - Evening & night (18:45–06:00): ramps up to ~65% under apartment blocks (overnight residents),
+ *   while commercial market lots wind down toward empty at night.
+ */
+function getParkingDemandProfile(
+  gameMinutes: number,
+  overviewMode: boolean
+): ParkingDemandProfile {
+  if (overviewMode) {
+    return {
+      residentialFill: DAY_RESIDENTIAL_PARKING_FILL,
+      commercialFill: DAY_COMMERCIAL_PARKING_FILL,
+      parkingProbability: 0.42,
+      isEveningOrNight: false,
+    };
+  }
+  const mod = getMinuteOfDay(gameMinutes);
+  if (mod >= 6 * 60 && mod < 18 * 60 + 45) {
+    return {
+      residentialFill: DAY_RESIDENTIAL_PARKING_FILL,
+      commercialFill: DAY_COMMERCIAL_PARKING_FILL,
+      parkingProbability: 0.42,
+      isEveningOrNight: false,
+    };
+  }
+  if (mod >= 18 * 60 + 45 && mod < 21 * 60 + 30) {
+    const t = (mod - (18 * 60 + 45)) / 165;
+    return {
+      residentialFill: 0.48 + t * (NIGHT_RESIDENTIAL_PARKING_FILL - 0.48),
+      commercialFill: 0.2 * (1 - t),
+      parkingProbability: 0.74,
+      isEveningOrNight: true,
+    };
+  }
+  // Late evening & night (21:30–06:00): frequent residential block parking, closed commercial markets
+  return {
+    residentialFill: NIGHT_RESIDENTIAL_PARKING_FILL,
+    commercialFill: 0,
+    parkingProbability: 0.68,
+    isEveningOrNight: true,
+  };
+}
+
+/**
+ * Computes when a parked NPC car should leave its spot:
+ * - Overnight residential cars stay under apartment blocks until staggered morning departure (06:00–08:45).
+ * - Commercial market cars stay 1.5–3.25h during daytime and gradually vacate in late evening.
+ */
+function computeParkingDepartureMinute(
+  state: NpcTrafficState,
+  lot: PublicParkingLotEntry,
+  gameMinutes: number,
+  isInitialSpawn: boolean
+): number {
+  const mod = getMinuteOfDay(gameMinutes);
+  if (lot.isResidential && (mod >= 18 * 60 + 30 || mod < 5 * 60 + 30)) {
+    const morningDay = mod >= 18 * 60 + 30 ? getGameDayIndex(gameMinutes) + 1 : getGameDayIndex(gameMinutes);
+    const morningDepart = morningDay * 1440 + 6 * 60 + Math.floor(nextRand(state) * 165); // 06:00..08:45
+    return Math.max(gameMinutes + (isInitialSpawn ? 30 : 50), morningDepart);
+  }
+  if (!lot.isResidential) {
+    const duration = isInitialSpawn
+      ? 35 + Math.floor(nextRand(state) * 140)
+      : 95 + Math.floor(nextRand(state) * 105);
+    const rawDepart = gameMinutes + duration;
+    // Encourage commercial market lots to empty out gracefully during late evening (20:45–22:15)
+    if (mod >= 18 * 60 && mod < 22 * 60 + 15) {
+      const todayClose =
+        getGameDayIndex(gameMinutes) * 1440 + 20 * 60 + 45 + Math.floor(nextRand(state) * 90);
+      return Math.max(gameMinutes + 18, Math.min(rawDepart, todayClose));
+    }
+    return rawDepart;
+  }
+  // Daytime visit to a residential block lot (2–4 hours, or staggered initial stay)
+  return isInitialSpawn
+    ? gameMinutes + 45 + Math.floor(nextRand(state) * 190)
+    : gameMinutes + 120 + Math.floor(nextRand(state) * 121);
+}
+
+/**
+ * Picks a free parking spot weighted by lot occupancy deficit vs the time-of-day profile,
+ * strictly leaving at least `MIN_FREE_PARKING_SPOTS_FOR_PLAYER` (3) free stalls in every lot.
  */
 function pickFreeParkingSpot(
-  state: NpcTrafficState
+  state: NpcTrafficState,
+  gameMinutes: number,
+  overviewMode: boolean
 ): { lot: PublicParkingLotEntry; spot: ParkingSpotNav } | null {
   if (state.occupiedParkingSpotIds.size >= MAX_TOTAL_PARKED_CARS) return null;
   if (state.parkingLots.length === 0) return null;
 
-  const eligibleLots: PublicParkingLotEntry[] = [];
+  const profile = getParkingDemandProfile(gameMinutes, overviewMode);
+  const eligibleLots: Array<{ lot: PublicParkingLotEntry; weight: number }> = [];
+  let totalWeight = 0;
+
   for (let i = 0; i < state.parkingLots.length; i++) {
     const lot = state.parkingLots[i];
+    const maxAllowed = Math.max(0, lot.network.spots.length - MIN_FREE_PARKING_SPOTS_FOR_PLAYER);
+    if (maxAllowed <= 0) continue;
+
     const used = state.occupiedCountByLotId.get(lot.network.lotId) ?? 0;
-    const free = lot.network.spots.length - used;
-    if (free > MIN_FREE_PARKING_SPOTS_FOR_PLAYER) {
-      eligibleLots.push(lot);
+    if (used >= maxAllowed) continue;
+
+    const targetRatio = lot.isResidential ? profile.residentialFill : profile.commercialFill;
+    if (targetRatio <= 0.001) continue;
+
+    const targetInLot = Math.min(maxAllowed, Math.max(1, Math.round(lot.network.spots.length * targetRatio)));
+    const deficit = targetInLot - used;
+    if (deficit <= 0) continue;
+
+    const weight = deficit * (lot.isResidential && profile.isEveningOrNight ? 2.5 : 1);
+    eligibleLots.push({ lot, weight });
+    totalWeight += weight;
+  }
+  if (eligibleLots.length === 0 || totalWeight <= 0) return null;
+
+  let pickRoll = nextRand(state) * totalWeight;
+  let chosenLot = eligibleLots[eligibleLots.length - 1].lot;
+  for (let i = 0; i < eligibleLots.length; i++) {
+    pickRoll -= eligibleLots[i].weight;
+    if (pickRoll <= 0) {
+      chosenLot = eligibleLots[i].lot;
+      break;
     }
   }
-  if (eligibleLots.length === 0) return null;
 
-  const chosenLot = eligibleLots[Math.floor(nextRand(state) * eligibleLots.length)];
   const freeSpots: ParkingSpotNav[] = [];
   for (let i = 0; i < chosenLot.network.spots.length; i++) {
     const s = chosenLot.network.spots[i];
@@ -1135,8 +1505,12 @@ function createEmptyNpcEntity(
     assignedParkingSpotId: null,
     assignedGarageId: null,
     morningDepartMin: 420,
+    middayReturnMin: -1,
+    middayDepartMin: -1,
     eveningReturnMin: 1020,
     lastDepartedDay: -999,
+    lastMiddayReturnedDay: -999,
+    lastMiddayDepartedDay: -999,
     lastReturnedDay: -999,
     assignedSupplyBuildingId: null,
     parkedUntilGameMinutes: 0,
@@ -1154,23 +1528,17 @@ function spawnCityPassengerTrip(
   gameMinutes: number,
   occupiedPts: Array<{ x: number; y: number }>,
   viewBounds: WorldViewBounds | null | undefined,
-  opts?: { spawnMidRoute?: boolean; forceTransit?: boolean }
+  opts?: { spawnMidRoute?: boolean; forceTransit?: boolean; overviewMode?: boolean }
 ): boolean {
   const spawnMidRoute = Boolean(opts?.spawnMidRoute);
-  const mod = getMinuteOfDay(gameMinutes);
-  const isNight = mod >= 22 * 60 + 30 || mod < 5 * 60 + 30;
+  const overviewMode = Boolean(opts?.overviewMode);
+  const profile = getParkingDemandProfile(gameMinutes, overviewMode);
 
-  // Decide between parking visit vs cross-city transit (keep lots at ~25–30% during daytime)
-  const totalPublicSpots = state.parkingLots.reduce((acc, l) => acc + l.network.spots.length, 0);
-  const targetParkedCount = Math.min(
-    MAX_TOTAL_PARKED_CARS,
-    Math.round(totalPublicSpots * TARGET_PARKING_FILL_RATIO)
-  );
+  // Evenings & nights actively funnel incoming cars into apartment-block courtyard lots (up to ~65% fill)
   const wantsParking =
     !opts?.forceTransit &&
-    !isNight &&
-    state.occupiedParkingSpotIds.size < targetParkedCount &&
-    nextRand(state) < 0.45;
+    state.occupiedParkingSpotIds.size < MAX_TOTAL_PARKED_CARS &&
+    nextRand(state) < profile.parkingProbability;
 
   const entryPortal = spawnMidRoute
     ? state.portals[Math.floor(nextRand(state) * state.portals.length)]
@@ -1180,7 +1548,7 @@ function spawnCityPassengerTrip(
   rotateCarAppearance(state, car);
 
   if (wantsParking) {
-    const pick = pickFreeParkingSpot(state);
+    const pick = pickFreeParkingSpot(state, gameMinutes, overviewMode);
     if (pick) {
       const roadPath = buildRoadToEdgePointPath(
         state.publicGraph,
@@ -1325,6 +1693,27 @@ function spawnSupplyVanTrip(
   return true;
 }
 
+function buildGarageDoorRecords(garages: readonly ResidentGarageEntry[]): {
+  entries: AnimatedGarageDoorState[];
+  byId: Map<string, AnimatedGarageDoorState>;
+} {
+  const entries: AnimatedGarageDoorState[] = [];
+  const byId = new Map<string, AnimatedGarageDoorState>();
+  for (let i = 0; i < garages.length; i++) {
+    const g = garages[i];
+    const rec: AnimatedGarageDoorState = {
+      garageId: g.garageId,
+      building: g.building,
+      progress: 0,
+      target: 0,
+      hasVisibleDoor: g.hasVisibleDoor,
+    };
+    entries.push(rec);
+    byId.set(g.garageId, rec);
+  }
+  return { entries, byId };
+}
+
 function populateInitialWorldVehicles(
   state: NpcTrafficState,
   gameMinutes: number,
@@ -1335,29 +1724,50 @@ function populateInitialWorldVehicles(
   state.occupiedCountByLotId.clear();
   state.occupiedSupplyBuildingIds.clear();
   state.cars = [];
+  state.activeGarageDoors.length = 0;
+  for (let i = 0; i < state.garageDoorEntries.length; i++) {
+    state.garageDoorEntries[i].progress = 0;
+    state.garageDoorEntries[i].target = 0;
+  }
+  for (let i = 0; i < state.intersections.length; i++) {
+    const inter = state.intersections[i];
+    inter.releaseCarId = -1;
+    inter.releaseTimer = 0;
+    inter.bestWaitCarId = -1;
+    inter.bestWaitScore = -Infinity;
+    inter.boxOccupied = false;
+  }
 
   if (state.portals.length === 0) return;
 
   let nextNumericId = 1;
   const occupiedRoadPts: Array<{ x: number; y: number }> = [];
+  const parkingProfile = getParkingDemandProfile(gameMinutes, overviewMode);
 
-  // 1. Pre-populate ~25–30% of public parking lots with naturally parked cars (lights off, leaving >= 3 free spots/lot)
+  // 1. Pre-populate public parking lots matching current time of day
+  //    (daytime: ~26% residential / ~32% commercial; evening & night: ~60-68% apartment-block courtyards, quiet markets)
   let totalParked = 0;
   for (let li = 0; li < state.parkingLots.length && totalParked < MAX_TOTAL_PARKED_CARS; li++) {
     const lot = state.parkingLots[li];
     const maxAllowed = Math.max(0, lot.network.spots.length - MIN_FREE_PARKING_SPOTS_FOR_PLAYER);
     if (maxAllowed <= 0) continue;
 
-    let desiredInLot = Math.round(lot.network.spots.length * TARGET_PARKING_FILL_RATIO);
-    if (desiredInLot === 0 && maxAllowed >= 2) desiredInLot = 1;
+    const targetRatio = lot.isResidential
+      ? parkingProfile.residentialFill
+      : parkingProfile.commercialFill;
+    if (targetRatio <= 0.001) continue;
+
+    let desiredInLot = Math.round(lot.network.spots.length * targetRatio);
+    if (desiredInLot === 0 && maxAllowed >= 2 && targetRatio >= 0.15) desiredInLot = 1;
     desiredInLot = Math.min(desiredInLot, maxAllowed, MAX_TOTAL_PARKED_CARS - totalParked);
     if (desiredInLot <= 0) continue;
 
-    const step = Math.max(1, Math.floor(lot.network.spots.length / desiredInLot));
+    const spotCount = lot.network.spots.length;
     let placedInLot = 0;
-    for (let s = 0; s < lot.network.spots.length && placedInLot < desiredInLot; s += step) {
+    for (let k = 0; k < desiredInLot; k++) {
+      const s = Math.min(spotCount - 1, Math.floor(((k + 0.5) * spotCount) / desiredInLot));
       const spot = lot.network.spots[s];
-      if (state.occupiedParkingSpotIds.has(spot.id)) continue;
+      if (!spot || state.occupiedParkingSpotIds.has(spot.id)) continue;
 
       const idx = state.rotationCounter++;
       const car = createEmptyNpcEntity(
@@ -1377,8 +1787,7 @@ function populateInitialWorldVehicles(
       car.assignedParkingSpotId = spot.id;
       car.speed = 0;
       car.isBraking = false;
-      // Stagger departures cleanly across 45..235 game minutes so lots refresh gradually
-      car.parkedUntilGameMinutes = gameMinutes + 45 + Math.floor(nextRand(state) * 190);
+      car.parkedUntilGameMinutes = computeParkingDepartureMinute(state, lot, gameMinutes, true);
       syncCarSpatialState(car, spot.parkPoint.x, spot.parkPoint.y, parkedAngle);
       state.cars.push(car);
       placedInLot++;
@@ -1387,11 +1796,15 @@ function populateInitialWorldVehicles(
   }
 
   // 2. General city-roaming / transit / parking-visitor passenger pool
-  const roamingPoolCount = Math.max(DEFAULT_DESKTOP_DRIVING_CAR_COUNT + 4, state.maxPoolSize);
+  //    Always allocate ample reserve inactive slots so overnight residential parking never starves driving traffic
   const desiredDriving = computeDesiredNpcCarCount(gameMinutes, maxDrivingCars, overviewMode);
+  const reserveSlots = Math.max(
+    DEFAULT_DESKTOP_DRIVING_CAR_COUNT + 8,
+    MAX_TOTAL_PARKED_CARS - totalParked + Math.max(DEFAULT_DESKTOP_DRIVING_CAR_COUNT + 6, state.maxPoolSize)
+  );
   let spawnedDriving = 0;
 
-  for (let i = 0; i < roamingPoolCount; i++) {
+  for (let i = 0; i < reserveSlots; i++) {
     const idx = state.rotationCounter++;
     const car = createEmptyNpcEntity(
       nextNumericId++,
@@ -1406,6 +1819,7 @@ function populateInitialWorldVehicles(
         if (
           spawnCityPassengerTrip(state, car, gameMinutes, occupiedRoadPts, null, {
             spawnMidRoute: true,
+            overviewMode,
           })
         ) {
           spawnedDriving++;
@@ -1415,10 +1829,11 @@ function populateInitialWorldVehicles(
     }
   }
 
-  // 3. Resident garage cars (6–8 cars permanently bound to residential garages)
+  // 3. Resident garage cars (12–14 cars permanently bound to residential house garages; 0 CPU while in_garage)
   const curDay = getGameDayIndex(gameMinutes);
   const curMod = getMinuteOfDay(gameMinutes);
-  for (let i = 0; i < state.garages.length; i++) {
+  const garageCount = state.garages.length;
+  for (let i = 0; i < garageCount; i++) {
     const garage = state.garages[i];
     const idx = state.rotationCounter++;
     const car = createEmptyNpcEntity(
@@ -1427,26 +1842,52 @@ function populateInitialWorldVehicles(
       NPC_CAR_BODY_TYPES[(i + 1) % NPC_CAR_BODY_TYPES.length],
       NPC_CAR_COLORS[(idx * 5 + i) % NPC_CAR_COLORS.length]
     );
+    const frac = garageCount > 1 ? i / (garageCount - 1) : 0.5;
     car.assignedGarageId = garage.garageId;
-    car.morningDepartMin = 6 * 60 + 45 + Math.floor((i * 115) / Math.max(1, state.garages.length - 1)); // 06:45..08:40
-    car.eveningReturnMin = 16 * 60 + Math.floor((i * 255) / Math.max(1, state.garages.length - 1)); // 16:00..20:15
+    car.morningDepartMin = 6 * 60 + 30 + Math.floor(frac * 150); // 06:30..09:00
+    car.eveningReturnMin = 17 * 60 + Math.floor(frac * 320); // 17:00..22:20
+    // ~40% of residents also make a short midday return & afternoon re-departure (11:30..14:45)
+    if (i % 3 === 0 || i % 5 === 1) {
+      car.middayReturnMin = 11 * 60 + 30 + ((i * 23) % 115); // 11:30..13:25
+      car.middayDepartMin = car.middayReturnMin + 40 + ((i * 13) % 35); // +40..74 min
+    } else {
+      car.middayReturnMin = -1;
+      car.middayDepartMin = -1;
+    }
 
-    if (overviewMode || curMod < car.morningDepartMin || curMod >= car.eveningReturnMin || curMod >= 21 * 60) {
-      // Parked hidden inside garage
+    const isMiddayAtHome =
+      car.middayReturnMin > 0 && curMod >= car.middayReturnMin && curMod < car.middayDepartMin;
+    const isNightOrAtHome =
+      overviewMode ||
+      curMod < car.morningDepartMin ||
+      curMod >= car.eveningReturnMin ||
+      curMod >= 22 * 60 + 45 ||
+      isMiddayAtHome;
+
+    if (isNightOrAtHome) {
+      // Parked hidden inside closed garage
       car.phase = 'in_garage';
       car.active = false;
       car.inGarage = true;
       car.lightsOn = false;
       car.lastDepartedDay = curMod >= car.morningDepartMin ? curDay : curDay - 1;
+      car.lastMiddayReturnedDay =
+        car.middayReturnMin > 0 && curMod >= car.middayReturnMin ? curDay : curDay - 1;
+      car.lastMiddayDepartedDay =
+        car.middayDepartMin > 0 && curMod >= car.middayDepartMin ? curDay : curDay - 1;
       car.lastReturnedDay = curMod >= car.eveningReturnMin ? curDay : curDay - 1;
       syncCarSpatialState(car, garage.doorPoint.x, garage.doorPoint.y, garage.exitAngle);
     } else {
-      // Resident already commuted out of the city for the day; will return home at eveningReturnMin
+      // Resident already commuted out for work/errands; will drive home at middayReturnMin or eveningReturnMin
       car.phase = 'inactive';
       car.active = false;
       car.inGarage = false;
       car.lightsOn = false;
       car.lastDepartedDay = curDay;
+      car.lastMiddayReturnedDay =
+        car.middayReturnMin > 0 && curMod >= car.middayDepartMin ? curDay : curDay - 1;
+      car.lastMiddayDepartedDay =
+        car.middayDepartMin > 0 && curMod >= car.middayDepartMin ? curDay : curDay - 1;
       car.lastReturnedDay = curDay - 1;
     }
 
@@ -1502,6 +1943,7 @@ export function createInitialNpcTrafficState(
   const maxPoolSize = opts?.maxPoolSize ?? DEFAULT_DESKTOP_DRIVING_CAR_COUNT;
   const { publicGraph, residentGraph, nodeMap } = buildFilteredRoadGraphs(graph);
   const portals = discoverBorderPortals(publicGraph, nodeMap);
+  const intersections = discoverIntersections(residentGraph, nodeMap);
   const parkingLots = discoverPublicParkingLots(graph);
   const parkingLotById = new Map<string, PublicParkingLotEntry>(
     parkingLots.map((l) => [l.network.lotId, l])
@@ -1510,6 +1952,7 @@ export function createInitialNpcTrafficState(
   const garageById = new Map<string, ResidentGarageEntry>(
     garages.map((g) => [g.garageId, g])
   );
+  const { entries: garageDoorEntries, byId: garageDoorById } = buildGarageDoorRecords(garages);
   const supplyBays = discoverSupermarketBays(publicGraph, portals);
   const supplyBayByBuildingId = new Map<string, SupermarketBayEntry>(
     supplyBays.map((b) => [b.buildingId, b])
@@ -1519,12 +1962,16 @@ export function createInitialNpcTrafficState(
     publicGraph,
     residentGraph,
     portals,
+    intersections,
     parkingLots,
     parkingLotById,
     occupiedParkingSpotIds: new Set<string>(),
     occupiedCountByLotId: new Map<string, number>(),
     garages,
     garageById,
+    garageDoorEntries,
+    garageDoorById,
+    activeGarageDoors: [],
     supplyBays,
     supplyBayByBuildingId,
     occupiedSupplyBuildingIds: new Set<string>(),
@@ -1560,10 +2007,15 @@ export function rebuildNpcTrafficRoutes(
   state.publicGraph = publicGraph;
   state.residentGraph = residentGraph;
   state.portals = discoverBorderPortals(publicGraph, nodeMap);
+  state.intersections = discoverIntersections(residentGraph, nodeMap);
   state.parkingLots = discoverPublicParkingLots(graph);
   state.parkingLotById = new Map(state.parkingLots.map((l) => [l.network.lotId, l]));
   state.garages = discoverResidentGarages(residentGraph, state.portals);
   state.garageById = new Map(state.garages.map((g) => [g.garageId, g]));
+  const { entries: garageDoorEntries, byId: garageDoorById } = buildGarageDoorRecords(state.garages);
+  state.garageDoorEntries = garageDoorEntries;
+  state.garageDoorById = garageDoorById;
+  state.activeGarageDoors.length = 0;
   state.supplyBays = discoverSupermarketBays(publicGraph, state.portals);
   state.supplyBayByBuildingId = new Map(state.supplyBays.map((b) => [b.buildingId, b]));
 
@@ -1572,31 +2024,152 @@ export function rebuildNpcTrafficRoutes(
 }
 
 /**
- * Reusable scratch obstacle buffer cleared each tick to avoid per-frame allocations.
+ * Zero-allocation prepared traffic obstacle record populated once per tick with precomputed
+ * isometric coordinates & unit forward vectors for fast roundabout & intersection right-of-way checks.
  */
-const reusableAllObstacles: NpcTrafficObstacle[] = [];
-const reusableOccupiedPts: Array<{ x: number; y: number }> = [];
+interface PreparedTrafficObstacle {
+  id: string;
+  numericId: number;
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+  angle: number;
+  uFwd: number;
+  vFwd: number;
+  priority: 'courier' | 'bus' | 'npc';
+  isLarge: boolean;
+  isOffLane: boolean;
+  isMergingOut: boolean;
+  speed: number;
+}
 
-/**
- * Checks whether an NPC vehicle approaching a roundabout entry must yield to any vehicle
- * circulating on the CCW roundabout ring from its left.
- */
-function checkRoundaboutYield(
-  car: NpcCarEntity,
-  allObstacles: readonly NpcTrafficObstacle[],
-  ignoreNpcYield: boolean
-): {
-  mustYield: boolean;
-  blockedByHigherPriority: boolean;
-  blockingNpcId: number | null;
-} {
-  const fx = Math.cos(car.angle);
-  const fy = Math.sin(car.angle);
+const reusablePreparedObstacles: PreparedTrafficObstacle[] = [];
+const reusableOccupiedPtsPool: Array<{ x: number; y: number }> = [];
+const reusableOccupiedPts: Array<{ x: number; y: number }> = [];
+const reusableBusyParkingLots = new Set<string>();
+
+const reusableRoundaboutResult = {
+  mustYield: false,
+  blockedByHigherPriority: false,
+  blockingNpcId: null as number | null,
+};
+
+const reusableIntersectionResult = {
+  speedFactor: 1,
+  mustYield: false,
+  blockedByHigherPriority: false,
+  blockedByBoxOccupancy: false,
+  waitingIntersection: null as IntersectionNodeInfo | null,
+};
+
+function writePreparedObstacle(
+  index: number,
+  id: string,
+  numericId: number,
+  x: number,
+  y: number,
+  u: number,
+  v: number,
+  angle: number,
+  priority: 'courier' | 'bus' | 'npc',
+  isLarge: boolean,
+  isOffLane: boolean,
+  isMergingOut: boolean,
+  speed: number
+): void {
+  const fx = Math.cos(angle);
+  const fy = Math.sin(angle);
   const rawU = fx * 0.5 + fy;
   const rawV = fx * 0.5 - fy;
   const isoLen = Math.hypot(rawU, rawV) || 1;
-  const uFwd = rawU / isoLen;
-  const vFwd = rawV / isoLen;
+
+  let slot = reusablePreparedObstacles[index];
+  if (!slot) {
+    slot = {
+      id,
+      numericId,
+      x,
+      y,
+      u,
+      v,
+      angle,
+      uFwd: rawU / isoLen,
+      vFwd: rawV / isoLen,
+      priority,
+      isLarge,
+      isOffLane,
+      isMergingOut,
+      speed,
+    };
+    reusablePreparedObstacles[index] = slot;
+    return;
+  }
+  slot.id = id;
+  slot.numericId = numericId;
+  slot.x = x;
+  slot.y = y;
+  slot.u = u;
+  slot.v = v;
+  slot.angle = angle;
+  slot.uFwd = rawU / isoLen;
+  slot.vFwd = rawV / isoLen;
+  slot.priority = priority;
+  slot.isLarge = isLarge;
+  slot.isOffLane = isOffLane;
+  slot.isMergingOut = isMergingOut;
+  slot.speed = speed;
+}
+
+function pushReusableOccupiedPoint(x: number, y: number): void {
+  const idx = reusableOccupiedPts.length;
+  let slot = reusableOccupiedPtsPool[idx];
+  if (!slot) {
+    slot = { x, y };
+    reusableOccupiedPtsPool[idx] = slot;
+  } else {
+    slot.x = x;
+    slot.y = y;
+  }
+  reusableOccupiedPts.push(slot);
+}
+
+function isAreaClearOfPreparedObstacles(
+  x: number,
+  y: number,
+  radius: number,
+  obstacles: readonly PreparedTrafficObstacle[],
+  count: number,
+  ignoreId?: string
+): boolean {
+  const rSq = radius * radius;
+  for (let i = 0; i < count; i++) {
+    const o = obstacles[i];
+    if (o.isOffLane || (ignoreId && o.id === ignoreId)) continue;
+    const dx = o.x - x;
+    const dy = o.y - y;
+    if (dx * dx + dy * dy < rSq) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Checks whether an NPC vehicle approaching a roundabout entry must yield to any vehicle
+ * circulating on the CCW roundabout ring from its left (writes to reusable scratch result).
+ */
+function checkRoundaboutYield(
+  car: NpcCarEntity,
+  uFwd: number,
+  vFwd: number,
+  obstacles: readonly PreparedTrafficObstacle[],
+  obstacleCount: number,
+  ignoreNpcYield: boolean
+): typeof reusableRoundaboutResult {
+  reusableRoundaboutResult.mustYield = false;
+  reusableRoundaboutResult.blockedByHigherPriority = false;
+  reusableRoundaboutResult.blockingNpcId = null;
 
   for (let r = 0; r < ROUNDABOUTS.length; r++) {
     const rb = ROUNDABOUTS[r];
@@ -1615,17 +2188,16 @@ function checkRoundaboutYield(
     let blockedByAny = false;
     let blockingNpcId: number | null = null;
 
-    for (let i = 0; i < allObstacles.length; i++) {
-      const obs = allObstacles[i];
+    for (let i = 0; i < obstacleCount; i++) {
+      const obs = obstacles[i];
       if (obs.isOffLane || obs.id === car.id) continue;
       if (ignoreNpcYield && obs.priority === 'npc') continue;
 
       const worldDist = Math.hypot(obs.x - car.x, obs.y - car.y);
       if (worldDist > ROUNDABOUT_CONFLICT_RADIUS) continue;
 
-      const oIso = canvasToIso(obs.x, obs.y);
-      const oDu = oIso.u - rb.u;
-      const oDv = oIso.v - rb.v;
+      const oDu = obs.u - rb.u;
+      const oDv = obs.v - rb.v;
       const oDist = Math.hypot(oDu, oDv);
       if (oDist < rb.innerCurbRadius - 6 || oDist > rb.outerAsphaltRadius + 8) continue;
 
@@ -1640,19 +2212,269 @@ function checkRoundaboutYield(
           blockedByHigherPriority = true;
           break;
         }
-        const obsNum = obs.numericId ?? 999;
-        if (blockingNpcId === null || obsNum < blockingNpcId) {
-          blockingNpcId = obsNum;
+        if (blockingNpcId === null || obs.numericId < blockingNpcId) {
+          blockingNpcId = obs.numericId;
         }
       }
     }
 
     if (blockedByAny) {
-      return { mustYield: true, blockedByHigherPriority, blockingNpcId };
+      reusableRoundaboutResult.mustYield = true;
+      reusableRoundaboutResult.blockedByHigherPriority = blockedByHigherPriority;
+      reusableRoundaboutResult.blockingNpcId = blockingNpcId;
+      return reusableRoundaboutResult;
     }
   }
 
-  return { mustYield: false, blockedByHigherPriority: false, blockingNpcId: null };
+  return reusableRoundaboutResult;
+}
+
+/**
+ * Evaluates realistic Polish intersection right-of-way rules in isotropic (u, v) space:
+ *  1. Never enter an intersection conflict box while a crossing vehicle is already inside it.
+ *  2. Always yield to player couriers and city buses on contested approaches.
+ *  3. On mixed intersections (local -> avenue, access -> local), the minor street yields to priority traffic.
+ *  4. On equal intersections (avenue x avenue, local x local), enforce the right-hand rule.
+ *  5. Left-turning vehicles yield to oncoming traffic on the same priority road.
+ *  6. Single-winner per-intersection anti-deadlock releases strictly ONE waiting car at a time.
+ */
+function checkIntersectionRightOfWay(
+  car: NpcCarEntity,
+  path: NpcCompiledPath,
+  uFwd: number,
+  vFwd: number,
+  rightU: number,
+  rightV: number,
+  intersections: readonly IntersectionNodeInfo[],
+  obstacles: readonly PreparedTrafficObstacle[],
+  obstacleCount: number
+): typeof reusableIntersectionResult {
+  reusableIntersectionResult.speedFactor = 1;
+  reusableIntersectionResult.mustYield = false;
+  reusableIntersectionResult.blockedByHigherPriority = false;
+  reusableIntersectionResult.blockedByBoxOccupancy = false;
+  reusableIntersectionResult.waitingIntersection = null;
+
+  // Vehicles already beyond the playable border exit smoothly without intersection checks
+  if (!isPointInsideMap(car, 20)) {
+    return reusableIntersectionResult;
+  }
+
+  const carAlongU = Math.abs(uFwd) >= Math.abs(vFwd);
+
+  for (let ii = 0; ii < intersections.length; ii++) {
+    const inter = intersections[ii];
+    const duToCenter = inter.u - car.u;
+    const dvToCenter = inter.v - car.v;
+    if (Math.abs(duToCenter) > 88 || Math.abs(dvToCenter) > 88) continue;
+
+    const alongToCenter = duToCenter * uFwd + dvToCenter * vFwd;
+    const approachBoxHalf = carAlongU ? inter.halfBoxU : inter.halfBoxV;
+    const ownHalfWidth = carAlongU ? inter.halfBoxV : inter.halfBoxU;
+    const stopLineDist = approachBoxHalf + 11;
+    const brakeStartDist = approachBoxHalf + 44;
+
+    if (alongToCenter < approachBoxHalf + 2 || alongToCenter > brakeStartDist) continue;
+
+    const lateralToCenter = Math.abs(duToCenter * rightU + dvToCenter * rightV);
+    if (lateralToCenter > ownHalfWidth + 8) continue;
+
+    // Skip if the car's current path terminates before reaching this intersection (e.g. turning into a parking lot)
+    if (path.totalLength - car.pathDist < alongToCenter - approachBoxHalf) continue;
+
+    const carRoadRank = carAlongU ? inter.alongUClassRank : inter.alongVClassRank;
+    const hasReleaseToken = inter.releaseCarId === car.numericId && inter.releaseTimer > 0;
+
+    // Detect if car is making a left turn through this intersection
+    const aheadDist = Math.min(path.totalLength, car.pathDist + alongToCenter + 24);
+    const aheadSample = sampleOpenPath(path, aheadDist);
+    const aFx = Math.cos(aheadSample.angle);
+    const aFy = Math.sin(aheadSample.angle);
+    const aRawU = aFx * 0.5 + aFy;
+    const aRawV = aFx * 0.5 - aFy;
+    const aIsoLen = Math.hypot(aRawU, aRawV) || 1;
+    const turnRightDot = (aRawU / aIsoLen) * rightU + (aRawV / aIsoLen) * rightV;
+    const isTurningLeft = turnRightDot < -0.45;
+
+    let hasConflict = false;
+    let conflictByHigher = false;
+    let conflictByBox = false;
+
+    for (let j = 0; j < obstacleCount; j++) {
+      const obs = obstacles[j];
+      if (obs.isOffLane || obs.id === car.id) continue;
+
+      const oDu = obs.u - inter.u;
+      const oDv = obs.v - inter.v;
+      if (Math.abs(oDu) > 106 || Math.abs(oDv) > 106) continue;
+
+      const headingDotIso = uFwd * obs.uFwd + vFwd * obs.vFwd;
+      // Same-direction vehicles are governed by Case A lane-following
+      if (headingDotIso > 0.62) continue;
+
+      const obsAlongToCenter = (inter.u - obs.u) * obs.uFwd + (inter.v - obs.v) * obs.vFwd;
+      const obsAlongU = Math.abs(obs.uFwd) >= Math.abs(obs.vFwd);
+      const obsBoxHalf = obsAlongU ? inter.halfBoxU : inter.halfBoxV;
+      const obsOwnHalf = obsAlongU ? inter.halfBoxV : inter.halfBoxU;
+      const obsRoadRank = obsAlongU ? inter.alongUClassRank : inter.alongVClassRank;
+
+      // Ignore vehicles that have already fully exited past this intersection
+      if (obsAlongToCenter < -obsBoxHalf - 6) continue;
+
+      const obsInBox =
+        Math.abs(oDu) <= inter.halfBoxU + 6 && Math.abs(oDv) <= inter.halfBoxV + 6;
+      const obsLateral = Math.abs((inter.u - obs.u) * obs.vFwd - (inter.v - obs.v) * obs.uFwd);
+
+      // Subcase I: Opposite-direction oncoming traffic (conflicts only when turning left)
+      if (headingDotIso < -0.62) {
+        if (!isTurningLeft) continue;
+        if (!obsInBox && obsLateral > obsOwnHalf + 10) continue;
+        if (obsAlongToCenter <= -obsBoxHalf - 2) continue;
+
+        if (obsInBox) {
+          hasConflict = true;
+          conflictByBox = true;
+          if (obs.priority !== 'npc') conflictByHigher = true;
+          continue;
+        }
+        const maxOncomingCheck =
+          obs.priority !== 'npc' || obs.speed >= 4 ? obsBoxHalf + 56 : obsBoxHalf + 24;
+        if (obsAlongToCenter <= maxOncomingCheck) {
+          if (obs.priority !== 'npc') {
+            hasConflict = true;
+            conflictByHigher = true;
+          } else if (!hasReleaseToken) {
+            hasConflict = true;
+          }
+        }
+        continue;
+      }
+
+      // Subcase II: Perpendicular / crossing traffic
+      if (!obsInBox && obsLateral > obsOwnHalf + 12) continue;
+
+      // Rule 1: Any vehicle physically occupying the intersection conflict box ALWAYS clears first
+      if (obsInBox) {
+        hasConflict = true;
+        conflictByBox = true;
+        inter.boxOccupied = true;
+        if (obs.priority !== 'npc') conflictByHigher = true;
+        continue;
+      }
+
+      // Rule 2: Player couriers & municipal buses always have priority over NPC traffic
+      if (obs.priority !== 'npc') {
+        if (obsAlongToCenter <= obsBoxHalf + 66) {
+          hasConflict = true;
+          conflictByHigher = true;
+        }
+        continue;
+      }
+
+      // Rule 3: Mixed-priority intersection — minor street ALWAYS yields to major priority road
+      if (carRoadRank < obsRoadRank) {
+        const maxPriorityCheck =
+          obs.speed >= 4 ? obsBoxHalf + (obsRoadRank >= 3 ? 74 : 58) : obsBoxHalf + 24;
+        if (obsAlongToCenter <= maxPriorityCheck) {
+          if (!hasReleaseToken || obs.speed >= 8) {
+            hasConflict = true;
+          }
+        }
+        continue;
+      }
+
+      // Rule 4: Major road has right-of-way over waiting side-street NPC traffic
+      if (carRoadRank > obsRoadRank) {
+        continue;
+      }
+
+      // Rule 5: Equal-priority intersection (avenue x avenue or local x local) -> Right-Hand Rule
+      const fromRightPos = oDu * rightU + oDv * rightV;
+      const headingFromRight = obs.uFwd * rightU + obs.vFwd * rightV;
+      const approachingFromRight = fromRightPos > 4 && headingFromRight < -0.45;
+      if (approachingFromRight) {
+        const maxRightCheck = obs.speed >= 4 ? obsBoxHalf + 56 : obsBoxHalf + 24;
+        if (obsAlongToCenter <= maxRightCheck && !hasReleaseToken) {
+          hasConflict = true;
+        }
+      }
+    }
+
+    if (hasConflict) {
+      const factor =
+        alongToCenter <= stopLineDist + 2
+          ? 0
+          : clamp((alongToCenter - stopLineDist) / Math.max(1, brakeStartDist - stopLineDist), 0, 1);
+
+      reusableIntersectionResult.mustYield = true;
+      if (factor < reusableIntersectionResult.speedFactor) {
+        reusableIntersectionResult.speedFactor = factor;
+      }
+      if (conflictByHigher) {
+        reusableIntersectionResult.blockedByHigherPriority = true;
+      }
+      if (conflictByBox) {
+        reusableIntersectionResult.blockedByBoxOccupancy = true;
+      }
+      if (factor < 0.08 && !reusableIntersectionResult.waitingIntersection) {
+        reusableIntersectionResult.waitingIntersection = inter;
+      }
+    }
+  }
+
+  return reusableIntersectionResult;
+}
+
+/**
+ * Advances smooth [0..1] open/close progress for resident garage doors and populates
+ * `state.activeGarageDoors` in-place with ONLY currently open/animating visible doors (0 allocs).
+ */
+function updateGarageDoors(state: NpcTrafficState, simDt: number): void {
+  const entries = state.garageDoorEntries;
+  if (entries.length === 0) return;
+
+  for (let i = 0; i < entries.length; i++) {
+    entries[i].target = 0;
+  }
+
+  for (let i = 0; i < state.cars.length; i++) {
+    const car = state.cars[i];
+    if (car.assignedGarageId === null) continue;
+    const door = state.garageDoorById.get(car.assignedGarageId);
+    if (!door) continue;
+
+    if (car.phase === 'exiting_garage' && car.pathDist < 18) {
+      door.target = 1;
+    } else if (car.phase === 'entering_garage') {
+      door.target = 1;
+    } else if (
+      car.phase === 'driving_to_target' &&
+      car.targetKind === 'garage' &&
+      car.path &&
+      car.path.totalLength - car.pathDist < 42
+    ) {
+      // Homeowner clicks remote opener as they turn onto their street / driveway
+      door.target = 1;
+    }
+  }
+
+  const delta = GARAGE_DOOR_ANIM_SPEED * Math.max(0, simDt);
+  const activeList = state.activeGarageDoors;
+  activeList.length = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const d = entries[i];
+    if (delta > 0) {
+      if (d.progress < d.target) {
+        d.progress = Math.min(1, d.progress + delta);
+      } else if (d.progress > d.target) {
+        d.progress = Math.max(0, d.progress - delta);
+      }
+    }
+    if (d.hasVisibleDoor && d.progress > 0.001) {
+      activeList.push(d);
+    }
+  }
 }
 
 function transitionVehicleToCityExit(
@@ -1725,7 +2547,6 @@ function handleVehiclePathCompleted(
       if (isPointOutsideView(car.x, car.y, viewBounds, 25) || !isPointInsideMap(car, 60)) {
         despawnVehicleSlot(state, car, gameMinutes);
       } else {
-        // Keep moving smoothly off-edge; already extended past border
         despawnVehicleSlot(state, car, gameMinutes);
       }
       return;
@@ -1747,7 +2568,6 @@ function handleVehiclePathCompleted(
           return;
         }
       }
-      // Fallback if entry plan failed: continue out of city and release stall
       const exitEdge = lot?.exitEdge;
       const exitPt = lot?.exitRoadPoint;
       releaseParkingSpot(state, car);
@@ -1775,7 +2595,6 @@ function handleVehiclePathCompleted(
           return;
         }
       }
-      // Safely tuck inside garage
       car.phase = 'in_garage';
       car.active = false;
       car.inGarage = true;
@@ -1787,7 +2606,6 @@ function handleVehiclePathCompleted(
 
     if (car.targetKind === 'supply_bay' && car.assignedSupplyBuildingId) {
       const bay = state.supplyBayByBuildingId.get(car.assignedSupplyBuildingId);
-      // If a player courier claimed/targeted this supermarket while we were driving, yield the bay & leave!
       if (bay && !busyBuildingIds?.has(bay.buildingId)) {
         const compiled = compileOpenPath(
           [{ x: car.x, y: car.y }, bay.mouthPoint, bay.stopPoint],
@@ -1831,8 +2649,7 @@ function handleVehiclePathCompleted(
       car.lightsOn = false;
       car.blockedTimer = 0;
       car.deadlockReleaseTimer = 0;
-      // Park for 2–4 game hours (120–240 game minutes)
-      car.parkedUntilGameMinutes = gameMinutes + 120 + Math.floor(nextRand(state) * 121);
+      car.parkedUntilGameMinutes = computeParkingDepartureMinute(state, lot, gameMinutes, false);
       return;
     }
     despawnVehicleSlot(state, car, gameMinutes);
@@ -1893,7 +2710,6 @@ function handleVehiclePathCompleted(
       car.lightsOn = false;
       car.blockedTimer = 0;
       car.deadlockReleaseTimer = 0;
-      // Unload for 25–40 game minutes
       car.parkedUntilGameMinutes = gameMinutes + 25 + Math.floor(nextRand(state) * 16);
       return;
     }
@@ -1956,40 +2772,72 @@ export function stepNpcTrafficState(
   );
   const maxActiveSupplyVans = maxDrivingCap <= 11 ? 2 : 3;
 
-  // Build combined traffic obstacle snapshot in reusable scratch array (zero per-frame array allocs)
-  const allObstacles = reusableAllObstacles;
-  allObstacles.length = 0;
+  // Build prepared traffic obstacle snapshot in-place (ZERO per-frame object/array allocations!)
+  let preparedCount = 0;
+  const occupiedPts = reusableOccupiedPts;
+  occupiedPts.length = 0;
+  const busyParkingLots = reusableBusyParkingLots;
+  busyParkingLots.clear();
+
   for (let i = 0; i < externalVehicles.length; i++) {
-    allObstacles.push(externalVehicles[i]);
+    const ext = externalVehicles[i];
+    const isOff = Boolean(ext.isOffLane);
+    const iso = canvasToIso(ext.x, ext.y);
+    writePreparedObstacle(
+      preparedCount++,
+      ext.id,
+      ext.numericId ?? -1,
+      ext.x,
+      ext.y,
+      iso.u,
+      iso.v,
+      ext.angle,
+      ext.priority,
+      Boolean(ext.isLarge),
+      isOff,
+      Boolean(ext.isMergingOut),
+      ext.speed ?? 90
+    );
+    if (!isOff) {
+      pushReusableOccupiedPoint(ext.x, ext.y);
+    }
   }
 
   let drivingPassengerCount = 0;
   let activeSupplyVanCount = 0;
-  const occupiedPts = reusableOccupiedPts;
-  occupiedPts.length = 0;
-
-  for (let i = 0; i < externalVehicles.length; i++) {
-    if (!externalVehicles[i].isOffLane) {
-      occupiedPts.push({ x: externalVehicles[i].x, y: externalVehicles[i].y });
-    }
-  }
 
   for (let i = 0; i < state.cars.length; i++) {
     const c = state.cars[i];
+    if (
+      (c.phase === 'entering_parking' || c.phase === 'exiting_parking') &&
+      c.assignedParkingLotId
+    ) {
+      busyParkingLots.add(c.assignedParkingLotId);
+    }
+    if (c.phase === 'exiting_garage' && !c.active) {
+      // Car waiting briefly behind its rising garage door still counts as departing
+      drivingPassengerCount++;
+      continue;
+    }
     if (!c.active || c.inGarage) continue;
     const isOffLane = c.phase === 'parked' || c.phase === 'unloading_bay';
     if (!isOffLane) {
-      occupiedPts.push({ x: c.x, y: c.y });
-      allObstacles.push({
-        id: c.id,
-        numericId: c.numericId,
-        x: c.x,
-        y: c.y,
-        angle: c.angle,
-        priority: 'npc',
-        isLarge: c.vehicleRole === 'supply_van',
-        isOffLane: false,
-      });
+      pushReusableOccupiedPoint(c.x, c.y);
+      writePreparedObstacle(
+        preparedCount++,
+        c.id,
+        c.numericId,
+        c.x,
+        c.y,
+        c.u,
+        c.v,
+        c.angle,
+        'npc',
+        c.vehicleRole === 'supply_van',
+        false,
+        false,
+        c.speed
+      );
       if (c.vehicleRole === 'car') {
         drivingPassengerCount++;
       }
@@ -2002,47 +2850,60 @@ export function stepNpcTrafficState(
   const curDay = getGameDayIndex(gameMinutes);
   const curMod = getMinuteOfDay(gameMinutes);
   const busyBuildingIds = opts.playerCourierBusyBuildingIds;
+  const isMorningCommuteWindow = curMod >= 6 * 60 && curMod < 9 * 60 + 15;
+  const isLateNightCommercialClose = curMod >= 21 * 60 || curMod < 5 * 60 + 30;
 
-  // 1. Wake parked cars whose 2–4 hour stay has ended (or resident garage / supply van schedules)
+  // 1. Wake parked cars, supply vans, and resident garage commuters on schedule
   for (let i = 0; i < state.cars.length; i++) {
     const car = state.cars[i];
 
-    // 1a. Parked car in public parking lot -> begin exiting when stay finishes
+    // 1a. Parked car in public parking lot -> begin exiting when stay ends (and lot driveway is free)
     if (car.phase === 'parked') {
-      if (
-        !opts.overviewMode &&
-        gameMinutes >= car.parkedUntilGameMinutes &&
-        drivingPassengerCount < desiredDrivingPassengerCars + 2
-      ) {
+      if (!opts.overviewMode) {
         const lot = car.assignedParkingLotId
           ? state.parkingLotById.get(car.assignedParkingLotId)
           : undefined;
-        const exitPlan =
-          lot && car.assignedParkingSpotId
-            ? planParkingExitRoute(lot.network, car.assignedParkingSpotId)
-            : null;
-        if (lot && exitPlan && exitPlan.canvasPoints.length >= 2) {
-          const compiled = compileOpenPath(exitPlan.canvasPoints, 'parking_aisle');
-          if (compiled) {
-            car.phase = 'exiting_parking';
-            car.path = compiled;
-            car.pathDist = 0;
-            car.lightsOn = true;
-            car.exitYieldTimer = 0;
-            car.blockedTimer = 0;
-            car.deadlockReleaseTimer = 0;
-            drivingPassengerCount++;
+        // Gradually vacate commercial market lots late in the evening so night life shifts under blocks
+        if (
+          lot &&
+          !lot.isResidential &&
+          isLateNightCommercialClose &&
+          car.parkedUntilGameMinutes > gameMinutes + 22
+        ) {
+          car.parkedUntilGameMinutes = gameMinutes + 4 + (car.numericId % 18);
+        }
+        const exitHeadroom = isMorningCommuteWindow ? 3 : 2;
+        if (
+          gameMinutes >= car.parkedUntilGameMinutes &&
+          drivingPassengerCount < desiredDrivingPassengerCars + exitHeadroom &&
+          (!lot || !busyParkingLots.has(lot.network.lotId))
+        ) {
+          const exitPlan =
+            lot && car.assignedParkingSpotId
+              ? planParkingExitRoute(lot.network, car.assignedParkingSpotId)
+              : null;
+          if (lot && exitPlan && exitPlan.canvasPoints.length >= 2) {
+            const compiled = compileOpenPath(exitPlan.canvasPoints, 'parking_aisle');
+            if (compiled) {
+              car.phase = 'exiting_parking';
+              car.path = compiled;
+              car.pathDist = 0;
+              car.lightsOn = true;
+              car.exitYieldTimer = 0;
+              car.blockedTimer = 0;
+              car.deadlockReleaseTimer = 0;
+              busyParkingLots.add(lot.network.lotId);
+              drivingPassengerCount++;
+            }
+          } else {
+            despawnVehicleSlot(state, car, gameMinutes);
           }
-        } else {
-          // Graceful cleanup if parking spot disappeared after graph edit
-          despawnVehicleSlot(state, car, gameMinutes);
         }
       }
       continue;
     }
 
-    // 1b. Supply van unloading in supermarket bay -> yield immediately if a player courier needs this market,
-    //     or leave normally once 25–40 game minutes finish
+    // 1b. Supply van unloading in supermarket bay -> yield immediately if a player courier needs this market
     if (car.phase === 'unloading_bay') {
       let playerNeedsBay =
         Boolean(car.assignedSupplyBuildingId && busyBuildingIds?.has(car.assignedSupplyBuildingId));
@@ -2084,20 +2945,33 @@ export function stepNpcTrafficState(
       continue;
     }
 
-    // 1c. Resident garage cars: morning departure (06:45–08:45) & evening return (16:00–20:30)
+    // 1c. Resident garage cars: morning departure (06:30–09:00), optional midday trip, evening return (17:00–22:30)
     if (car.assignedGarageId !== null) {
       const garage = state.garageById.get(car.assignedGarageId);
       if (!garage) continue;
 
       if (car.phase === 'in_garage') {
-        if (
-          !opts.overviewMode &&
-          curDay > car.lastDepartedDay &&
-          curMod >= car.morningDepartMin &&
-          curMod < car.morningDepartMin + 45
-        ) {
-          // Wait until street directly in front of the driveway is clear before emerging
-          if (isAreaClearOfVehicles(garage.roadPoint.x, garage.roadPoint.y, EXIT_MOUTH_CLEARANCE_RADIUS, allObstacles)) {
+        if (!opts.overviewMode) {
+          const wantsMorningDepart =
+            curDay > car.lastDepartedDay &&
+            curMod >= car.morningDepartMin &&
+            curMod < Math.min(car.eveningReturnMin - 45, car.morningDepartMin + 75);
+          const wantsMiddayDepart =
+            car.middayDepartMin > 0 &&
+            curDay > car.lastMiddayDepartedDay &&
+            curMod >= car.middayDepartMin &&
+            curMod < car.eveningReturnMin - 25;
+
+          if (
+            (wantsMorningDepart || wantsMiddayDepart) &&
+            isAreaClearOfPreparedObstacles(
+              garage.roadPoint.x,
+              garage.roadPoint.y,
+              EXIT_MOUTH_CLEARANCE_RADIUS,
+              reusablePreparedObstacles,
+              preparedCount
+            )
+          ) {
             const compiled = compileOpenPath(
               [garage.doorPoint, garage.mouthPoint, garage.roadPoint],
               'driveway'
@@ -2105,18 +2979,20 @@ export function stepNpcTrafficState(
             if (compiled) {
               car.phase = 'exiting_garage';
               car.targetKind = 'transit';
-              car.active = true;
+              // Stay hidden inside garage until animated door rises past 65% (instant if door faces away)
+              car.active = !garage.hasVisibleDoor;
               car.inGarage = false;
               car.lightsOn = true;
               car.path = compiled;
               car.pathDist = 0;
               car.speed = 0;
-              car.lastDepartedDay = curDay;
+              if (wantsMorningDepart) car.lastDepartedDay = curDay;
+              if (wantsMiddayDepart) car.lastMiddayDepartedDay = curDay;
               car.exitYieldTimer = 0;
               car.blockedTimer = 0;
               car.deadlockReleaseTimer = 0;
               syncCarSpatialState(car, garage.doorPoint.x, garage.doorPoint.y, garage.exitAngle);
-              occupiedPts.push({ x: garage.doorPoint.x, y: garage.doorPoint.y });
+              pushReusableOccupiedPoint(garage.doorPoint.x, garage.doorPoint.y);
               drivingPassengerCount++;
             }
           }
@@ -2126,46 +3002,59 @@ export function stepNpcTrafficState(
 
       if (car.phase === 'inactive') {
         if (!opts.overviewMode) {
-          if (curMod >= 21 * 60 || curMod < 6 * 60 + 45) {
-            // Night hours: ensure resident car rests cleanly inside garage
+          const skippedOvernightToMorning =
+            curDay > car.lastDepartedDay &&
+            curMod < car.eveningReturnMin &&
+            curMod < car.morningDepartMin + 75;
+          if (curMod >= 22 * 60 + 45 || curMod < 6 * 60 + 20 || skippedOvernightToMorning) {
+            // Night hours (or overnight time-skip to early morning): rest cleanly inside closed garage
             car.phase = 'in_garage';
             car.active = false;
             car.inGarage = true;
             car.lightsOn = false;
             syncCarSpatialState(car, garage.doorPoint.x, garage.doorPoint.y, garage.exitAngle);
-          } else if (
-            curDay > car.lastReturnedDay &&
-            curMod >= car.eveningReturnMin &&
-            curMod < 21 * 60
-          ) {
-            const entryPortal = pickEntryPortal(state, opts.viewBounds, occupiedPts);
-            if (entryPortal) {
-              const homePath = buildRoadToEdgePointPath(
-                state.residentGraph,
-                entryPortal.nodeId,
-                garage.roadEdge,
-                garage.roadPoint,
-                'car',
-                0
-              );
-              if (homePath) {
-                const startSample = sampleOpenPath(homePath, 0);
-                car.phase = 'driving_to_target';
-                car.targetKind = 'garage';
-                car.active = true;
-                car.inGarage = false;
-                car.lightsOn = true;
-                car.path = homePath;
-                car.pathDist = 0;
-                car.entryPortalId = entryPortal.nodeId;
-                car.exitPortalId = null;
-                car.speed = startSample.baseSpeed * car.speedMultiplier;
-                car.lastReturnedDay = curDay;
-                car.blockedTimer = 0;
-                car.deadlockReleaseTimer = 0;
-                syncCarSpatialState(car, startSample.x, startSample.y, startSample.angle);
-                occupiedPts.push({ x: startSample.x, y: startSample.y });
-                drivingPassengerCount++;
+          } else {
+            const wantsMiddayReturn =
+              car.middayReturnMin > 0 &&
+              curDay > car.lastMiddayReturnedDay &&
+              curMod >= car.middayReturnMin &&
+              curMod < car.middayDepartMin - 10;
+            const wantsEveningReturn =
+              curDay > car.lastReturnedDay &&
+              curMod >= car.eveningReturnMin &&
+              curMod < 22 * 60 + 45;
+
+            if (wantsMiddayReturn || wantsEveningReturn) {
+              const entryPortal = pickEntryPortal(state, opts.viewBounds, occupiedPts);
+              if (entryPortal) {
+                const homePath = buildRoadToEdgePointPath(
+                  state.residentGraph,
+                  entryPortal.nodeId,
+                  garage.roadEdge,
+                  garage.roadPoint,
+                  'car',
+                  0
+                );
+                if (homePath) {
+                  const startSample = sampleOpenPath(homePath, 0);
+                  car.phase = 'driving_to_target';
+                  car.targetKind = 'garage';
+                  car.active = true;
+                  car.inGarage = false;
+                  car.lightsOn = true;
+                  car.path = homePath;
+                  car.pathDist = 0;
+                  car.entryPortalId = entryPortal.nodeId;
+                  car.exitPortalId = null;
+                  car.speed = startSample.baseSpeed * car.speedMultiplier;
+                  if (wantsMiddayReturn) car.lastMiddayReturnedDay = curDay;
+                  if (wantsEveningReturn) car.lastReturnedDay = curDay;
+                  car.blockedTimer = 0;
+                  car.deadlockReleaseTimer = 0;
+                  syncCarSpatialState(car, startSample.x, startSample.y, startSample.angle);
+                  pushReusableOccupiedPoint(startSample.x, startSample.y);
+                  drivingPassengerCount++;
+                }
               }
             }
           }
@@ -2180,7 +3069,6 @@ export function stepNpcTrafficState(
     state.spawnCooldownSec = Math.max(0, state.spawnCooldownSec - simDt);
   }
   if (state.spawnCooldownSec <= 0) {
-    // 2a. Spawn city-entering passenger car if actively driving count is below desired level
     if (drivingPassengerCount < desiredDrivingPassengerCars) {
       for (let i = 0; i < state.cars.length; i++) {
         const car = state.cars[i];
@@ -2191,7 +3079,11 @@ export function stepNpcTrafficState(
         ) {
           continue;
         }
-        if (spawnCityPassengerTrip(state, car, gameMinutes, occupiedPts, opts.viewBounds)) {
+        if (
+          spawnCityPassengerTrip(state, car, gameMinutes, occupiedPts, opts.viewBounds, {
+            overviewMode: opts.overviewMode,
+          })
+        ) {
           drivingPassengerCount++;
           state.spawnCooldownSec = 0.55;
           break;
@@ -2199,7 +3091,6 @@ export function stepNpcTrafficState(
       }
     }
 
-    // 2b. Spawn external supermarket supply van during daytime business hours (06:00–20:30)
     const supplyHours = opts.overviewMode || (curMod >= 6 * 60 && curMod < 20 * 60 + 30);
     if (supplyHours && activeSupplyVanCount < maxActiveSupplyVans) {
       for (let i = 0; i < state.cars.length; i++) {
@@ -2225,13 +3116,43 @@ export function stepNpcTrafficState(
     }
   }
 
+  // Advance smooth garage door animations even when cars are resting inside closing doors
+  updateGarageDoors(state, simDt);
+
   if (simDt <= 0) return;
+
+  // Prepare per-intersection single-winner deadlock timers & box occupancy flags
+  const intersections = state.intersections;
+  for (let ii = 0; ii < intersections.length; ii++) {
+    const inter = intersections[ii];
+    if (inter.releaseTimer > 0) {
+      inter.releaseTimer = Math.max(0, inter.releaseTimer - simDt);
+      if (inter.releaseTimer <= 0) {
+        inter.releaseCarId = -1;
+      }
+    }
+    inter.bestWaitCarId = -1;
+    inter.bestWaitScore = -Infinity;
+    inter.boxOccupied = false;
+  }
+  for (let j = 0; j < preparedCount; j++) {
+    const obs = reusablePreparedObstacles[j];
+    if (obs.isOffLane) continue;
+    for (let ii = 0; ii < intersections.length; ii++) {
+      const inter = intersections[ii];
+      if (
+        Math.abs(obs.u - inter.u) <= inter.halfBoxU + 5 &&
+        Math.abs(obs.v - inter.v) <= inter.halfBoxV + 5
+      ) {
+        inter.boxOccupied = true;
+      }
+    }
+  }
 
   // 3. Step every actively moving NPC vehicle (parked / unloading / in_garage / inactive are 0-CPU skipped)
   for (let i = 0; i < state.cars.length; i++) {
     const car = state.cars[i];
     if (
-      !car.active ||
       car.inGarage ||
       car.phase === 'parked' ||
       car.phase === 'unloading_bay' ||
@@ -2240,6 +3161,18 @@ export function stepNpcTrafficState(
     ) {
       continue;
     }
+
+    // Hold departing resident car cleanly inside the dark garage until door rises past 65%
+    if (car.phase === 'exiting_garage' && !car.active) {
+      const door = car.assignedGarageId ? state.garageDoorById.get(car.assignedGarageId) : undefined;
+      if (!door || door.progress >= 0.65) {
+        car.active = true;
+      } else {
+        car.speed = 0;
+        continue;
+      }
+    }
+    if (!car.active) continue;
 
     const path = car.path;
     const isOffRoadManeuver =
@@ -2263,21 +3196,37 @@ export function stepNpcTrafficState(
     const cruiseSpeed = currentSample.baseSpeed * car.speedMultiplier * cornerFactor;
 
     let followSpeedFactor = 1;
+    let intersectionSpeedFactor = 1;
     let blockedBySameLaneFollow = false;
     let blockedByCrossingOrRoundabout = false;
+    let blockedByBoxOccupancy = false;
     let crossingBlockedByHigherPriority = false;
     let crossingBlockedByNpcId: number | null = null;
+    let waitingIntersection: IntersectionNodeInfo | null = null;
 
-    // 3a. Street-entry yield right before emerging from a parking lot, garage driveway, or market bay
-    if (isExitingToStreet) {
+    // 3a. Pause briefly at garage threshold if door hasn't finished lifting yet
+    if (car.phase === 'entering_garage' && car.assignedGarageId) {
       const distRemaining = path.totalLength - car.pathDist;
-      if (distRemaining <= 28 && distRemaining > 4) {
+      if (distRemaining <= 12) {
+        const door = state.garageDoorById.get(car.assignedGarageId);
+        if (door && door.hasVisibleDoor && door.progress < 0.72) {
+          blockedByCrossingOrRoundabout = true;
+          crossingBlockedByHigherPriority = true;
+        }
+      }
+    }
+
+    // 3a-bis. Street-entry yield right before emerging from a parking lot, garage driveway, or market bay
+    if (isExitingToStreet && !blockedByCrossingOrRoundabout) {
+      const distRemaining = path.totalLength - car.pathDist;
+      if (distRemaining <= 26 && distRemaining > 4) {
         const exitRoadPt = path.points[path.points.length - 1];
-        const streetClear = isAreaClearOfVehicles(
+        const streetClear = isAreaClearOfPreparedObstacles(
           exitRoadPt.x,
           exitRoadPt.y,
           EXIT_MOUTH_CLEARANCE_RADIUS,
-          allObstacles,
+          reusablePreparedObstacles,
+          preparedCount,
           car.id
         );
         if (!streetClear && car.exitYieldTimer < EXIT_MOUTH_YIELD_MAX_SEC) {
@@ -2290,12 +3239,22 @@ export function stepNpcTrafficState(
 
     const fwdX = Math.cos(car.angle);
     const fwdY = Math.sin(car.angle);
+    const rawU = fwdX * 0.5 + fwdY;
+    const rawV = fwdX * 0.5 - fwdY;
+    const isoLen = Math.hypot(rawU, rawV) || 1;
+    const uFwd = rawU / isoLen;
+    const vFwd = rawV / isoLen;
+    const rightU = vFwd;
+    const rightV = -uFwd;
 
     // 3b. Roundabout entry yield check (only while driving on city streets)
     if (!isOffRoadManeuver && !blockedByCrossingOrRoundabout) {
       const rbCheck = checkRoundaboutYield(
         car,
-        allObstacles,
+        uFwd,
+        vFwd,
+        reusablePreparedObstacles,
+        preparedCount,
         car.deadlockReleaseTimer > 0
       );
       if (rbCheck.mustYield) {
@@ -2308,9 +3267,37 @@ export function stepNpcTrafficState(
       }
     }
 
-    // 3c. Forward following distance (Case A — always enforced) & intersection crossing yield (Case B)
-    for (let j = 0; j < allObstacles.length; j++) {
-      const obs = allObstacles[j];
+    // 3b-bis. Full intersection right-of-way (avenue priority, right-hand rule, left-turn & box occupancy)
+    if (!isOffRoadManeuver && !blockedByCrossingOrRoundabout) {
+      const ixCheck = checkIntersectionRightOfWay(
+        car,
+        path,
+        uFwd,
+        vFwd,
+        rightU,
+        rightV,
+        intersections,
+        reusablePreparedObstacles,
+        preparedCount
+      );
+      if (ixCheck.mustYield) {
+        intersectionSpeedFactor = ixCheck.speedFactor;
+        if (ixCheck.speedFactor < 0.08) {
+          blockedByCrossingOrRoundabout = true;
+        }
+        if (ixCheck.blockedByHigherPriority) {
+          crossingBlockedByHigherPriority = true;
+        }
+        if (ixCheck.blockedByBoxOccupancy) {
+          blockedByBoxOccupancy = true;
+        }
+        waitingIntersection = ixCheck.waitingIntersection;
+      }
+    }
+
+    // 3c. Forward following distance (Case A — always enforced) & emergency close-range crossing guard
+    for (let j = 0; j < preparedCount; j++) {
+      const obs = reusablePreparedObstacles[j];
       if (obs.isOffLane || obs.id === car.id) continue;
 
       const dx = obs.x - car.x;
@@ -2344,7 +3331,7 @@ export function stepNpcTrafficState(
       if (fwdDot <= 0.78) continue;
 
       const maxLateral = isOffRoadManeuver
-        ? 8.0
+        ? 7.8
         : isEitherLarge
           ? FOLLOW_LATERAL_LARGE
           : FOLLOW_LATERAL_CAR;
@@ -2352,7 +3339,7 @@ export function stepNpcTrafficState(
 
       const headingDot = fwdX * Math.cos(obs.angle) + fwdY * Math.sin(obs.angle);
 
-      // Case A: Same direction following in lane (never overridden by deadlockReleaseTimer)
+      // Case A: Same direction following in lane (NEVER overridden by deadlock release)
       if (headingDot > 0.45) {
         const stopDist = isOffRoadManeuver
           ? 16
@@ -2369,29 +3356,55 @@ export function stepNpcTrafficState(
         continue;
       }
 
-      // Case B: Crossing vehicle directly ahead inside an intersection
-      if (!isOffRoadManeuver && headingDot > -0.65 && dist < (isEitherLarge ? 32 : 26)) {
+      // Case B-offroad: Entering parking car politely yields to exiting car inside narrow driveway
+      if (isOffRoadManeuver && car.phase === 'entering_parking' && dist < 24 && lateral < 7.5) {
+        blockedByCrossingOrRoundabout = true;
+        crossingBlockedByHigherPriority = true;
+        continue;
+      }
+
+      // Case B-road: Emergency bumper guard if another vehicle is directly in front of our nose
+      if (!isOffRoadManeuver && headingDot > -0.65 && dist < (isEitherLarge ? 28 : 23)) {
         if (obs.priority !== 'npc') {
           blockedByCrossingOrRoundabout = true;
           crossingBlockedByHigherPriority = true;
-        } else if (car.deadlockReleaseTimer <= 0) {
+        } else if (car.deadlockReleaseTimer <= 0 && !waitingIntersection) {
           blockedByCrossingOrRoundabout = true;
-          const otherNum = obs.numericId ?? 999;
-          if (crossingBlockedByNpcId === null || otherNum < crossingBlockedByNpcId) {
-            crossingBlockedByNpcId = otherNum;
+          if (crossingBlockedByNpcId === null || obs.numericId < crossingBlockedByNpcId) {
+            crossingBlockedByNpcId = obs.numericId;
           }
         }
       }
     }
 
-    // 3d. Combine speed constraints & apply anti-deadlock strictly to crossing/roundabout mutual yields
-    let speedFactor = blockedByCrossingOrRoundabout ? 0 : followSpeedFactor;
+    // 3d. Combine speed constraints & register single-winner anti-deadlock candidate on intersection
+    let speedFactor = blockedByCrossingOrRoundabout
+      ? 0
+      : Math.min(followSpeedFactor, intersectionSpeedFactor);
+
     if (
+      waitingIntersection &&
+      blockedByCrossingOrRoundabout &&
+      !blockedBySameLaneFollow &&
+      !crossingBlockedByHigherPriority &&
+      !blockedByBoxOccupancy
+    ) {
+      car.blockedTimer += simDt;
+      if (car.blockedTimer >= DEADLOCK_TIMEOUT_SEC && waitingIntersection.releaseCarId === -1) {
+        const waitScore = Math.floor(car.blockedTimer * 10) * 10000 - car.numericId;
+        if (waitScore > waitingIntersection.bestWaitScore) {
+          waitingIntersection.bestWaitScore = waitScore;
+          waitingIntersection.bestWaitCarId = car.numericId;
+        }
+      }
+    } else if (
+      !waitingIntersection &&
       blockedByCrossingOrRoundabout &&
       !blockedBySameLaneFollow &&
       !crossingBlockedByHigherPriority &&
       crossingBlockedByNpcId !== null
     ) {
+      // Roundabout or non-intersection mutual yield fallback
       car.blockedTimer += simDt;
       if (car.blockedTimer >= DEADLOCK_TIMEOUT_SEC) {
         if (car.numericId < crossingBlockedByNpcId || car.blockedTimer >= DEADLOCK_TIMEOUT_SEC + 1.4) {
@@ -2416,7 +3429,7 @@ export function stepNpcTrafficState(
     }
 
     const targetSpeed = cruiseSpeed * speedFactor;
-    const accelRate = targetSpeed < car.speed ? 210 : 95;
+    const accelRate = targetSpeed < car.speed ? 225 : 98;
     const maxDelta = accelRate * simDt;
     if (targetSpeed > car.speed) {
       car.speed = Math.min(targetSpeed, car.speed + maxDelta);
@@ -2449,5 +3462,20 @@ export function stepNpcTrafficState(
       Math.min(1, simDt * (isOffRoadManeuver ? 16 : 14))
     );
     syncCarSpatialState(car, nextSample.x, nextSample.y, smoothAngle);
+  }
+
+  // Grant single-winner intersection deadlock token (strictly 1 car per empty deadlocked intersection)
+  for (let ii = 0; ii < intersections.length; ii++) {
+    const inter = intersections[ii];
+    if (inter.releaseCarId === -1 && !inter.boxOccupied && inter.bestWaitCarId !== -1) {
+      inter.releaseCarId = inter.bestWaitCarId;
+      inter.releaseTimer = DEADLOCK_RELEASE_SEC;
+      for (let ci = 0; ci < state.cars.length; ci++) {
+        if (state.cars[ci].numericId === inter.releaseCarId) {
+          state.cars[ci].blockedTimer = 0;
+          break;
+        }
+      }
+    }
   }
 }

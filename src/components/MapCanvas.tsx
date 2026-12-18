@@ -34,6 +34,7 @@ import {
   renderStreetNames,
   updateViewportGroundCache,
 } from '../utils/cityRenderer';
+import { drawAnimatedGarageDoorOverlay } from '../utils/cityRenderer/buildings';
 import { BUILDING_SPRITE_SCALE } from '../utils/cityRenderer/helpers';
 import {
   type BusTrafficVehicleObstacle,
@@ -50,6 +51,7 @@ import {
 import {
   PixiCityStage,
   type PixiActiveCourierInput,
+  type PixiAnimatedGarageDoorInput,
   type PixiCityBusInput,
   type PixiNpcCarInput,
   type PixiParkedVanInput,
@@ -1832,6 +1834,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     const reusableCourierObstacles: CourierTrafficObstacle[] = [];
     const reusableBusObstacles: BusTrafficVehicleObstacle[] = [];
     const reusableNpcObstacles: NpcTrafficObstacle[] = [];
+    const reusableAnimatedGarageDoorsForGpu: PixiAnimatedGarageDoorInput[] = [];
     const reusablePlayerCourierBusyBuildings = new Set<string>();
     let cachedIdleDepot: BaseDepotSpec | null = null;
     let cachedIdleBikesCount = -1;
@@ -2442,6 +2445,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           priority: 'courier',
           isLarge: c.vehicleType === 'van',
           isOffLane,
+          speed: c.speed,
         });
       }
 
@@ -2484,6 +2488,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
               bus.phase === 'dwelling_stop' ||
               bus.phase === 'waiting_merge',
             isMergingOut: bus.phase === 'exiting_bay',
+            speed: bus.speed,
           });
         }
       }
@@ -3256,6 +3261,19 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           }
         }
 
+        reusableAnimatedGarageDoorsForGpu.length = 0;
+        if (npcTrafficRef.current && npcTrafficRef.current.activeGarageDoors.length > 0) {
+          const activeDoors = npcTrafficRef.current.activeGarageDoors;
+          for (let i = 0; i < activeDoors.length; i++) {
+            const d = activeDoors[i];
+            reusableAnimatedGarageDoorsForGpu.push({
+              garageId: d.garageId,
+              building: d.building,
+              openProgress: d.progress,
+            });
+          }
+        }
+
         pixiStage.syncGroundOverlays(curBaseDepot.loadingZone, activeRoutes, invScale);
         pixiStage.syncStreetLabels(
           streetNamesVisible && !isOverview,
@@ -3271,6 +3289,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           activeCouriers: activeCouriersForGpu,
           buses: busesForGpu,
           npcCars: npcCarsForGpu,
+          animatedGarageDoors: reusableAnimatedGarageDoorsForGpu,
           viewBounds,
           invScale,
           spriteScale: cachedDynamicSpriteScale,
@@ -3502,6 +3521,24 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
                       colorHex: car.colorHex,
                       isBraking: car.isBraking,
                     }),
+            });
+          }
+
+          // Animated resident garage door overlays (strictly active doors with progress > 0.001)
+          const activeDoors2D = npcTrafficRef.current.activeGarageDoors;
+          for (let i = 0; i < activeDoors2D.length; i++) {
+            const door = activeDoors2D[i];
+            if (door.progress <= 0.001) continue;
+            const b = door.building;
+            const doorProgress = door.progress;
+            const isFrontRight = b.streetSide === 'uMax';
+            depthEntities.push({
+              id: `garage_door_overlay_${door.garageId}`,
+              uMin: isFrontRight ? b.uMax + 0.02 : b.uMin,
+              uMax: isFrontRight ? b.uMax + 0.12 : b.uMax,
+              vMin: isFrontRight ? b.vMin : b.vMin - 0.12,
+              vMax: isFrontRight ? b.vMax : b.vMin - 0.02,
+              draw: (drawCtx) => drawAnimatedGarageDoorOverlay(drawCtx, b, doorProgress, invScale),
             });
           }
         }

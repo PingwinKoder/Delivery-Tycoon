@@ -25,7 +25,10 @@ import {
   isoToCanvas,
 } from './cityMap';
 import {
+  type AnimatedGarageDoorWorldBounds,
   type StaticScene3DItem,
+  computeAnimatedGarageDoorBounds,
+  drawAnimatedGarageDoorOverlay,
   getSortedStaticSceneItems,
   isIsoBoxBehind,
   mergeEntitiesIntoBackToFrontOrder,
@@ -186,6 +189,12 @@ export interface PixiNpcCarInput {
   lightsOn?: boolean;
 }
 
+export interface PixiAnimatedGarageDoorInput {
+  garageId: string;
+  building: Building;
+  openProgress: number;
+}
+
 export interface PixiDynamicEntitiesInput {
   rack: BaseBikeRackSpec;
   parkedBikeIndices: readonly number[];
@@ -194,6 +203,7 @@ export interface PixiDynamicEntitiesInput {
   activeCouriers: readonly PixiActiveCourierInput[];
   buses?: readonly PixiCityBusInput[];
   npcCars?: readonly PixiNpcCarInput[];
+  animatedGarageDoors?: readonly PixiAnimatedGarageDoorInput[];
   viewBounds?: WorldViewBounds;
   invScale: number;
   spriteScale: number;
@@ -765,6 +775,7 @@ export class PixiCityStage {
   private pendingScene3D: PendingScene3DSync | null = null;
   private staticSprites: Sprite[] = [];
   private staticDepthItems: StaticDepthMeta[] = [];
+  private staticBuildingZIndexById = new Map<string, number>();
   private staticSpatialGrid = new Map<number, StaticDepthMeta[]>();
   private spatialVisitStamp = 0;
   private maxStaticZIndex = 0;
@@ -784,12 +795,15 @@ export class PixiCityStage {
   private activeCourierBadgePool = new Map<number, DynamicSpriteSlot>();
   private busPool = new Map<string, DynamicSpriteSlot>();
   private npcCarPool = new Map<string, DynamicSpriteSlot>();
+  private garageDoorPool = new Map<string, DynamicSpriteSlot>();
+  private garageDoorBoundsCache = new Map<string, AnimatedGarageDoorWorldBounds>();
 
   // Reusable scratch collections to avoid per-frame GC allocations
   private reusableActiveParkedIndices = new Set<number>();
   private reusableVisibleCourierSlots = new Set<number>();
   private reusableVisibleBusIds = new Set<string>();
   private reusableVisibleNpcCarIds = new Set<string>();
+  private reusableVisibleGarageDoorIds = new Set<string>();
   private reusableNearbyStatic: StaticDepthMeta[] = [];
   private reusableFrontStatic: StaticDepthMeta[] = [];
   private reusableClearColor: [number, number, number, number] = [1, 1, 1, 1];
@@ -2032,6 +2046,7 @@ export class PixiCityStage {
           staticEntry.minY,
           staticEntry.maxY
         );
+        this.staticBuildingZIndexById.set(b.id, bZIndex);
 
         const winQuads = collectResidentialLitWindows(b);
         if (winQuads.length > 0) {
@@ -3450,6 +3465,94 @@ export class PixiCityStage {
         slot.sprite.visible = false;
       }
     }
+
+    // 6. Animated Resident Garage Doors (strictly active doors with openProgress > 0.001, typically 0–2 slots)
+    const visibleGarageDoorIds = this.reusableVisibleGarageDoorIds;
+    visibleGarageDoorIds.clear();
+    const animatedDoors = input.animatedGarageDoors;
+    if (animatedDoors && animatedDoors.length > 0) {
+      for (let i = 0; i < animatedDoors.length; i++) {
+        const door = animatedDoors[i];
+        if (door.openProgress <= 0.001) continue;
+
+        let bounds = this.garageDoorBoundsCache.get(door.garageId);
+        if (!bounds) {
+          const computed = computeAnimatedGarageDoorBounds(door.building);
+          if (!computed) continue;
+          bounds = computed;
+          this.garageDoorBoundsCache.set(door.garageId, bounds);
+        }
+
+        if (
+          cullBounds &&
+          (bounds.minX + bounds.worldWidth < cullBounds.minX - 24 ||
+            bounds.minX > cullBounds.maxX + 24 ||
+            bounds.minY + bounds.worldHeight < cullBounds.minY - 24 ||
+            bounds.minY > cullBounds.maxY + 24)
+        ) {
+          const existing = this.garageDoorPool.get(door.garageId);
+          if (existing) existing.sprite.visible = false;
+          continue;
+        }
+
+        visibleGarageDoorIds.add(door.garageId);
+        const prevSlot = this.garageDoorPool.get(door.garageId) ?? null;
+        const slot = this.ensureDynamicSlot(
+          prevSlot,
+          bounds.worldWidth,
+          bounds.worldHeight,
+          spriteScale
+        );
+        if (slot !== prevSlot) {
+          this.garageDoorPool.set(door.garageId, slot);
+        }
+
+        const progressBucket = Math.min(24, Math.max(1, Math.round(door.openProgress * 24)));
+        const doorStateKey = `gd:${door.garageId}:${progressBucket}:${spriteScale}`;
+        if (slot.lastStateKey !== doorStateKey) {
+          const dCtx = slot.ctx;
+          dCtx.setTransform(1, 0, 0, 1, 0, 0);
+          dCtx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+          dCtx.save();
+          dCtx.setTransform(
+            spriteScale,
+            0,
+            0,
+            spriteScale,
+            -bounds.minX * spriteScale,
+            -bounds.minY * spriteScale
+          );
+          drawAnimatedGarageDoorOverlay(dCtx, door.building, progressBucket / 24, 1);
+          dCtx.restore();
+          slot.source.update();
+          slot.sprite.x = bounds.minX;
+          slot.sprite.y = bounds.minY;
+          slot.sprite.width = bounds.worldWidth;
+          slot.sprite.height = bounds.worldHeight;
+          slot.lastStateKey = doorStateKey;
+        }
+
+        if (slot.lastScene3DKey !== this.currentScene3DKey) {
+          const baseZ = this.staticBuildingZIndexById.get(door.garageId);
+          const nextZ =
+            baseZ !== undefined
+              ? baseZ + 0.06
+              : this.computeDynamicZIndex(door.building) + 0.06;
+          if (Math.abs(slot.sprite.zIndex - nextZ) > 1e-4) {
+            slot.sprite.zIndex = nextZ;
+          }
+          slot.lastScene3DKey = this.currentScene3DKey;
+        }
+        slot.sprite.tint = this.currentBuildingTintHex;
+        slot.sprite.visible = true;
+      }
+    }
+
+    for (const [garageId, slot] of this.garageDoorPool.entries()) {
+      if (!visibleGarageDoorIds.has(garageId)) {
+        slot.sprite.visible = false;
+      }
+    }
   }
 
   /**
@@ -3486,6 +3589,9 @@ export class PixiCityStage {
     }
     for (const carSlot of this.npcCarPool.values()) {
       carSlot.sprite.visible = false;
+    }
+    for (const doorSlot of this.garageDoorPool.values()) {
+      doorSlot.sprite.visible = false;
     }
     if (this.fountainAnimContainer) {
       this.fountainAnimContainer.visible = false;
@@ -4461,6 +4567,9 @@ export class PixiCityStage {
     for (const slot of this.npcCarPool.values()) {
       slot.sprite.tint = quantized;
     }
+    for (const slot of this.garageDoorPool.values()) {
+      slot.sprite.tint = quantized;
+    }
   }
 
   private applyStaticLampLightVisibility(nightIntensity: number): void {
@@ -4796,6 +4905,11 @@ export class PixiCityStage {
       this.destroyDynamicSlot(carSlot);
     }
     this.npcCarPool.clear();
+    for (const doorSlot of this.garageDoorPool.values()) {
+      this.destroyDynamicSlot(doorSlot);
+    }
+    this.garageDoorPool.clear();
+    this.garageDoorBoundsCache.clear();
   }
 
   private clearStreetLabelsLayer(): void {
@@ -4876,6 +4990,7 @@ export class PixiCityStage {
     }
     this.staticSprites = [];
     this.staticDepthItems = [];
+    this.staticBuildingZIndexById.clear();
     this.maxStaticZIndex = 0;
 
     for (let i = 0; i < this.staticLampBulbSprites.length; i++) {
