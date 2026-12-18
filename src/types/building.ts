@@ -77,6 +77,8 @@ export interface Building {
   stanowiskaAutobusowe?: number;
   /** Visible street-facing side (used e.g. to orient residential garage doors toward the adjacent road) */
   streetSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax';
+  /** Relocated entrance wall for apartment blocks whose default front collides with a bus stop */
+  entranceSide?: 'uMin' | 'uMax' | 'vMin' | 'vMax';
 }
 
 export interface BuildingTypeMeta {

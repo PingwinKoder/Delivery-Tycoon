@@ -678,6 +678,9 @@ export class PixiCityStage {
   private ready = false;
   private initializing = false;
   private destroyed = false;
+  private contextLost = false;
+  private boundOnContextLost: ((e: Event) => void) | null = null;
+  private boundOnContextRestored: (() => void) | null = null;
 
   private lastWidth = 0;
   private lastHeight = 0;
@@ -843,43 +846,109 @@ export class PixiCityStage {
     this.lastHeight = safeH;
     this.lastResolution = safeRes;
 
-    const app = new Application();
-    try {
-      await app.init({
-        width: safeW,
-        height: safeH,
-        resolution: safeRes,
-        autoDensity: true,
-        backgroundColor: DEFAULT_BACKGROUND_COLOR,
-        antialias: false,
-        preference: 'webgl',
-        powerPreference: 'high-performance',
-        autoStart: false,
-      });
-    } catch (err) {
-      this.initializing = false;
-      this.ready = false;
-      console.warn(
-        '[PixiCityStage] WebGL initialization failed; staying on Canvas 2D fallback:',
-        err
-      );
-      return false;
+    const MAX_ATTEMPTS = 3;
+    const RETRY_DELAYS_MS = [280, 380] as const;
+    let initializedApp: Application | null = null;
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      if (this.destroyed) {
+        this.initializing = false;
+        return false;
+      }
+
+      const app = new Application();
+      // Final attempt omits `powerPreference` so PixiJS WebGL GlContextSystem uses `'default'`
+      const powerPreference = attempt === MAX_ATTEMPTS - 1 ? undefined : ('high-performance' as const);
+
+      try {
+        await app.init({
+          width: safeW,
+          height: safeH,
+          resolution: safeRes,
+          autoDensity: true,
+          backgroundColor: DEFAULT_BACKGROUND_COLOR,
+          antialias: false,
+          preference: 'webgl',
+          powerPreference,
+          autoStart: false,
+        });
+
+        // Guard against React StrictMode unmount occurring while `app.init` was awaiting
+        if (this.destroyed) {
+          try {
+            app.destroy(
+              { removeView: true },
+              { children: true, texture: true, textureSource: true }
+            );
+          } catch {
+            // Ignore teardown errors on aborted init
+          }
+          this.initializing = false;
+          return false;
+        }
+
+        const rendererAny = app.renderer as unknown as {
+          gl?: WebGLRenderingContext | WebGL2RenderingContext;
+          context?: { gl?: WebGLRenderingContext | WebGL2RenderingContext };
+        };
+        const gl = rendererAny?.gl ?? rendererAny?.context?.gl;
+        if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+          throw new Error('WebGL context reported lost right after init');
+        }
+        if (!app.canvas) {
+          throw new Error('PixiJS renderer canvas is unavailable');
+        }
+
+        initializedApp = app;
+        break;
+      } catch (err) {
+        lastError = err;
+        try {
+          app.destroy(
+            { removeView: true },
+            { children: true, texture: true, textureSource: true }
+          );
+        } catch {
+          // Ignore teardown errors on failed init attempt
+        }
+
+        if (attempt < MAX_ATTEMPTS - 1) {
+          const delayMs = RETRY_DELAYS_MS[attempt] ?? 320;
+          console.warn(
+            `[PixiCityStage] WebGL init attempt ${attempt + 1}/${MAX_ATTEMPTS} failed; retrying in ${delayMs}ms:`,
+            err
+          );
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, delayMs);
+          });
+        }
+      }
     }
 
-    // Guard against React StrictMode unmount occurring while `app.init` was awaiting
-    if (this.destroyed) {
-      try {
-        app.destroy(
-          { removeView: true },
-          { children: true, texture: true, textureSource: true }
-        );
-      } catch {
-        // Ignore teardown errors on aborted init
+    if (!initializedApp || this.destroyed) {
+      if (initializedApp) {
+        try {
+          initializedApp.destroy(
+            { removeView: true },
+            { children: true, texture: true, textureSource: true }
+          );
+        } catch {
+          // Ignore teardown errors on aborted init
+        }
       }
       this.initializing = false;
+      this.ready = false;
+      if (!this.destroyed) {
+        console.warn(
+          `[PixiCityStage] WebGL initialization failed after ${MAX_ATTEMPTS} attempts; staying on Canvas 2D fallback:`,
+          lastError
+        );
+      }
       return false;
     }
 
+    const app = initializedApp;
     const view = app.canvas;
     view.style.position = 'absolute';
     view.style.inset = '0';
@@ -888,6 +957,35 @@ export class PixiCityStage {
     view.style.pointerEvents = 'none';
     view.style.zIndex = '0';
     view.setAttribute('aria-hidden', 'true');
+
+    // Keep WebGL resilient when mobile PWA returns from background
+    this.contextLost = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      console.warn('[PixiCityStage] WebGL context lost; awaiting restore');
+    };
+    const onContextRestored = () => {
+      if (this.destroyed || !this.app) return;
+      this.contextLost = false;
+      console.info('[PixiCityStage] WebGL context restored; resyncing renderer state');
+      try {
+        this.app.renderer.resolution = this.lastResolution;
+        this.app.renderer.resize(this.lastWidth, this.lastHeight);
+        this.ensureLightmapSize(this.lastWidth, this.lastHeight);
+        this.lastShadowDx = NaN;
+        this.lastShadowDy = NaN;
+        this.lastAppliedLampIntensityKey = -1;
+        this.lastAppliedWindowAlphaKey = -1;
+        this.app.render();
+      } catch {
+        // Ignore transient restore frame errors
+      }
+    };
+    this.boundOnContextLost = onContextLost;
+    this.boundOnContextRestored = onContextRestored;
+    view.addEventListener('webglcontextlost', onContextLost, false);
+    view.addEventListener('webglcontextrestored', onContextRestored, false);
 
     hostEl.appendChild(view);
 
@@ -1519,23 +1617,23 @@ export class PixiCityStage {
         });
 
         const c = isoToCanvas(prop.u, prop.v);
-        const glowY = c.y - prop.height * 0.66;
+        const glowY = c.y - prop.height * 0.64;
         registerLight({
           id: prop.id,
           x: c.x,
           y: c.y,
-          radiusX: 52,
-          radiusY: 34,
+          radiusX: 86,
+          radiusY: 56,
           tint: prop.neonColorHex,
-          alpha: 0.62,
+          alpha: 0.9,
           bulbX: c.x,
           bulbY: glowY,
-          bulbRadius: 15.5,
+          bulbRadius: 24.5,
           bulbTint: prop.neonColorHex,
           kind: 'cityNeonSign',
           extraGlowX: c.x,
           extraGlowY: glowY,
-          extraGlowRadius: 7.5,
+          extraGlowRadius: 12.5,
           extraGlowTint: 0xffffff,
         });
       } else if (
@@ -1786,7 +1884,7 @@ export class PixiCityStage {
         this.staticLampBulbSprites.push({
           sprite: bulb,
           alphaScale: isNeon
-            ? 1.55
+            ? 2.05
             : isBillboard
               ? 0.55
               : isShelter
@@ -1819,7 +1917,7 @@ export class PixiCityStage {
           this.scene3DLayer.addChild(extraGlow);
           this.staticLampBulbSprites.push({
             sprite: extraGlow,
-            alphaScale: isNeon ? 0.92 : 0.54,
+            alphaScale: isNeon ? 1.25 : 0.54,
             minX: lt.extraGlowX - lt.extraGlowRadius,
             maxX: lt.extraGlowX + lt.extraGlowRadius,
             minY: lt.extraGlowY - lt.extraGlowRadius * (isNeon ? 1.4 : 1),
@@ -2272,7 +2370,7 @@ export class PixiCityStage {
     buses: readonly PixiCityBusInput[] = [],
     npcCars: readonly PixiNpcCarInput[] = []
   ): void {
-    if (!this.isReady() || !this.app) return;
+    if (!this.isReady() || !this.app || this.contextLost) return;
 
     if (!this.lightingEnabled) {
       if (this.lightmapSprite) {
@@ -3754,7 +3852,7 @@ export class PixiCityStage {
     camY: number,
     effectiveZoom: number
   ): void {
-    if (!this.isReady() || !this.app) return;
+    if (!this.isReady() || !this.app || this.contextLost) return;
 
     const worldPosX = vw * 0.5 - camX * effectiveZoom;
     const worldPosY = vh * 0.5 - camY * effectiveZoom;
@@ -3805,6 +3903,17 @@ export class PixiCityStage {
       const app = this.app;
       this.app = null;
       const view = app.canvas;
+      if (view) {
+        if (this.boundOnContextLost) {
+          view.removeEventListener('webglcontextlost', this.boundOnContextLost, false);
+        }
+        if (this.boundOnContextRestored) {
+          view.removeEventListener('webglcontextrestored', this.boundOnContextRestored, false);
+        }
+      }
+      this.boundOnContextLost = null;
+      this.boundOnContextRestored = null;
+      this.contextLost = false;
       try {
         app.destroy(
           { removeView: true },

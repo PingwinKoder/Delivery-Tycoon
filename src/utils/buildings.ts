@@ -1230,7 +1230,10 @@ export function computeCenteredBuildingSpriteBounds(
  * Identical buildings share one packed Texture Atlas rect while keeping per-building Z-sorting.
  */
 export function getBuildingSpriteArchetypeKey(
-  b: Pick<Building, 'typ' | 'colorVariant' | 'uMin' | 'uMax' | 'vMin' | 'vMax' | 'height' | 'streetSide'>
+  b: Pick<
+    Building,
+    'typ' | 'colorVariant' | 'uMin' | 'uMax' | 'vMin' | 'vMax' | 'height' | 'streetSide' | 'entranceSide'
+  >
 ): string {
   const du = Math.round((b.uMax - b.uMin) * 100);
   const dv = Math.round((b.vMax - b.vMin) * 100);
@@ -1244,7 +1247,9 @@ export function getBuildingSpriteArchetypeKey(
           ? 'R'
           : 'L'
     : (b.streetSide ?? '');
-  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}|${sideKey}`;
+  const entranceKey =
+    isApartmentBlock(b.typ) && b.entranceSide !== undefined ? `|ent:${b.entranceSide}` : '';
+  return `${b.typ}|${b.colorVariant}|${du}|${dv}|${h}|${sideKey}${entranceKey}`;
 }
 
 export const SPRITE_ATLAS_MAX_SIZE = 2048;
@@ -8713,7 +8718,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       v: number,
       halfU: number,
       halfV: number,
-      opts?: { allowNearBusStationPlaza?: boolean; minSameKindSpacing?: number; kind?: 'billboard' | 'neon' }
+      opts?: {
+        allowNearBusStationPlaza?: boolean;
+        minSameKindSpacing?: number;
+        kind?: 'billboard' | 'neon';
+        streetMargin?: number;
+        asphaltYardPad?: number;
+        lampClearance?: number;
+        propClearance?: number;
+      }
     ): boolean => {
       const centerPt = isoToCanvas(u, v);
       if (!isPointInsideMap(centerPt, 36)) return false;
@@ -8736,7 +8749,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       }
 
       // 1. Must sit outside active streets, sidewalks, residential access roads & roundabouts
-      if (rectOverlapsActiveStreet(box.uMin - 2.0, box.uMax + 2.0, box.vMin - 2.0, box.vMax + 2.0)) {
+      const stPad = opts?.streetMargin ?? 2.0;
+      if (
+        rectOverlapsActiveStreet(
+          box.uMin - stPad,
+          box.uMax + stPad,
+          box.vMin - stPad,
+          box.vMax + stPad
+        )
+      ) {
         return false;
       }
       if (rectOverlapsRoundabout(box.uMin, box.uMax, box.vMin, box.vMax, 14.0)) return false;
@@ -8816,20 +8837,25 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       if (!opts?.allowNearBusStationPlaza && rectsOverlap(box, BUS_STATION.asphaltYard, 5.0)) {
         return false;
       }
-      if (opts?.allowNearBusStationPlaza && rectsOverlap(box, BUS_STATION.asphaltYard, 1.5)) {
+      if (
+        opts?.allowNearBusStationPlaza &&
+        rectsOverlap(box, BUS_STATION.asphaltYard, opts.asphaltYardPad ?? 1.5)
+      ) {
         return false;
       }
 
-      // 6. Minimum 18u clearance from every street lamp
+      // 6. Minimum clearance from street lamps
+      const lampClear = opts?.lampClearance ?? 18;
       for (let i = 0; i < streetLampCoords.length; i++) {
-        if (Math.hypot(u - streetLampCoords[i].u, v - streetLampCoords[i].v) < 18) {
+        if (Math.hypot(u - streetLampCoords[i].u, v - streetLampCoords[i].v) < lampClear) {
           return false;
         }
       }
 
       // 7. Clearance from existing trees/props and spacing between entrance signs
+      const propClear = opts?.propClearance ?? 14;
       for (let i = 0; i < existingOtherProps.length; i++) {
-        if (Math.hypot(u - existingOtherProps[i].u, v - existingOtherProps[i].v) < 14) {
+        if (Math.hypot(u - existingOtherProps[i].u, v - existingOtherProps[i].v) < propClear) {
           return false;
         }
       }
@@ -8861,6 +8887,8 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     };
 
     // --- Pass 1: 5 Iconic City Neon Signs (`cityNeonSign`) ---
+    // Guaranteed placement for all 5 landmarks: 4 major urban avenue entrances (closer to built-up
+    // areas so they stay clearly visible in-frame) + 1 prominent front-plaza totem at the Bus Station.
     const neonTargets: ReadonlyArray<{
       streetId: string;
       end: 'min' | 'max' | 'bus_station';
@@ -8868,15 +8896,15 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       neonColorHex: number;
       preferredSide: 1 | -1;
     }> = [
-      // 1. al. Główna West entrance (SW entry into city) — Turquoise Welcome
+      // 1. al. Główna West entrance (SW urban approach) — Turquoise Welcome
       { streetId: 'u_4', end: 'min', neonVariant: 'welcome', neonColorHex: 0x38bdf8, preferredSide: -1 },
-      // 2. al. Główna East entrance (NE entry into city) — Warm Amber Market
+      // 2. al. Główna East entrance (NE urban approach) — Warm Amber Market
       { streetId: 'u_4', end: 'max', neonVariant: 'market', neonColorHex: 0xfbbf24, preferredSide: 1 },
       // 3. al. Północna North entrance — Turquoise Welcome
       { streetId: 'u_2', end: 'min', neonVariant: 'welcome', neonColorHex: 0x38bdf8, preferredSide: -1 },
       // 4. al. Dworcowa South entrance — Coral Welcome
       { streetId: 'v_4', end: 'max', neonVariant: 'welcome', neonColorHex: 0xfb7185, preferredSide: 1 },
-      // 5. Bus Station plaza (q_3_4, along al. Dworcowa) — Warm Amber Station
+      // 5. Bus Station front plaza (q_3_4, along al. Dworcowa) — Warm Amber Station
       { streetId: 'v_4', end: 'bus_station', neonVariant: 'station', neonColorHex: 0xfbbf24, preferredSide: 1 },
     ];
 
@@ -8886,72 +8914,143 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
       const street = avenueById.get(target.streetId);
       if (!street) continue;
 
+      const isBusStation = target.end === 'bus_station';
       const sidewalkOuter = street.asphaltWidth * 0.5 + street.sidewalkWidth;
-      const sideOffsets = [9.5, 11.5, 13.5, 7.5];
-      const sides: readonly (1 | -1)[] = [target.preferredSide, (target.preferredSide === 1 ? -1 : 1) as 1 | -1];
 
       const alongCandidates: number[] = [];
-      if (target.end === 'bus_station') {
-        // Scan cleanly along the Bus Station frontage on al. Dworcowa (q_3_4)
-        const midU = (BUS_STATION.quarterBounds.uMin + BUS_STATION.quarterBounds.uMax) * 0.5;
-        for (let delta = 0; delta <= 180; delta += 12) {
-          alongCandidates.push(midU + delta);
-          if (delta > 0) alongCandidates.push(midU - delta);
+      if (isBusStation) {
+        // Scan outward from the exact center of the Bus Station front apron between entry (-268) & exit (-114)
+        const apronMidU = (BUS_STATION.entryDriveway.uMax + BUS_STATION.exitDriveway.uMin) * 0.5;
+        for (let delta = 0; delta <= 64; delta += 6) {
+          alongCandidates.push(apronMidU + delta);
+          if (delta > 0) alongCandidates.push(apronMidU - delta);
+        }
+        // Extended fallback along the wider Bus Station frontage on al. Dworcowa
+        const qMidU = (BUS_STATION.quarterBounds.uMin + BUS_STATION.quarterBounds.uMax) * 0.5;
+        for (let delta = 0; delta <= 150; delta += 10) {
+          alongCandidates.push(qMidU + delta);
+          if (delta > 0) alongCandidates.push(qMidU - delta);
         }
       } else {
         const clip = getClippedAvenueBounds(street);
         if (!clip) continue;
         const [cMin, cMax] = clip;
-        for (let inset = 68; inset <= 420; inset += 14) {
+        // Prefer prominent urban approach zone (170..520u inside map edge) before outer/inner fallbacks
+        for (let inset = 170; inset <= 520; inset += 12) {
+          alongCandidates.push(target.end === 'min' ? cMin + inset : cMax - inset);
+        }
+        for (let inset = 156; inset >= 72; inset -= 12) {
+          alongCandidates.push(target.end === 'min' ? cMin + inset : cMax - inset);
+        }
+        for (let inset = 534; inset <= 780; inset += 14) {
           alongCandidates.push(target.end === 'min' ? cMin + inset : cMax - inset);
         }
       }
 
+      const placementTiers: ReadonlyArray<{
+        sideOffsets: readonly number[];
+        sides: readonly (1 | -1)[];
+        streetMargin: number;
+        asphaltYardPad: number;
+        lampClearance: number;
+        propClearance: number;
+        minSameKindSpacing: number;
+      }> = isBusStation
+        ? [
+            {
+              sideOffsets: [6.8, 7.2, 6.4, 7.6],
+              sides: [1],
+              streetMargin: 0.4,
+              asphaltYardPad: 0.4,
+              lampClearance: 14,
+              propClearance: 10,
+              minSameKindSpacing: 140,
+            },
+            {
+              sideOffsets: [6.8, 7.2, 6.2, 7.8],
+              sides: [1, -1],
+              streetMargin: 0.3,
+              asphaltYardPad: 0.2,
+              lampClearance: 6,
+              propClearance: 4,
+              minSameKindSpacing: 100,
+            },
+          ]
+        : [
+            {
+              sideOffsets: [9.5, 12.0, 14.5, 7.5],
+              sides: [target.preferredSide, (target.preferredSide === 1 ? -1 : 1) as 1 | -1],
+              streetMargin: 2.0,
+              asphaltYardPad: 1.5,
+              lampClearance: 16,
+              propClearance: 12,
+              minSameKindSpacing: 150,
+            },
+            {
+              sideOffsets: [8.0, 10.5, 13.5, 16.5, 6.2],
+              sides: [target.preferredSide, (target.preferredSide === 1 ? -1 : 1) as 1 | -1],
+              streetMargin: 0.8,
+              asphaltYardPad: 1.0,
+              lampClearance: 8,
+              propClearance: 6,
+              minSameKindSpacing: 110,
+            },
+          ];
+
       let placed = false;
-      for (let oi = 0; oi < sideOffsets.length && !placed; oi++) {
-        const perpDist = sidewalkOuter + sideOffsets[oi];
-        for (let ai = 0; ai < alongCandidates.length && !placed; ai++) {
-          const along = alongCandidates[ai];
-          for (let si = 0; si < sides.length && !placed; si++) {
-            const sideSign = sides[si];
-            const u = round1(street.axis === 'u' ? street.coord + sideSign * perpDist : along);
-            const v = round1(street.axis === 'u' ? along : street.coord + sideSign * perpDist);
-            const halfU = street.axis === 'u' ? 3.5 : 6.0;
-            const halfV = street.axis === 'u' ? 6.0 : 3.5;
+      for (let tierIdx = 0; tierIdx < placementTiers.length && !placed; tierIdx++) {
+        const tier = placementTiers[tierIdx];
+        for (let oi = 0; oi < tier.sideOffsets.length && !placed; oi++) {
+          const perpDist = sidewalkOuter + tier.sideOffsets[oi];
+          for (let ai = 0; ai < alongCandidates.length && !placed; ai++) {
+            const along = alongCandidates[ai];
+            for (let si = 0; si < tier.sides.length && !placed; si++) {
+              const sideSign = tier.sides[si];
+              const u = round1(street.axis === 'u' ? street.coord + sideSign * perpDist : along);
+              const v = round1(street.axis === 'u' ? along : street.coord + sideSign * perpDist);
+              const halfPerp = isBusStation ? 2.8 : 4.0;
+              const halfAlong = isBusStation ? 6.8 : 7.4;
+              const halfU = street.axis === 'u' ? halfPerp : halfAlong;
+              const halfV = street.axis === 'u' ? halfAlong : halfPerp;
 
-            if (
-              !canPlaceEntranceSign(u, v, halfU, halfV, {
-                allowNearBusStationPlaza: target.end === 'bus_station',
-                kind: 'neon',
-                minSameKindSpacing: 160,
-              })
-            ) {
-              continue;
+              if (
+                !canPlaceEntranceSign(u, v, halfU, halfV, {
+                  allowNearBusStationPlaza: isBusStation,
+                  kind: 'neon',
+                  minSameKindSpacing: tier.minSameKindSpacing,
+                  streetMargin: tier.streetMargin,
+                  asphaltYardPad: tier.asphaltYardPad,
+                  lampClearance: tier.lampClearance,
+                  propClearance: tier.propClearance,
+                })
+              ) {
+                continue;
+              }
+
+              const c = isoToCanvas(u, v);
+              const height = 36;
+              urbanProps.push({
+                propKind: 'cityNeonSign',
+                id: `city_neon_${++neonSeq}`,
+                u,
+                v,
+                axis: street.axis,
+                sideSign,
+                neonVariant: target.neonVariant,
+                neonColorHex: target.neonColorHex,
+                height,
+                uMin: round1(u - halfU),
+                uMax: round1(u + halfU),
+                vMin: round1(v - halfV),
+                vMax: round1(v + halfV),
+                minX: c.x - 26,
+                maxX: c.x + 28,
+                minY: c.y - height - 16,
+                maxY: c.y + 16,
+              });
+              placedEntranceSigns.push({ u, v, kind: 'neon' });
+              placed = true;
             }
-
-            const c = isoToCanvas(u, v);
-            const height = 26;
-            urbanProps.push({
-              propKind: 'cityNeonSign',
-              id: `city_neon_${++neonSeq}`,
-              u,
-              v,
-              axis: street.axis,
-              sideSign,
-              neonVariant: target.neonVariant,
-              neonColorHex: target.neonColorHex,
-              height,
-              uMin: round1(u - halfU),
-              uMax: round1(u + halfU),
-              vMin: round1(v - halfV),
-              vMax: round1(v + halfV),
-              minX: c.x - 18,
-              maxX: c.x + 18,
-              minY: c.y - height - 10,
-              maxY: c.y + 10,
-            });
-            placedEntranceSigns.push({ u, v, kind: 'neon' });
-            placed = true;
           }
         }
       }
@@ -9134,6 +9233,7 @@ export function buildProceduralCityStructures(): ProceduralCityStructures {
     houseYards,
     serviceFacilities,
     parcelLockerSlots,
+    busStops,
     baseRoadGraph
   );
 
@@ -9292,6 +9392,69 @@ function segmentBlockedByOtherBuilding(
   return false;
 }
 
+function isIsoPointInBusStop(
+  u: number,
+  v: number,
+  busStops: readonly BusStopSpec[],
+  pad = 3.0
+): boolean {
+  for (let i = 0; i < busStops.length; i++) {
+    const r = busStops[i].exclusionRect;
+    if (u >= r.uMin - pad && u <= r.uMax + pad && v >= r.vMin - pad && v <= r.vMax + pad) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function segmentCrossesBusStop(
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  busStops: readonly BusStopSpec[],
+  pad = 2.0
+): boolean {
+  if (busStops.length === 0) return false;
+  const steps = 8;
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const su = u0 + (u1 - u0) * f;
+    const sv = v0 + (v1 - v0) * f;
+    if (isIsoPointInBusStop(su, sv, busStops, pad)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+type WallSide = 'uMin' | 'uMax' | 'vMin' | 'vMax';
+
+function wallCollidesWithBusStop(
+  b: Pick<Building, 'uMin' | 'uMax' | 'vMin' | 'vMax'>,
+  side: WallSide,
+  busStops: readonly BusStopSpec[],
+  outwardDepth = 18.0
+): boolean {
+  if (busStops.length === 0) return false;
+  const zone =
+    side === 'uMin'
+      ? { uMin: b.uMin - outwardDepth, uMax: b.uMin + 2.0, vMin: b.vMin - 2.0, vMax: b.vMax + 2.0 }
+      : side === 'uMax'
+        ? { uMin: b.uMax - 2.0, uMax: b.uMax + outwardDepth, vMin: b.vMin - 2.0, vMax: b.vMax + 2.0 }
+        : side === 'vMin'
+          ? { uMin: b.uMin - 2.0, uMax: b.uMax + 2.0, vMin: b.vMin - outwardDepth, vMax: b.vMin + 2.0 }
+          : { uMin: b.uMin - 2.0, uMax: b.uMax + 2.0, vMin: b.vMax - 2.0, vMax: b.vMax + outwardDepth };
+
+  for (let i = 0; i < busStops.length; i++) {
+    const bs = busStops[i];
+    if (rectsOverlap(zone, bs.exclusionRect, 3.0) || rectsOverlap(zone, bs.bayRect, 3.0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function attachDeliveryPointsToBuildings(
   buildings: Building[],
   parkingLots: ParkingLot[],
@@ -9299,6 +9462,7 @@ function attachDeliveryPointsToBuildings(
   houseYards: HouseYardFence[],
   serviceFacilities: ServiceFacilitySpec[],
   parcelLockerSlots: ParcelLockerSlot[],
+  busStops: BusStopSpec[],
   roadGraph: RoadGraph
 ) {
   const nodeById = new Map(roadGraph.nodes.map((n) => [n.id, n]));
@@ -9457,6 +9621,9 @@ function attachDeliveryPointsToBuildings(
     }
 
     // 2. General off-road entrance stop search across all 4 building faces
+    //    For apartment blocks bordering any bus stop (bay/shelter/exclusionRect), deterministically
+    //    audit their entrance side and relocate both visual door (`entranceSide`) and courier stop
+    //    to an unobstructed side or backyard wall so no entrance or delivery stop sits inside a bus stop.
     const midU = (b.uMin + b.uMax) * 0.5;
     const midV = (b.vMin + b.vMax) * 0.5;
     const uSpan = b.uMax - b.uMin;
@@ -9464,97 +9631,168 @@ function attachDeliveryPointsToBuildings(
     const offsets = [6.0, 4.5, 8.5, 11.5];
     const alongFracs = [0.5, 0.25, 0.75];
 
-    let bestCandidate: {
+    const isBlock = isApartmentBlock(b.typ);
+    const defaultFrontOnRight =
+      b.streetSide === 'uMax' || b.streetSide === 'uMin'
+        ? true
+        : b.streetSide === 'vMin' || b.streetSide === 'vMax'
+          ? false
+          : vSpan > uSpan;
+    const defaultVisibleDoorSide: WallSide = defaultFrontOnRight ? 'uMax' : 'vMin';
+    const blockNeedsBusStopRelocation =
+      isBlock &&
+      busStops.length > 0 &&
+      (wallCollidesWithBusStop(b, defaultVisibleDoorSide, busStops) ||
+        (b.streetSide !== undefined && wallCollidesWithBusStop(b, b.streetSide, busStops)));
+
+    type EvaluatedStopCandidate = {
       score: number;
+      side: WallSide;
       stop: DeliveryStopPoint;
       approach: RoadApproachPoint;
-    } | null = null;
+    };
 
-    const evaluateStop = (su: number, sv: number, isCenter: boolean) => {
-      const stopCanvas = isoToCanvas(su, sv);
-      if (!isPointInsideMap(stopCanvas, 12)) return;
-      if (isIsoPointInBuilding(su, sv, buildings, 2.0)) return;
-      if (isIsoPointOnRoadAsphalt(su, sv, 2.0)) return;
+    const evaluateCandidatesOnSide = (side: WallSide): EvaluatedStopCandidate | null => {
+      let bestOnSide: EvaluatedStopCandidate | null = null;
 
-      const proj = projectIsoPointOntoEdges(su, sv, candidateEdges);
-      if (!proj) return;
+      for (const off of offsets) {
+        for (const f of alongFracs) {
+          const isCenter = f === 0.5;
+          const uSample = b.uMin + uSpan * f;
+          const vSample = b.vMin + vSpan * f;
+          const su =
+            side === 'uMin' ? b.uMin - off : side === 'uMax' ? b.uMax + off : uSample;
+          const sv =
+            side === 'vMin' ? b.vMin - off : side === 'vMax' ? b.vMax + off : vSample;
 
-      const blocked = segmentBlockedByOtherBuilding(
-        su,
-        sv,
-        proj.approach.u,
-        proj.approach.v,
-        buildings,
-        b.id
-      );
+          const stopCanvas = isoToCanvas(su, sv);
+          if (!isPointInsideMap(stopCanvas, 12)) continue;
+          if (isIsoPointInBuilding(su, sv, buildings, 2.0)) continue;
+          if (isIsoPointOnRoadAsphalt(su, sv, 2.0)) continue;
+          if (isIsoPointInBusStop(su, sv, busStops, 3.0)) continue;
 
-      const inLot = isInsideParkingLot(su, sv);
-      const surface: DeliveryStopPoint['surface'] = inLot
-        ? 'parking'
-        : isIsoPointNearStreetSidewalk(su, sv)
-          ? 'sidewalk'
-          : 'plaza';
+          const proj = projectIsoPointOntoEdges(su, sv, candidateEdges);
+          if (!proj) continue;
 
-      let approachWaypoints: Array<{ x: number; y: number }> | undefined;
-      let finalApproach = proj.approach;
-      let score = proj.distIso + (blocked ? 450 : 0) + (isCenter ? 0 : 5);
+          const blocked = segmentBlockedByOtherBuilding(
+            su,
+            sv,
+            proj.approach.u,
+            proj.approach.v,
+            buildings,
+            b.id
+          );
+          const crossesBusStop = segmentCrossesBusStop(
+            su,
+            sv,
+            proj.approach.u,
+            proj.approach.v,
+            busStops,
+            2.0
+          );
 
-      // If this stop sits on/beside a parking lot and direct street line is blocked, enter via parking driveway
-      if (inLot && blocked) {
-        const dw = inLot.accessDriveway;
-        const dwMidU = (dw.uMin + dw.uMax) * 0.5;
-        const dwMidV = (dw.vMin + dw.vMax) * 0.5;
-        const dwProj = projectIsoPointOntoEdges(dwMidU, dwMidV, candidateEdges);
-        if (dwProj) {
-          const mouthCanvas = isoToCanvas(dwMidU, dwMidV);
-          finalApproach = dwProj.approach;
-          approachWaypoints = [
-            {
-              x: Math.round(mouthCanvas.x * 10) / 10,
-              y: Math.round(mouthCanvas.y * 10) / 10,
-            },
-          ];
-          score = Math.hypot(su - dwMidU, sv - dwMidV) + dwProj.distIso + 12;
+          const inLot = isInsideParkingLot(su, sv);
+          const surface: DeliveryStopPoint['surface'] = inLot
+            ? 'parking'
+            : isIsoPointNearStreetSidewalk(su, sv)
+              ? 'sidewalk'
+              : 'plaza';
+
+          let approachWaypoints: Array<{ x: number; y: number }> | undefined;
+          let finalApproach = proj.approach;
+          let score =
+            proj.distIso +
+            (blocked ? 450 : 0) +
+            (crossesBusStop ? 650 : 0) +
+            (isCenter ? 0 : 5);
+
+          // If this stop sits on/beside a parking lot and direct street line is blocked, enter via parking driveway
+          if (inLot && blocked) {
+            const dw = inLot.accessDriveway;
+            const dwMidU = (dw.uMin + dw.uMax) * 0.5;
+            const dwMidV = (dw.vMin + dw.vMax) * 0.5;
+            const dwProj = projectIsoPointOntoEdges(dwMidU, dwMidV, candidateEdges);
+            if (dwProj) {
+              const mouthCanvas = isoToCanvas(dwMidU, dwMidV);
+              finalApproach = dwProj.approach;
+              approachWaypoints = [
+                {
+                  x: Math.round(mouthCanvas.x * 10) / 10,
+                  y: Math.round(mouthCanvas.y * 10) / 10,
+                },
+              ];
+              score = Math.hypot(su - dwMidU, sv - dwMidV) + dwProj.distIso + 12;
+            }
+          }
+
+          if (!bestOnSide || score < bestOnSide.score) {
+            const stopPt = makeIsoCanvasPoint(su, sv);
+            bestOnSide = {
+              score,
+              side,
+              approach: finalApproach,
+              stop: {
+                x: stopPt.x,
+                y: stopPt.y,
+                u: stopPt.u,
+                v: stopPt.v,
+                surface,
+                ...(approachWaypoints ? { approachWaypoints } : {}),
+              },
+            };
+          }
         }
       }
 
-      if (!bestCandidate || score < bestCandidate.score) {
-        const stopPt = makeIsoCanvasPoint(su, sv);
-        bestCandidate = {
-          score,
-          approach: finalApproach,
-          stop: {
-            x: stopPt.x,
-            y: stopPt.y,
-            u: stopPt.u,
-            v: stopPt.v,
-            surface,
-            ...(approachWaypoints ? { approachWaypoints } : {}),
-          },
-        };
-      }
+      return bestOnSide;
     };
 
-    for (const off of offsets) {
-      for (const f of alongFracs) {
-        const isCenter = f === 0.5;
-        const uSample = b.uMin + uSpan * f;
-        const vSample = b.vMin + vSpan * f;
-        evaluateStop(b.uMin - off, vSample, isCenter);
-        evaluateStop(b.uMax + off, vSample, isCenter);
-        evaluateStop(uSample, b.vMin - off, isCenter);
-        evaluateStop(uSample, b.vMax + off, isCenter);
+    const allSides: readonly WallSide[] = ['uMax', 'vMin', 'uMin', 'vMax'];
+    let bestCandidate: EvaluatedStopCandidate | null = null;
+
+    if (blockNeedsBusStopRelocation) {
+      // Strictly choose an unobstructed alternative wall away from the bus stop
+      const freeSides = allSides.filter(
+        (side) => side !== defaultVisibleDoorSide && !wallCollidesWithBusStop(b, side, busStops)
+      );
+      for (const side of freeSides) {
+        const cand = evaluateCandidatesOnSide(side);
+        if (!cand) continue;
+        // Slight preference for a visible open side wall when equally reachable from a street
+        const visibleBonus = side === 'uMax' || side === 'vMin' ? -8 : 0;
+        const rankedScore = cand.score + visibleBonus;
+        if (!bestCandidate || rankedScore < bestCandidate.score) {
+          bestCandidate = { ...cand, score: rankedScore };
+        }
+      }
+      if (bestCandidate) {
+        b.entranceSide = bestCandidate.side;
+      } else {
+        // Fallback: move entrance visually to the opposite hidden backyard wall so the bus-stop wall has no door
+        const backWall: WallSide = defaultVisibleDoorSide === 'uMax' ? 'uMin' : 'vMax';
+        b.entranceSide = backWall;
+      }
+    } else {
+      for (const side of allSides) {
+        const cand = evaluateCandidatesOnSide(side);
+        if (cand && (!bestCandidate || cand.score < bestCandidate.score)) {
+          bestCandidate = cand;
+        }
+      }
+      // If a block's best stop landed on a different wall because the default front wall was blocked by a bus stop
+      if (
+        isBlock &&
+        bestCandidate &&
+        wallCollidesWithBusStop(b, defaultVisibleDoorSide, busStops) &&
+        bestCandidate.side !== defaultVisibleDoorSide
+      ) {
+        b.entranceSide = bestCandidate.side;
       }
     }
 
     if (bestCandidate) {
-      const chosen = bestCandidate as {
-        score: number;
-        stop: DeliveryStopPoint;
-        approach: RoadApproachPoint;
-      };
-      b.roadApproachPoint = chosen.approach;
-      b.deliveryStopPoint = chosen.stop;
+      b.roadApproachPoint = bestCandidate.approach;
+      b.deliveryStopPoint = bestCandidate.stop;
     } else {
       // Fallback guaranteed point if building is unusually tight
       const proj = projectIsoPointOntoEdges(midU, midV, allPublicEdges);

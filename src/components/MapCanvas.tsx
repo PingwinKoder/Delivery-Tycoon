@@ -3361,7 +3361,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
           if (fogProgress > 0.001) {
             ctx.save();
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.fillStyle = `rgba(15, 23, 42, ${fogProgress * 0.82})`;
+            ctx.fillStyle = `rgba(24, 17, 11, ${fogProgress * 0.34})`;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.restore();
           }
@@ -3575,7 +3575,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         if (fogProgress > 0.001) {
           ctx.save();
           ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.fillStyle = `rgba(15, 23, 42, ${fogProgress * 0.82})`;
+          ctx.fillStyle = `rgba(24, 17, 11, ${fogProgress * 0.34})`;
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.restore();
         }
@@ -3615,7 +3615,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
     let mapReadyRafId: number | null = null;
 
     const initialMetrics = updateCanvasSize();
-    propsRef.current.onRendererModeChange?.('canvas2d');
     const pixiHost = pixiHostRef.current;
     if (pixiHost) {
       void pixiStage
@@ -3627,20 +3626,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = React.memo(({
         )
         .then((ok) => {
           if (pixiStageRef.current === pixiStage) {
-            if (ok) {
-              propsRef.current.onRendererModeChange?.('webgl');
-            }
+            propsRef.current.onRendererModeChange?.(ok ? 'webgl' : 'canvas2d');
             ensureStaticCaches();
           }
           pixiInitSettled = true;
         })
         .catch(() => {
           if (pixiStageRef.current === pixiStage) {
+            propsRef.current.onRendererModeChange?.('canvas2d');
             ensureStaticCaches();
           }
           pixiInitSettled = true;
         });
     } else {
+      propsRef.current.onRendererModeChange?.('canvas2d');
       pixiInitSettled = true;
     }
     ensureStaticCaches();

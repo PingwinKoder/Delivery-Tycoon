@@ -6059,6 +6059,10 @@ function drawApartmentBlock3DVector(
   const sideOnRight = !frontOnRight;
   const frontLen = frontOnRight ? lenV : lenU;
   const sideLen = sideOnRight ? lenV : lenU;
+  const frontWallSide: 'uMax' | 'vMin' = frontOnRight ? 'uMax' : 'vMin';
+  const sideWallSide: 'uMax' | 'vMin' = sideOnRight ? 'uMax' : 'vMin';
+  const doorOnFrontWall = b.entranceSide === undefined || b.entranceSide === frontWallSide;
+  const doorOnSideWall = b.entranceSide !== undefined && b.entranceSide === sideWallSide;
 
   const lerp2 = (a: { x: number; y: number }, c: { x: number; y: number }, t: number) => ({
     x: a.x + (c.x - a.x) * t,
@@ -6413,86 +6417,95 @@ function drawApartmentBlock3DVector(
     const bMid = (bf0 + bf1) * 0.5;
 
     if (isStairBay(bay)) {
-      // --- STAIRWELL SHAFT: ground entrance + half-floor-offset stairwell windows ---
-      const doorF0 = bf0 + baySpan * 0.22;
-      const doorF1 = bf1 - baySpan * 0.22;
-      const doorTop = Math.min(13.2, floorH - 4.0);
+      // --- STAIRWELL SHAFT: ground entrance (only when entrance is on this wall) + upper stairwell windows ---
+      if (doorOnFrontWall) {
+        const doorF0 = bf0 + baySpan * 0.22;
+        const doorF1 = bf1 - baySpan * 0.22;
+        const doorTop = Math.min(13.2, floorH - 4.0);
 
-      // Compact concrete entry threshold steps (out <= 1.8)
-      drawIsoQuad(
-        ctx,
-        [
-          wallPt(frontOnRight, doorF0 - 0.01, 0.05, 0),
-          wallPt(frontOnRight, doorF1 + 0.01, 0.05, 0),
-          wallPt(frontOnRight, doorF1 + 0.01, 0.05, 1.8),
-          wallPt(frontOnRight, doorF0 - 0.01, 0.05, 1.8),
-        ],
-        '#cbd5e1',
-        ink,
-        0.6 * invScale
-      );
-      // Glazed stairwell entrance door with dark frame & warm lobby light
-      drawWallQuad(frontOnRight, doorF0, doorF1, 0.3, doorTop, '#1e293b', ink, 0.8);
-      drawWallQuad(
-        frontOnRight,
-        doorF0 + baySpan * 0.08,
-        doorF1 - baySpan * 0.08,
-        2.2,
-        doorTop - 1.0,
-        '#7dd3fc',
-        ink,
-        0.55
-      );
-      drawWallQuad(
-        frontOnRight,
-        doorF0 + baySpan * 0.1,
-        doorF1 - baySpan * 0.1,
-        doorTop - 3.6,
-        doorTop - 1.2,
-        'rgba(254, 243, 199, 0.55)'
-      );
-      // Tiny intercom + house number plaque beside entrance door
-      drawWallQuad(
-        frontOnRight,
-        doorF1 + baySpan * 0.03,
-        doorF1 + baySpan * 0.14,
-        6.2,
-        8.6,
-        '#f8fafc',
-        ink,
-        0.45
-      );
-      drawWallQuad(
-        frontOnRight,
-        doorF1 + baySpan * 0.04,
-        doorF1 + baySpan * 0.13,
-        9.4,
-        11.2,
-        '#1d4ed8',
-        ink,
-        0.45
-      );
+        // Compact concrete entry threshold steps (out <= 1.8)
+        drawIsoQuad(
+          ctx,
+          [
+            wallPt(frontOnRight, doorF0 - 0.01, 0.05, 0),
+            wallPt(frontOnRight, doorF1 + 0.01, 0.05, 0),
+            wallPt(frontOnRight, doorF1 + 0.01, 0.05, 1.8),
+            wallPt(frontOnRight, doorF0 - 0.01, 0.05, 1.8),
+          ],
+          '#cbd5e1',
+          ink,
+          0.6 * invScale
+        );
+        // Glazed stairwell entrance door with dark frame & warm lobby light
+        drawWallQuad(frontOnRight, doorF0, doorF1, 0.3, doorTop, '#1e293b', ink, 0.8);
+        drawWallQuad(
+          frontOnRight,
+          doorF0 + baySpan * 0.08,
+          doorF1 - baySpan * 0.08,
+          2.2,
+          doorTop - 1.0,
+          '#7dd3fc',
+          ink,
+          0.55
+        );
+        drawWallQuad(
+          frontOnRight,
+          doorF0 + baySpan * 0.1,
+          doorF1 - baySpan * 0.1,
+          doorTop - 3.6,
+          doorTop - 1.2,
+          'rgba(254, 243, 199, 0.55)'
+        );
+        // Tiny intercom + house number plaque beside entrance door
+        drawWallQuad(
+          frontOnRight,
+          doorF1 + baySpan * 0.03,
+          doorF1 + baySpan * 0.14,
+          6.2,
+          8.6,
+          '#f8fafc',
+          ink,
+          0.45
+        );
+        drawWallQuad(
+          frontOnRight,
+          doorF1 + baySpan * 0.04,
+          doorF1 + baySpan * 0.13,
+          9.4,
+          11.2,
+          '#1d4ed8',
+          ink,
+          0.45
+        );
 
-      // Compact protruding entrance rain canopy (out = 2.4)
-      const canBox = wallBox(frontOnRight, doorF0 - baySpan * 0.08, doorF1 + baySpan * 0.08, 0, 2.4);
-      drawIsoBox(
-        ctx,
-        canBox.uMin,
-        canBox.uMax,
-        canBox.vMin,
-        canBox.vMax,
-        doorTop + 0.1,
-        doorTop + 1.5,
-        {
-          roof: '#64748b',
-          leftWall: theme.accentL,
-          rightWall: theme.accentR,
-          outline: ink,
-          ridge: 'none',
-        },
-        invScale,
-        0.7
-      );
+        // Compact protruding entrance rain canopy (out = 2.4)
+        const canBox = wallBox(frontOnRight, doorF0 - baySpan * 0.08, doorF1 + baySpan * 0.08, 0, 2.4);
+        drawIsoBox(
+          ctx,
+          canBox.uMin,
+          canBox.uMax,
+          canBox.vMin,
+          canBox.vMax,
+          doorTop + 0.1,
+          doorTop + 1.5,
+          {
+            roof: '#64748b',
+            leftWall: theme.accentL,
+            rightWall: theme.accentR,
+            outline: ink,
+            ridge: 'none',
+          },
+          invScale,
+          0.7
+        );
+      } else {
+        // Entrance relocated away from bus stop -> clean ground-floor window with zero door/canopy on this wall
+        const wF0 = bf0 + baySpan * 0.18;
+        const wF1 = bf1 - baySpan * 0.18;
+        const wZ0 = plinthH + 2.4;
+        const wZ1 = floorH - 3.4;
+        drawApartmentWindow(frontOnRight, wF0, wF1, wZ0, wZ1, 2, false, theme.style === 'brick');
+      }
 
       // Half-floor-offset vertical stairwell windows
       const stW0 = bf0 + baySpan * 0.28;
@@ -6792,8 +6805,62 @@ function drawApartmentBlock3DVector(
     const wZ0 = fl === 0 ? plinthH + 2.6 : theme.style === 'modern' ? flBase + 3.0 : flBase + 5.4;
     const wZ1 = flBase + floorH - 3.4;
 
+    if (fl === 0 && doorOnSideWall) {
+      // Relocated entrance placed cleanly flush on the unobstructed visible side wall
+      const sDoorF0 = sideCols === 2 ? 0.41 : 0.36;
+      const sDoorF1 = sideCols === 2 ? 0.59 : 0.64;
+      const sDoorSpan = sDoorF1 - sDoorF0;
+      const sDoorTop = Math.min(13.0, floorH - 4.0);
+      drawWallQuad(sideOnRight, sDoorF0 - 0.02, sDoorF1 + 0.02, 0.05, 1.6, '#cbd5e1', ink, 0.55);
+      drawWallQuad(sideOnRight, sDoorF0, sDoorF1, 0.3, sDoorTop, '#1e293b', ink, 0.8);
+      drawWallQuad(
+        sideOnRight,
+        sDoorF0 + sDoorSpan * 0.14,
+        sDoorF1 - sDoorSpan * 0.14,
+        2.2,
+        sDoorTop - 1.0,
+        '#7dd3fc',
+        ink,
+        0.55
+      );
+      drawWallQuad(
+        sideOnRight,
+        sDoorF0 + sDoorSpan * 0.18,
+        sDoorF1 - sDoorSpan * 0.18,
+        sDoorTop - 3.6,
+        sDoorTop - 1.2,
+        'rgba(254, 243, 199, 0.55)'
+      );
+      drawWallQuad(
+        sideOnRight,
+        sDoorF1 + 0.02,
+        Math.min(0.92, sDoorF1 + 0.09),
+        6.2,
+        8.6,
+        '#f8fafc',
+        ink,
+        0.45
+      );
+      drawWallQuad(
+        sideOnRight,
+        sDoorF1 + 0.025,
+        Math.min(0.92, sDoorF1 + 0.085),
+        9.4,
+        11.2,
+        '#1d4ed8',
+        ink,
+        0.45
+      );
+      if (sideCols === 1) {
+        continue;
+      }
+    }
+
     for (let ci = 0; ci < sideIntervals.length; ci++) {
       const [sf0, sf1] = sideIntervals[ci];
+      if (fl === 0 && doorOnSideWall && sf1 > 0.37 && sf0 < 0.63) {
+        continue;
+      }
       const sh = hashSlot(ci + 11, fl, 5);
       if (variant === 6 && fl > 0 && theme.woodPanelL && theme.woodPanelR) {
         drawWallQuad(
@@ -10277,62 +10344,75 @@ function drawCityNeonSign3D(
         ? '#fef9c3'
         : '#ffe4e6';
 
-  const halfW = 5.4;
-  const halfD = 1.15;
-  const zSignBot = 8.0;
-  const zSignTop = prop.height; // 26
+  const halfW = 7.8;
+  const halfD = 1.65;
+  const zSignBot = 10.5;
+  const zSignTop = prop.height; // 36
 
   // 1. Ground shadow ellipse
   const baseC = ptZ(0, 0, 0);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
   ctx.beginPath();
-  ctx.ellipse(baseC.x + 2.0, baseC.y + 1.2, 7.6, 3.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(baseC.x + 2.6, baseC.y + 1.5, 10.4, 4.8, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. Concrete base plinth
-  const bW = 4.6;
-  const bD = 2.0;
-  const bH = 2.4;
+  // 2. Stepped concrete base plinth with crisp cartoon outline
+  const bW = 6.2;
+  const bD = 2.5;
+  const bH = 3.2;
   fillPoly(
     [ptZ(-bW, bD, 0), ptZ(bW, bD, 0), ptZ(bW, bD, bH), ptZ(-bW, bD, bH)],
     '#94a3b8',
     '#1e293b',
-    0.9 * invScale
+    1.15 * invScale
   );
   fillPoly(
     [ptZ(bW, bD, 0), ptZ(bW, -bD, 0), ptZ(bW, -bD, bH), ptZ(bW, bD, bH)],
     '#64748b',
     '#1e293b',
-    0.9 * invScale
+    1.15 * invScale
   );
   fillPoly(
     [ptZ(-bW, bD, bH), ptZ(bW, bD, bH), ptZ(bW, -bD, bH), ptZ(-bW, -bD, bH)],
     '#cbd5e1',
     '#1e293b',
-    0.85 * invScale
+    1.05 * invScale
   );
 
-  // 3. Twin vertical steel truss columns + horizontal crossbars beneath neon housing
+  // 3. Twin heavy steel truss columns + horizontal & diagonal X-bracing beneath neon housing
   ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 2.0 * invScale;
-  for (const colA of [-halfW * 0.66, halfW * 0.66]) {
+  ctx.lineWidth = 2.8 * invScale;
+  for (const colA of [-halfW * 0.64, halfW * 0.64]) {
     const cBot = ptZ(colA, 0, bH - 0.2);
-    const cTop = ptZ(colA, 0, zSignBot + 0.5);
+    const cTop = ptZ(colA, 0, zSignBot + 0.6);
     ctx.beginPath();
     ctx.moveTo(cBot.x, cBot.y);
     ctx.lineTo(cTop.x, cTop.y);
     ctx.stroke();
   }
   ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 1.0 * invScale;
-  for (const zBar of [bH + 2.0, bH + 4.4]) {
-    const lPt = ptZ(-halfW * 0.66, 0, zBar);
-    const rPt = ptZ(halfW * 0.66, 0, zBar);
+  ctx.lineWidth = 1.35 * invScale;
+  for (const zBar of [bH + 2.2, bH + 5.2]) {
+    const lPt = ptZ(-halfW * 0.64, 0, zBar);
+    const rPt = ptZ(halfW * 0.64, 0, zBar);
     ctx.beginPath();
     ctx.moveTo(lPt.x, lPt.y);
     ctx.lineTo(rPt.x, rPt.y);
     ctx.stroke();
   }
+  // Diagonal truss X-brace
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.05 * invScale;
+  const xBL = ptZ(-halfW * 0.64, 0, bH + 0.8);
+  const xBR = ptZ(halfW * 0.64, 0, bH + 0.8);
+  const xTL = ptZ(-halfW * 0.64, 0, zSignBot - 0.6);
+  const xTR = ptZ(halfW * 0.64, 0, zSignBot - 0.6);
+  ctx.beginPath();
+  ctx.moveTo(xBL.x, xBL.y);
+  ctx.lineTo(xTR.x, xTR.y);
+  ctx.moveTo(xBR.x, xBR.y);
+  ctx.lineTo(xTL.x, xTL.y);
+  ctx.stroke();
 
   // Pick camera-facing broad face for vivid neon tube presentation
   const posFaceC = ptZ(0, halfD, (zSignBot + zSignTop) * 0.5);
@@ -10350,28 +10430,28 @@ function drawCityNeonSign3D(
   const fTL = ptZ(-halfW, frontP, zSignTop);
   const fTR = ptZ(halfW, frontP, zSignTop);
 
-  // 4. Charcoal 3D totem cabinet housing
-  fillPoly([bBL, bBR, bTR, bTL], '#1e293b', '#0f172a', 1.0 * invScale);
+  // 4. Bold charcoal 3D totem cabinet housing with crisp #1e293b comic outline
+  fillPoly([bBL, bBR, bTR, bTL], '#1e293b', '#0f172a', 1.25 * invScale);
   const leftSideC = ptZ(-halfW, 0, (zSignBot + zSignTop) * 0.5);
   const rightSideC = ptZ(halfW, 0, (zSignBot + zSignTop) * 0.5);
   if (leftSideC.y >= rightSideC.y) {
-    fillPoly([bBL, fBL, fTL, bTL], '#334155', '#0f172a', 1.0 * invScale);
+    fillPoly([bBL, fBL, fTL, bTL], '#334155', '#1e293b', 1.25 * invScale);
   } else {
-    fillPoly([bBR, fBR, fTR, bTR], '#334155', '#0f172a', 1.0 * invScale);
+    fillPoly([bBR, fBR, fTR, bTR], '#334155', '#1e293b', 1.25 * invScale);
   }
-  // Top cap
-  fillPoly([bTL, bTR, fTR, fTL], '#475569', '#0f172a', 0.95 * invScale);
-  // Front dark charcoal neon backdrop
-  fillPoly([fBL, fBR, fTR, fTL], '#0f172a', '#1e293b', 1.15 * invScale);
+  // Metallic top cap
+  fillPoly([bTL, bTR, fTR, fTL], '#64748b', '#1e293b', 1.2 * invScale);
+  // Front dark charcoal neon backdrop with thick #1e293b outer rim
+  fillPoly([fBL, fBR, fTR, fTL], '#0f172a', '#1e293b', 1.6 * invScale);
 
   // Local UV mapper on the front neon panel (tx in [0..1], tz in [0..1])
-  const inW = halfW - 0.75;
-  const inBot = zSignBot + 0.85;
-  const inTop = zSignTop - 0.85;
+  const inW = halfW - 0.9;
+  const inBot = zSignBot + 1.0;
+  const inTop = zSignTop - 1.0;
   const panelPt = (tx: number, tz: number) =>
     ptZ(-inW + tx * (inW * 2), frontP, inBot + tz * (inTop - inBot));
 
-  // Helper to stroke crisp glowing neon glass tubes (outer colored tube + bright inner filament)
+  // Helper to stroke crisp daytime-legible glowing neon glass tubes (soft outer bloom + vivid tube + luminous core)
   const strokeNeonPath = (
     pts: ReadonlyArray<{ x: number; y: number }>,
     closed = false,
@@ -10385,13 +10465,21 @@ function drawCityNeonSign3D(
       }
       if (closed) ctx.closePath();
     };
+    ctx.save();
+    ctx.globalAlpha = 0.38;
     ctx.strokeStyle = neonHex;
-    ctx.lineWidth = 2.05 * widthScale * invScale;
+    ctx.lineWidth = 4.2 * widthScale * invScale;
+    trace();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = neonHex;
+    ctx.lineWidth = 2.65 * widthScale * invScale;
     trace();
     ctx.stroke();
 
     ctx.strokeStyle = neonCoreHex;
-    ctx.lineWidth = 0.78 * widthScale * invScale;
+    ctx.lineWidth = 1.05 * widthScale * invScale;
     trace();
     ctx.stroke();
   };
@@ -10454,11 +10542,11 @@ function drawCityNeonSign3D(
     );
   }
 
-  // 7. Top metallic finial spire + neon beacon tip
+  // 7. Top metallic finial spire + glowing neon beacon tip
   const spireBot = ptZ(0, 0, zSignTop);
-  const spireTop = ptZ(0, 0, zSignTop + 3.4);
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1.4 * invScale;
+  const spireTop = ptZ(0, 0, zSignTop + 4.8);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 2.0 * invScale;
   ctx.beginPath();
   ctx.moveTo(spireBot.x, spireBot.y);
   ctx.lineTo(spireTop.x, spireTop.y);
@@ -10466,11 +10554,16 @@ function drawCityNeonSign3D(
 
   ctx.fillStyle = neonHex;
   ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 0.65 * invScale;
+  ctx.lineWidth = 0.85 * invScale;
   ctx.beginPath();
-  ctx.arc(spireTop.x, spireTop.y, 1.5, 0, Math.PI * 2);
+  ctx.arc(spireTop.x, spireTop.y, 2.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  ctx.fillStyle = neonCoreHex;
+  ctx.beginPath();
+  ctx.arc(spireTop.x, spireTop.y, 0.95, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.restore();
 }
@@ -12697,10 +12790,10 @@ function computeUrbanPropSpriteBounds(prop: UrbanProp3D): FenceSpriteAnchorBound
       worldHeight: padMaxY - padMinY,
     };
   } else if (prop.propKind === 'cityNeonSign') {
-    const padMinX = -18;
-    const padMaxX = 20;
-    const padMinY = -Math.ceil(prop.height + 12);
-    const padMaxY = 12;
+    const padMinX = -26;
+    const padMaxX = 28;
+    const padMinY = -Math.ceil(prop.height + 16);
+    const padMaxY = 16;
     return {
       minX: anchor.x + padMinX,
       minY: anchor.y + padMinY,
