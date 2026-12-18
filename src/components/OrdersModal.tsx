@@ -36,13 +36,12 @@ import {
 } from '../utils/gameClock';
 import {
   INITIAL_ORDER_SATISFACTION,
-  WAREHOUSE_TIERS,
-  calculateMonthlyCompanyCosts,
   clampSatisfaction,
   computeShortTermOrderLiveSatisfaction,
   countUnreadOffers,
   formatCurrencyUsd,
   getCargoCategoryConfig,
+  getFreeWarehouseCapacity,
   getLongTermContractTotalPackages,
   getScheduledTasksForWeekday,
   resolveArchivedOrderConclusionKind,
@@ -185,6 +184,59 @@ function formatTimeRemaining(
 function formatSatisfactionValue(value: number): string {
   return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
 }
+
+function getLongTermMonthlyPayout(order: {
+  estimatedMonthlyPayout?: number;
+  totalContractValue: number;
+  durationMonths: number;
+}): number {
+  if (
+    typeof order.estimatedMonthlyPayout === 'number' &&
+    Number.isFinite(order.estimatedMonthlyPayout)
+  ) {
+    return order.estimatedMonthlyPayout;
+  }
+  return roundCurrency(order.totalContractValue / Math.max(1, order.durationMonths || 1));
+}
+
+const OrderPayoutStamp: React.FC<{
+  item: OrderOffer | ActiveOrder;
+  language: SupportedLanguage;
+  className?: string;
+}> = ({ item, language, className = '' }) => {
+  const isSpecial = item.kind === 'short_term' && Boolean(item.isSpecial);
+  if (item.kind === 'long_term') {
+    const monthlyPayout = getLongTermMonthlyPayout(item);
+    return (
+      <div
+        className={`dt-price-stamp min-w-0 leading-tight px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 flex flex-wrap items-baseline gap-x-1 ${className}`}
+      >
+        <span className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold dt-font-mono text-[#166534] whitespace-nowrap">
+          {formatCurrencyUsd(item.totalContractValue)}
+        </span>
+        <span className="text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] text-[#5c4e3f] dt-font-mono font-semibold whitespace-nowrap">
+          ({formatCurrencyUsd(monthlyPayout, false)}
+          {t(language, 'orders.perMonthShort')})
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`dt-price-stamp min-w-0 leading-tight px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 ${
+        isSpecial ? 'dt-price-stamp-special' : ''
+      } ${className}`}
+    >
+      <span
+        className={`text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold dt-font-mono whitespace-nowrap ${
+          isSpecial ? 'text-[#6d28d9]' : 'text-[#166534]'
+        }`}
+      >
+        {formatCurrencyUsd(item.totalExpectedPayout)}
+      </span>
+    </div>
+  );
+};
 
 function getSatisfactionVisuals(
   satisfaction: number,
@@ -450,6 +502,8 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
 
   if (!isOpen) return null;
 
+  const freeWarehouseSpace = getFreeWarehouseCapacity(economyState);
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:p-4 dt-modal-backdrop touch-none"
@@ -659,7 +713,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                       offer={offer}
                       language={language}
                       gameMinutes={gameMinutes}
-                      warehouseCapacity={economyState.warehouseCapacity}
+                      freeWarehouseSpace={freeWarehouseSpace}
                       onAccept={onAcceptOffer}
                       onReject={onRejectOffer}
                     />
@@ -690,7 +744,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
                       offer={offer}
                       language={language}
                       gameMinutes={gameMinutes}
-                      warehouseCapacity={economyState.warehouseCapacity}
+                      freeWarehouseSpace={freeWarehouseSpace}
                       onAccept={onAcceptOffer}
                       onReject={onRejectOffer}
                     />
@@ -1267,7 +1321,7 @@ interface OfferCardProps {
   offer: OrderOffer;
   language: SupportedLanguage;
   gameMinutes: number;
-  warehouseCapacity: number;
+  freeWarehouseSpace: number;
   onAccept: (offerId: string) => void;
   onReject: (offerId: string) => void;
 }
@@ -1276,20 +1330,17 @@ const OfferCard: React.FC<OfferCardProps> = ({
   offer,
   language,
   gameMinutes,
-  warehouseCapacity,
+  freeWarehouseSpace,
   onAccept,
   onReject,
 }) => {
   const isLongTerm = offer.kind === 'long_term';
   const isSpecial = offer.kind === 'short_term' && Boolean(offer.isSpecial);
-  const warehouseTooSmall =
-    isSpecial && offer.kind === 'short_term' && offer.totalPackages > warehouseCapacity;
-  const requiredMinWarehouseTier =
+  const missingWarehouseSpace =
     isSpecial && offer.kind === 'short_term'
-      ? WAREHOUSE_TIERS.find((tier) => tier.capacity >= offer.totalPackages)?.tier ??
-        offer.requiredWarehouseTier ??
-        4
-      : null;
+      ? Math.max(0, offer.totalPackages - Math.max(0, freeWarehouseSpace))
+      : 0;
+  const warehouseTooSmall = missingWarehouseSpace > 0;
 
   const durationLabel = formatDurationLabel(offer, language);
   const rawRemaining = formatTimeRemaining(offer.expiresAtMinutes, gameMinutes, language);
@@ -1380,12 +1431,16 @@ const OfferCard: React.FC<OfferCardProps> = ({
         </p>
       </div>
 
-      {/* 3. Parameters chips (+ Special warehouse & duration details, zero • dots) */}
+      {/* 3. Parameters chips (duration, volume, per-package rate; zero • dots) */}
       <div className="min-w-0 dt-paper-inset px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight">
           <span className="dt-font-mono font-semibold text-[#231c16] whitespace-nowrap">{durationLabel}</span>
           <span className="font-medium text-[#4a3a2b] truncate">{volumeChip}</span>
-          <span className="px-1 py-0 rounded bg-[#fcf8ef] border border-[#cbb697] dt-font-mono font-bold text-[#166534] whitespace-nowrap shrink-0">
+          <span
+            className={`px-1 py-0 rounded bg-[#fcf8ef] border border-[#cbb697] dt-font-mono font-bold whitespace-nowrap shrink-0 ${
+              isSpecial ? 'text-[#6d28d9]' : 'text-[#166534]'
+            }`}
+          >
             {rateChip}
           </span>
         </div>
@@ -1396,41 +1451,12 @@ const OfferCard: React.FC<OfferCardProps> = ({
             {t(language, 'orders.deliveryWindow3Days')}
           </p>
         )}
-        {isSpecial && offer.kind === 'short_term' && requiredMinWarehouseTier !== null && (
-          <>
-            <p
-              className={`dt-font-hand text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs leading-tight ${
-                warehouseTooSmall ? 'text-[#b91c1c] font-bold' : 'text-[#6d28d9] font-bold'
-              }`}
-            >
-              {t(language, 'orders.specialReqWarehouse', {
-                tier: requiredMinWarehouseTier,
-                minCapacity: offer.totalPackages,
-              })}
-            </p>
-            <p className="text-[9px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs text-[#5c4e3f] dt-font-mono leading-tight">
-              {t(language, 'orders.specialDeadlineLabel', { days: offer.durationDays })}
-            </p>
-          </>
-        )}
       </div>
 
-      {/* 4. Bottom action bar with accounting price stamp (+ optional warehouse alert) */}
+      {/* 4. Bottom action bar with accounting price stamp (+ free warehouse alert when blocked) */}
       <div className="space-y-1 pt-1 [@media(min-width:1024px)_and_(min-height:541px)]:pt-1.5 border-t border-dashed border-[#c3ae90]">
         <div className="flex flex-wrap items-center justify-between gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5">
-          <div className={`min-w-0 leading-none px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 [@media(min-width:1024px)_and_(min-height:541px)]:py-1 dt-price-stamp ${isSpecial ? 'dt-price-stamp-special' : ''}`}>
-            <span className={`text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-base font-bold dt-font-mono ${isSpecial ? 'text-[#6d28d9]' : 'text-[#166534]'}`}>
-              {formatCurrencyUsd(
-                offer.kind === 'long_term' ? offer.totalContractValue : offer.totalExpectedPayout
-              )}
-            </span>
-            {offer.kind === 'long_term' && (
-              <span className="text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] text-[#5c4e3f] dt-font-mono whitespace-nowrap">
-                ({formatCurrencyUsd(offer.estimatedMonthlyPayout, false)}
-                {t(language, 'orders.perMonthShort')})
-              </span>
-            )}
-          </div>
+          <OrderPayoutStamp item={offer} language={language} />
 
           <div className="flex items-center gap-1 [@media(min-width:1024px)_and_(min-height:541px)]:gap-1.5 shrink-0 ml-auto">
             <button
@@ -1469,8 +1495,8 @@ const OfferCard: React.FC<OfferCardProps> = ({
               aria-hidden="true"
             />
             <span>
-              {t(language, 'orders.specialWarehouseTooSmall', {
-                minCapacity: offer.totalPackages,
+              {t(language, 'orders.specialNotEnoughFreeSpace', {
+                missing: missingWarehouseSpace,
               })}
             </span>
           </div>
@@ -1505,8 +1531,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
   const resignPenalty = roundCurrency(
     (order.kind === 'short_term' ? order.totalExpectedPayout : order.totalContractValue) * 0.5
   );
-  const weeklyFullPayout =
-    order.kind === 'long_term' ? roundCurrency(order.packagesPerWeek * order.ratePerPackage) : 0;
+  const rateChip = `${formatCurrencyUsd(order.ratePerPackage)}${t(language, 'orders.perPkgShort')}`;
   const remainingText = formatTimeRemaining(order.endMinutes, gameMinutes, language);
   const endDate = getCalendarDateFromGameDay(order.endGameDay);
   const endDateShort = `${endDate.dayOfMonth} ${getMonthName(language, endDate.monthIndex, true)}`;
@@ -1645,7 +1670,7 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
         </div>
       )}
 
-      {/* 3. Separated package progress pills & accounting price stamp (zero • dot) */}
+      {/* 3. Separated package progress pills, per-package rate & unified accounting price stamp (zero • dot) */}
       <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs">
         <div className="flex flex-wrap items-center gap-1 min-w-0">
           {progressParts.map((part, idx) => (
@@ -1656,26 +1681,19 @@ const ActiveOrderCard: React.FC<ActiveOrderCardProps> = ({
               {part}
             </span>
           ))}
-        </div>
-        {order.kind === 'long_term' ? (
-          <div className="dt-price-stamp px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 flex flex-wrap items-baseline justify-end gap-x-1 shrink-0 ml-auto text-right leading-tight">
-            <span className="text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold dt-font-mono text-[#166534] whitespace-nowrap">
-              {formatCurrencyUsd(order.totalContractValue)}
-            </span>
-            <span className="text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[11px] text-[#5c4e3f] dt-font-mono whitespace-nowrap">
-              ({formatCurrencyUsd(weeklyFullPayout, false)}
-              {t(language, 'orders.perWeekShort')})
-            </span>
-          </div>
-        ) : (
           <span
-            className={`dt-price-stamp px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2 text-[11px] [@media(min-width:1024px)_and_(min-height:541px)]:text-sm font-bold dt-font-mono shrink-0 ml-auto whitespace-nowrap ${
-              isSpecial ? 'dt-price-stamp-special text-[#6d28d9]' : 'text-[#166534]'
+            className={`px-1 py-[0.5px] [@media(min-width:1024px)_and_(min-height:541px)]:px-1.5 [@media(min-width:1024px)_and_(min-height:541px)]:py-[1px] rounded bg-[#fcf8ef] border border-[#cbb697] dt-font-mono font-bold whitespace-nowrap shrink-0 leading-tight ${
+              isSpecial ? 'text-[#6d28d9]' : 'text-[#166534]'
             }`}
           >
-            {formatCurrencyUsd(order.totalExpectedPayout)}
+            {rateChip}
           </span>
-        )}
+        </div>
+        <OrderPayoutStamp
+          item={order}
+          language={language}
+          className="justify-end shrink-0 ml-auto text-right"
+        />
       </div>
 
       {/* 4. Compact satisfaction bar (zero • dot) */}

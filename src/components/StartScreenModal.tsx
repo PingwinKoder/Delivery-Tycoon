@@ -174,8 +174,9 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
       onTouchStart={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
     >
+      <div aria-hidden="true" className="dt-start-backdrop" />
       {view === 'menu' ? (
-        <div className="w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto">
+        <div className="relative z-10 w-[92vw] max-w-sm [@media(max-height:540px)]:max-w-xs flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto">
           {/* Brand Header */}
           <div className="px-4 py-3 [@media(max-height:540px)]:px-3.5 [@media(max-height:540px)]:py-2 dt-kraft-header flex flex-col items-center text-center">
             <h1
@@ -256,7 +257,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
           </div>
         </div>
       ) : view === 'exited' ? (
-        <div className="w-full max-w-sm [@media(max-height:540px)]:max-w-xs rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto p-4 [@media(max-height:540px)]:p-3 text-center space-y-3">
+        <div className="relative z-10 w-full max-w-sm [@media(max-height:540px)]:max-w-xs rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto p-4 [@media(max-height:540px)]:p-3 text-center space-y-3">
           <div className="dt-paper-card p-3.5 space-y-2.5">
             <span className="dt-tape-strip" aria-hidden="true" />
             <div className="w-11 h-11 rounded-xl bg-[#efe4cf] border-[1.5px] border-[#c2410c]/55 text-[#c2410c] flex items-center justify-center mx-auto">
@@ -284,7 +285,7 @@ export const StartScreenModal: React.FC<StartScreenModalProps> = ({
           </button>
         </div>
       ) : (
-        <div className="w-[95vw] max-w-3xl max-h-[92vh] [@media(max-height:540px)]:max-h-[96vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto overscroll-contain">
+        <div className="relative z-10 w-[95vw] max-w-3xl max-h-[92vh] [@media(max-height:540px)]:max-h-[96vh] flex flex-col rounded-xl dt-kraft-shell overflow-hidden text-[#231c16] touch-auto overscroll-contain">
           {/* Compact Header: Back Button + Load Game Title */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 [@media(max-height:540px)]:px-3 [@media(max-height:540px)]:py-2 dt-kraft-header">
             <div className="flex items-center gap-2.5 min-w-0">

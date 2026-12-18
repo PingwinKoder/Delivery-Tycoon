@@ -347,11 +347,11 @@ export function acceptOrderOffer(
   if (offerIndex === -1) return state;
 
   const offer = state.pendingOffers[offerIndex];
-  // Hard validation: rare special orders cannot be accepted if the Base warehouse is too small
+  // Hard validation: rare special orders cannot be accepted if Base warehouse lacks enough free space
   if (
     offer.kind === 'short_term' &&
     offer.isSpecial &&
-    offer.totalPackages > state.warehouseCapacity
+    offer.totalPackages > getFreeWarehouseCapacity(state)
   ) {
     return state;
   }
@@ -1097,7 +1097,8 @@ export function processMonthlySettlement(
     settlementDate.monthIndex === 0 ? settlementDate.year - 1 : settlementDate.year;
   const prevMonthName = POLISH_MONTHS[prevMonthIndex].name;
 
-  const monthlyCosts = calculateMonthlyCompanyCosts(state);
+  const settledMonthLastGameDay = Math.max(1, settlementDate.gameDay - 1);
+  const monthlyCosts = calculateMonthlyCompanyCosts(state, settledMonthLastGameDay);
   const longTermContractPayout = roundCurrency(state.pendingMonthlyLongTermPayout);
   const settlementCashDelta = roundCurrency(longTermContractPayout - monthlyCosts.totalFixedCosts);
   const balanceAfter = roundCurrency(state.balance + settlementCashDelta);

@@ -225,6 +225,24 @@ export function getGameClockDisplay(totalMinutes: number): GameClockDisplay {
 }
 
 /**
+ * Returns the exact timestamp (in total game minutes) for the nearest upcoming 08:00:
+ * - Before 08:00 (`minuteOfDay < WORKDAY_START_MINUTES`): 08:00 of the SAME calendar day.
+ * - At or after 08:00 (`minuteOfDay >= WORKDAY_START_MINUTES`): 08:00 of the NEXT calendar day.
+ */
+export function getNearestMorningMinutes(currentMinutes: number): number {
+  const safeMinutes = Math.max(
+    0,
+    Math.floor(Number.isFinite(currentMinutes) ? currentMinutes : 0)
+  );
+  const currentElapsedDay = Math.floor(safeMinutes / MINUTES_PER_DAY);
+  const minuteOfDay = safeMinutes % MINUTES_PER_DAY;
+  if (minuteOfDay < WORKDAY_START_MINUTES) {
+    return currentElapsedDay * MINUTES_PER_DAY + WORKDAY_START_MINUTES;
+  }
+  return (currentElapsedDay + 1) * MINUTES_PER_DAY + WORKDAY_START_MINUTES;
+}
+
+/**
  * Formats an account balance in USD with space thousands separators (e.g. "$1 000").
  */
 export function formatBalanceUsd(amount: number): string {

@@ -31,7 +31,9 @@ import {
   INITIAL_BALANCE,
   INITIAL_GAME_MINUTES,
   MINUTES_PER_DAY,
+  POLISH_MONTHS,
   getCalendarDateFromElapsedDays,
+  getCalendarDateFromGameDay,
 } from '../gameClock';
 import {
   BASE_FUEL_BURN_LITERS_PER_WORLD_PX,
@@ -222,6 +224,112 @@ export function getCourierMonthlySalary(
   return qualification === 'bike_and_van' ? HIRED_VAN_DRIVER_SALARY : HIRED_BIKE_COURIER_SALARY;
 }
 
+export interface ProratedCourierSalaryInfo {
+  fullMonthlySalary: number;
+  effectiveSalary: number;
+  isProrated: boolean;
+  workedDays: number;
+  daysInMonth: number;
+}
+
+function computeProratedSalaryAmount(
+  fullMonthlySalary: number,
+  hiredAtGameDay: number | null | undefined,
+  referenceGameDay: number | undefined
+): ProratedCourierSalaryInfo {
+  if (fullMonthlySalary <= 0) {
+    return {
+      fullMonthlySalary: 0,
+      effectiveSalary: 0,
+      isProrated: false,
+      workedDays: 0,
+      daysInMonth: 30,
+    };
+  }
+
+  if (
+    typeof referenceGameDay !== 'number' ||
+    !Number.isFinite(referenceGameDay) ||
+    referenceGameDay < 1
+  ) {
+    return {
+      fullMonthlySalary,
+      effectiveSalary: fullMonthlySalary,
+      isProrated: false,
+      workedDays: 30,
+      daysInMonth: 30,
+    };
+  }
+
+  const refDate = getCalendarDateFromGameDay(Math.floor(referenceGameDay));
+  const daysInMonth = POLISH_MONTHS[refDate.monthIndex]?.days ?? 30;
+  const monthFirstGameDay = refDate.gameDay - (refDate.dayOfMonth - 1);
+  const monthLastGameDay = monthFirstGameDay + daysInMonth - 1;
+
+  // Legacy saves without a valid `hiredAtGameDay` fall back to the full monthly salary
+  if (
+    typeof hiredAtGameDay !== 'number' ||
+    !Number.isFinite(hiredAtGameDay) ||
+    hiredAtGameDay < 1
+  ) {
+    return {
+      fullMonthlySalary,
+      effectiveSalary: fullMonthlySalary,
+      isProrated: false,
+      workedDays: daysInMonth,
+      daysInMonth,
+    };
+  }
+
+  const hiredDay = Math.floor(hiredAtGameDay);
+  if (hiredDay <= monthFirstGameDay) {
+    return {
+      fullMonthlySalary,
+      effectiveSalary: fullMonthlySalary,
+      isProrated: false,
+      workedDays: daysInMonth,
+      daysInMonth,
+    };
+  }
+
+  if (hiredDay > monthLastGameDay) {
+    return {
+      fullMonthlySalary,
+      effectiveSalary: 0,
+      isProrated: true,
+      workedDays: 0,
+      daysInMonth,
+    };
+  }
+
+  const workedDays = Math.max(1, Math.min(daysInMonth, monthLastGameDay - hiredDay + 1));
+  const effectiveSalary = Math.round(fullMonthlySalary * (workedDays / daysInMonth));
+  return {
+    fullMonthlySalary,
+    effectiveSalary,
+    isProrated: workedDays < daysInMonth,
+    workedDays,
+    daysInMonth,
+  };
+}
+
+/**
+ * Computes a hired courier's salary for the calendar month containing `referenceGameDay`.
+ * In the first partial month of employment (`hiredAtGameDay > 1st day of month`), salary is
+ * prorated proportionally to worked days (`Math.round(monthlySalary * workedDays / daysInMonth)`).
+ */
+export function getCourierProratedSalaryForMonth(
+  courier: Pick<CompanyCourier, 'isOwner' | 'hired' | 'qualification' | 'hiredAtGameDay'>,
+  referenceGameDay?: number
+): ProratedCourierSalaryInfo {
+  const fullMonthlySalary = getCourierMonthlySalary(
+    courier.isOwner,
+    courier.hired,
+    courier.qualification
+  );
+  return computeProratedSalaryAmount(fullMonthlySalary, courier.hiredAtGameDay, referenceGameDay);
+}
+
 export function vehiclesEqual(
   a: ActiveVehicleSelection | null | undefined,
   b: ActiveVehicleSelection | null | undefined
@@ -406,27 +514,34 @@ export function createInitialOrderEconomyState(
  * - Owned used delivery vans (20-package class): +$130/mies. insurance each
  * - Hired employees (future stages): monthly salaries
  */
-export function calculateMonthlyCompanyCosts(state: OrderEconomyState): MonthlyCostBreakdown {
+export function calculateMonthlyCompanyCosts(
+  state: OrderEconomyState,
+  referenceGameDay?: number
+): MonthlyCostBreakdown {
   const warehouseConfig = getWarehouseTierConfig(state.warehouseLevel ?? state.warehouseTier);
   const baseUpkeepAndTaxCost = warehouseConfig.monthlyUpkeepCost;
   const bikesCount = getOwnedBikesCount(state);
   const ownedScooters = getOwnedScooters(state);
   const ownedVans = getOwnedVans(state);
+  const effectiveRefGameDay =
+    typeof referenceGameDay === 'number' && Number.isFinite(referenceGameDay) && referenceGameDay >= 1
+      ? Math.floor(referenceGameDay)
+      : Math.floor(Math.max(0, state.lastProcessedMinutes) / MINUTES_PER_DAY) + 1;
 
   let salariesCost = 0;
 
   if (state.couriers && state.couriers.length > 0) {
     for (const courier of state.couriers) {
-      salariesCost += getCourierMonthlySalary(
-        courier.isOwner,
-        courier.hired,
-        courier.qualification
-      );
+      salariesCost += getCourierProratedSalaryForMonth(courier, effectiveRefGameDay).effectiveSalary;
     }
   } else {
     for (const emp of state.employees) {
       if (!emp.isOwner) {
-        salariesCost += emp.monthlySalary;
+        salariesCost += computeProratedSalaryAmount(
+          emp.monthlySalary,
+          emp.hiredAtGameDay,
+          effectiveRefGameDay
+        ).effectiveSalary;
       }
     }
   }

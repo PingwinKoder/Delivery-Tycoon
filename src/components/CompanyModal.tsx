@@ -76,6 +76,7 @@ import {
   createEmptyCurrentMonthLedger,
   findCourierAssignedToVehicle,
   formatCurrencyUsd,
+  getCourierProratedSalaryForMonth,
   getEmployeeLicenseCost,
   getNextParkingSpotUpgrade,
   getNextWarehouseUpgrade,
@@ -766,8 +767,8 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
   const isFuelMoreExpensive = fuelPriceDelta > 0.004;
 
   const monthlyCosts = useMemo(
-    () => calculateMonthlyCompanyCosts(economyState),
-    [economyState]
+    () => calculateMonthlyCompanyCosts(economyState, currentGameDay),
+    [economyState, currentGameDay]
   );
 
   const warehouseConfig = useMemo(
@@ -2524,6 +2525,10 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                       slotAtBase &&
                       economyState.balance >= CAT_B_COURSE_COST;
 
+                    const salaryForMonth = getCourierProratedSalaryForMonth(
+                      courier,
+                      currentGameDay
+                    );
                     const availableVehicles = ownedFleet.filter(
                       (vehicle) =>
                         canCourierDriveVehicle(courier, vehicle.type) &&
@@ -2576,13 +2581,25 @@ export const CompanyModal: React.FC<CompanyModalProps> = ({
                             </div>
 
                             <span
-                              className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border shrink-0 ${courier.isOwner
+                              className={`px-1.5 py-0.5 [@media(min-width:1024px)_and_(min-height:541px)]:px-2.5 rounded text-[10px] [@media(min-width:1024px)_and_(min-height:541px)]:text-xs font-bold font-mono-nums border shrink-0 inline-flex items-baseline gap-1 ${courier.isOwner
                                   ? 'bg-[#dcfce7] border-[#15803d]/55 text-[#166534]'
                                   : 'bg-[#fee2e2] border-[#b91c1c]/55 text-[#991b1b]'
                                 }`}
                             >
-                              {formatCurrencyUsd(courier.monthlySalary, false)}
-                              {perMonth}
+                              {!courier.isOwner && salaryForMonth.isProrated ? (
+                                <>
+                                  <span>{formatCurrencyUsd(salaryForMonth.effectiveSalary, false)}</span>
+                                  <span className="text-[8.5px] [@media(min-width:1024px)_and_(min-height:541px)]:text-[10.5px] font-semibold text-[#7f1d1d]/85">
+                                    ({formatCurrencyUsd(salaryForMonth.fullMonthlySalary, false)}
+                                    {perMonth})
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  {formatCurrencyUsd(courier.monthlySalary, false)}
+                                  {perMonth}
+                                </>
+                              )}
                             </span>
                           </div>
 

@@ -73,6 +73,19 @@
   background-color: rgba(24, 17, 11, 0.74);
 }
 
+/* Full-bleed overscanned dimming backdrop for Start Screen (covers PWA fullscreen & safe-area edges) */
+.dt-start-backdrop {
+  pointer-events: none;
+  position: fixed;
+  top: -32px;
+  right: -32px;
+  bottom: -32px;
+  left: -32px;
+  min-width: calc(100dvw + 64px);
+  min-height: calc(100dvh + 64px);
+  background-color: rgba(15, 23, 42, 0.72);
+}
+
 /* Native CSS Kraft Cardboard Folder Shell (layered fiber gradients + warm vignette, 0 SVG filter cost) */
 .dt-kraft-shell {
   position: relative;

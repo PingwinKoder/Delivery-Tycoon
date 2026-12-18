@@ -42,6 +42,7 @@ import {
   WORKDAY_START_MINUTES,
   getCalendarDateFromGameDay,
   getGameMinutesPerRealSecond,
+  getNearestMorningMinutes,
 } from './utils/gameClock';
 import {
   QUICKBOX_BUILD_COST,
@@ -59,7 +60,6 @@ import {
   getActiveTemporaryEffects,
   getFreeWarehouseCapacity,
   getMonthlySatisfaction,
-  getNextDayMorningMinutes,
   getRemainingPickupPackagesForOrderToday,
   getRolling30DaySatisfaction,
   getScheduledTasksForWeekday,
@@ -1534,7 +1534,7 @@ export function App() {
   );
 
   const handleSkipOneDay = useCallback(() => {
-    const target = getNextDayMorningMinutes(exactGameMinutesRef.current);
+    const target = getNearestMorningMinutes(exactGameMinutesRef.current);
     jumpWorldClockTo(target);
   }, [jumpWorldClockTo]);
 
@@ -1757,7 +1757,7 @@ export function App() {
     () =>
       startScreenOpen || !skipTimeOpen
         ? INITIAL_GAME_MINUTES
-        : getNextDayMorningMinutes(gameMinutes),
+        : getNearestMorningMinutes(gameMinutes),
     [gameMinutes, startScreenOpen, skipTimeOpen]
   );
 
